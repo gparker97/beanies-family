@@ -76,7 +76,7 @@
     "@zxcvbn-ts/core": "^4.3.0",
     "@zxcvbn-ts/language-common": "^4.2.0",
     "chart.js": "^4.6.1",
-    "ehbp": "0.4.1",
+    "ehbp": "0.7.0",
     "html-to-image": "^1.11.13",
     "idb": "^8.0.4",
     "jspdf": "^4.2.1",
