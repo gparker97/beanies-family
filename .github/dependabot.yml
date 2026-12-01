@@ -67,6 +67,13 @@ updates:
         update-types: ['version-update:semver-major']
       - dependency-name: 'pdfjs-dist'
         update-types: ['version-update:semver-major']
+      # esbuild is pinned at 0.27.3 (direct dev dependency, commit 0fefee85): 0.27.4 and
+      # later fail the production build inside vite-plugin-top-level-await ("Transforming
+      # destructuring to the configured target environment is not supported yet"). A version
+      # range, not an update-type, because the first broken release is a patch. Remove this
+      # entry when the plugin or the build target moves (PRs #416, #420, 2026-12-01).
+      - dependency-name: 'esbuild'
+        versions: ['>=0.27.4']
 
     # Security updates configuration
     versioning-strategy: increase
