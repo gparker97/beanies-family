@@ -72,11 +72,11 @@
     "@capacitor/splash-screen": "^8.0.2",
     "@capacitor/status-bar": "^8.0.4",
     "@stripe/stripe-js": "^10.4.0",
-    "@tinfoilsh/verifier": "1.3.0",
+    "@tinfoilsh/verifier": "1.4.0",
     "@zxcvbn-ts/core": "^4.3.0",
     "@zxcvbn-ts/language-common": "^4.2.0",
     "chart.js": "^4.6.1",
-    "ehbp": "0.4.1",
+    "ehbp": "0.7.0",
     "html-to-image": "^1.11.13",
     "idb": "^8.0.4",
     "jspdf": "^4.2.1",
@@ -165,17 +165,13 @@
       "@noble/hashes": "2.4.0"
     },
     "@tinfoilsh/verifier": {
-      "@freedomofpress/sigstore-browser": "0.1.14",
-      "@freedomofpress/tuf-browser": "0.1.11",
-      "@freedomofpress/crypto-browser": "0.1.7"
-    },
-    "@freedomofpress/sigstore-browser": {
-      "@noble/curves": "2.4.0",
-      "@noble/hashes": "2.4.0"
+      "@freedomofpress/sigstore-browser": "0.3.0",
+      "@freedomofpress/tuf-browser": "0.3.0",
+      "@freedomofpress/crypto-browser": "0.3.0"
     },
     "@freedomofpress/crypto-browser": {
-      "@noble/curves": "1.9.7",
-      "@noble/hashes": "1.8.0"
+      "@noble/curves": "2.4.0",
+      "@noble/hashes": "2.4.0"
     }
   }
 }

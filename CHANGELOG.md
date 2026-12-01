@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-01
+
+### Security
+
+- The libraries that encrypt magic beans requests and verify the private enclave are updated to their latest releases.
+
 ## 2026-11-27
 
 ### Added
