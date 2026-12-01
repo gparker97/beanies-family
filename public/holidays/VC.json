@@ -2,12 +2,12 @@
   "meta": {
     "country": "VC",
     "name": "Saint Vincent and the Grenadines",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -76,7 +76,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -136,7 +136,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -211,7 +211,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -271,7 +271,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {

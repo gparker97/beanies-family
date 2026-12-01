@@ -2,12 +2,12 @@
   "meta": {
     "country": "FI",
     "name": "Finland",
-    "generatedAt": "2026-09-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "fi",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "uudenvuodenpäivä"
     },
@@ -70,7 +70,7 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "pyhäinpäivä"
     },
@@ -94,7 +94,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "uudenvuodenpäivä"
     },
@@ -148,7 +148,7 @@
     },
     {
       "date": "2026-10-31",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "pyhäinpäivä"
     },
@@ -172,7 +172,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "uudenvuodenpäivä"
     },
@@ -226,7 +226,7 @@
     },
     {
       "date": "2027-11-06",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "pyhäinpäivä"
     },
@@ -250,7 +250,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "uudenvuodenpäivä"
     },
@@ -304,7 +304,7 @@
     },
     {
       "date": "2028-11-04",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "pyhäinpäivä"
     },
@@ -328,7 +328,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "uudenvuodenpäivä"
     },
@@ -382,7 +382,7 @@
     },
     {
       "date": "2029-11-03",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "pyhäinpäivä"
     },

@@ -2,12 +2,12 @@
   "meta": {
     "country": "LR",
     "name": "Liberia",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -31,7 +31,7 @@
     },
     {
       "date": "2025-03-15",
-      "name": "J. J. Robert's Day",
+      "name": "J. J. Robert’s Day",
       "type": "public"
     },
     {
@@ -61,7 +61,7 @@
     },
     {
       "date": "2025-11-29",
-      "name": "William Tubman's Birthday",
+      "name": "William Tubman’s Birthday",
       "type": "public"
     },
     {
@@ -71,7 +71,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -86,7 +86,7 @@
     },
     {
       "date": "2026-03-15",
-      "name": "J. J. Robert's Day",
+      "name": "J. J. Robert’s Day",
       "type": "public"
     },
     {
@@ -116,7 +116,7 @@
     },
     {
       "date": "2026-11-29",
-      "name": "William Tubman's Birthday",
+      "name": "William Tubman’s Birthday",
       "type": "public"
     },
     {
@@ -126,7 +126,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -141,7 +141,7 @@
     },
     {
       "date": "2027-03-15",
-      "name": "J. J. Robert's Day",
+      "name": "J. J. Robert’s Day",
       "type": "public"
     },
     {
@@ -171,7 +171,7 @@
     },
     {
       "date": "2027-11-29",
-      "name": "William Tubman's Birthday",
+      "name": "William Tubman’s Birthday",
       "type": "public"
     },
     {
@@ -181,7 +181,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -196,7 +196,7 @@
     },
     {
       "date": "2028-03-15",
-      "name": "J. J. Robert's Day",
+      "name": "J. J. Robert’s Day",
       "type": "public"
     },
     {
@@ -226,7 +226,7 @@
     },
     {
       "date": "2028-11-29",
-      "name": "William Tubman's Birthday",
+      "name": "William Tubman’s Birthday",
       "type": "public"
     },
     {
@@ -236,7 +236,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -251,7 +251,7 @@
     },
     {
       "date": "2029-03-15",
-      "name": "J. J. Robert's Day",
+      "name": "J. J. Robert’s Day",
       "type": "public"
     },
     {
@@ -281,7 +281,7 @@
     },
     {
       "date": "2029-11-29",
-      "name": "William Tubman's Birthday",
+      "name": "William Tubman’s Birthday",
       "type": "public"
     },
     {

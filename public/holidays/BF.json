@@ -2,12 +2,12 @@
   "meta": {
     "country": "BF",
     "name": "Burkina Faso",
-    "generatedAt": "2026-09-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "fr",
     "types": [
       "public"
@@ -16,19 +16,19 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
     {
       "date": "2025-01-03",
-      "name": "Anniversary of the 1966 Upper Voltan coup d'état",
+      "name": "Anniversary of the 1966 Upper Voltan coup d’état",
       "type": "public",
       "name_local": "Soulèvement populaire"
     },
     {
       "date": "2025-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Journée internationale des femmes"
     },
@@ -94,7 +94,7 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -112,19 +112,19 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
     {
       "date": "2026-01-03",
-      "name": "Anniversary of the 1966 Upper Voltan coup d'état",
+      "name": "Anniversary of the 1966 Upper Voltan coup d’état",
       "type": "public",
       "name_local": "Soulèvement populaire"
     },
     {
       "date": "2026-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Journée internationale des femmes"
     },
@@ -190,7 +190,7 @@
     },
     {
       "date": "2026-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -208,19 +208,19 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
     {
       "date": "2027-01-03",
-      "name": "Anniversary of the 1966 Upper Voltan coup d'état",
+      "name": "Anniversary of the 1966 Upper Voltan coup d’état",
       "type": "public",
       "name_local": "Soulèvement populaire"
     },
     {
       "date": "2027-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Journée internationale des femmes"
     },
@@ -286,7 +286,7 @@
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -304,13 +304,13 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
     {
       "date": "2028-01-03",
-      "name": "Anniversary of the 1966 Upper Voltan coup d'état",
+      "name": "Anniversary of the 1966 Upper Voltan coup d’état",
       "type": "public",
       "name_local": "Soulèvement populaire"
     },
@@ -322,7 +322,7 @@
     },
     {
       "date": "2028-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Journée internationale des femmes"
     },
@@ -382,7 +382,7 @@
     },
     {
       "date": "2028-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -400,13 +400,13 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
     {
       "date": "2029-01-03",
-      "name": "Anniversary of the 1966 Upper Voltan coup d'état",
+      "name": "Anniversary of the 1966 Upper Voltan coup d’état",
       "type": "public",
       "name_local": "Soulèvement populaire"
     },
@@ -418,7 +418,7 @@
     },
     {
       "date": "2029-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Journée internationale des femmes"
     },
@@ -478,7 +478,7 @@
     },
     {
       "date": "2029-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },

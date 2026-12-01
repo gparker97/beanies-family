@@ -2,12 +2,12 @@
   "meta": {
     "country": "MW",
     "name": "Malawi",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -26,7 +26,7 @@
     },
     {
       "date": "2025-03-03",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public"
     },
     {
@@ -71,7 +71,7 @@
     },
     {
       "date": "2025-10-15",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public"
     },
     {
@@ -81,7 +81,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -91,7 +91,7 @@
     },
     {
       "date": "2026-03-03",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public"
     },
     {
@@ -126,7 +126,7 @@
     },
     {
       "date": "2026-10-15",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public"
     },
     {
@@ -136,7 +136,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -146,7 +146,7 @@
     },
     {
       "date": "2027-03-03",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public"
     },
     {
@@ -186,7 +186,7 @@
     },
     {
       "date": "2027-10-15",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public"
     },
     {
@@ -201,12 +201,12 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
       "date": "2028-01-03",
-      "name": "New Year's Day (substitute day)",
+      "name": "New Year’s Day (substitute day)",
       "type": "public"
     },
     {
@@ -231,7 +231,7 @@
     },
     {
       "date": "2028-03-03",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public"
     },
     {
@@ -266,12 +266,12 @@
     },
     {
       "date": "2028-10-15",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public"
     },
     {
       "date": "2028-10-16",
-      "name": "Mother's Day (substitute day)",
+      "name": "Mother’s Day (substitute day)",
       "type": "public"
     },
     {
@@ -281,7 +281,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -296,12 +296,12 @@
     },
     {
       "date": "2029-03-03",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public"
     },
     {
       "date": "2029-03-05",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public"
     },
     {
@@ -331,7 +331,7 @@
     },
     {
       "date": "2029-10-15",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public"
     },
     {

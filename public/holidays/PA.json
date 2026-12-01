@@ -2,12 +2,12 @@
   "meta": {
     "country": "PA",
     "name": "Panama",
-    "generatedAt": "2026-09-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "es",
     "types": [
       "public"
@@ -16,13 +16,13 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
     {
       "date": "2025-01-09",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "Día de los Mártires Caídos en la Gesta Patriótica"
     },
@@ -69,7 +69,7 @@
     },
     {
       "date": "2025-12-08",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public",
       "name_local": "Día de la Madre"
     },
@@ -87,13 +87,13 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
     {
       "date": "2026-01-09",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "Día de los Mártires Caídos en la Gesta Patriótica"
     },
@@ -140,7 +140,7 @@
     },
     {
       "date": "2026-12-08",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public",
       "name_local": "Día de la Madre"
     },
@@ -164,13 +164,13 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
     {
       "date": "2027-01-09",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "Día de los Mártires Caídos en la Gesta Patriótica"
     },
@@ -223,7 +223,7 @@
     },
     {
       "date": "2027-12-08",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public",
       "name_local": "Día de la Madre"
     },
@@ -241,19 +241,19 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
     {
       "date": "2028-01-09",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "Día de los Mártires Caídos en la Gesta Patriótica"
     },
     {
       "date": "2028-01-10",
-      "name": "Martyrs' Day (substitute day)",
+      "name": "Martyrs’ Day (substitute day)",
       "type": "public",
       "name_local": "Día de los Mártires Caídos en la Gesta Patriótica"
     },
@@ -306,7 +306,7 @@
     },
     {
       "date": "2028-12-08",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public",
       "name_local": "Día de la Madre"
     },
@@ -324,13 +324,13 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
     {
       "date": "2029-01-09",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "Día de los Mártires Caídos en la Gesta Patriótica"
     },
@@ -382,7 +382,7 @@
     },
     {
       "date": "2029-12-08",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public",
       "name_local": "Día de la Madre"
     },

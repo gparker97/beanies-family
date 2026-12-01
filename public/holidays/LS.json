@@ -2,12 +2,12 @@
   "meta": {
     "country": "LS",
     "name": "Lesotho",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "st",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -36,12 +36,12 @@
     },
     {
       "date": "2025-05-01",
-      "name": "Workers' Day",
+      "name": "Workers’ Day",
       "type": "public"
     },
     {
       "date": "2025-05-25",
-      "name": "Africa Day/ Heroes' Day",
+      "name": "Africa Day/ Heroes’ Day",
       "type": "public"
     },
     {
@@ -51,7 +51,7 @@
     },
     {
       "date": "2025-07-17",
-      "name": "King Letsie III's Birthday",
+      "name": "King Letsie III’s Birthday",
       "type": "public"
     },
     {
@@ -71,7 +71,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -91,7 +91,7 @@
     },
     {
       "date": "2026-05-01",
-      "name": "Workers' Day",
+      "name": "Workers’ Day",
       "type": "public"
     },
     {
@@ -101,12 +101,12 @@
     },
     {
       "date": "2026-05-25",
-      "name": "Africa Day/ Heroes' Day",
+      "name": "Africa Day/ Heroes’ Day",
       "type": "public"
     },
     {
       "date": "2026-07-17",
-      "name": "King Letsie III's Birthday",
+      "name": "King Letsie III’s Birthday",
       "type": "public"
     },
     {
@@ -126,7 +126,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -146,7 +146,7 @@
     },
     {
       "date": "2027-05-01",
-      "name": "Workers' Day",
+      "name": "Workers’ Day",
       "type": "public"
     },
     {
@@ -156,12 +156,12 @@
     },
     {
       "date": "2027-05-25",
-      "name": "Africa Day/ Heroes' Day",
+      "name": "Africa Day/ Heroes’ Day",
       "type": "public"
     },
     {
       "date": "2027-07-17",
-      "name": "King Letsie III's Birthday",
+      "name": "King Letsie III’s Birthday",
       "type": "public"
     },
     {
@@ -181,7 +181,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -201,12 +201,12 @@
     },
     {
       "date": "2028-05-01",
-      "name": "Workers' Day",
+      "name": "Workers’ Day",
       "type": "public"
     },
     {
       "date": "2028-05-25",
-      "name": "Africa Day/ Heroes' Day",
+      "name": "Africa Day/ Heroes’ Day",
       "type": "public"
     },
     {
@@ -216,7 +216,7 @@
     },
     {
       "date": "2028-07-17",
-      "name": "King Letsie III's Birthday",
+      "name": "King Letsie III’s Birthday",
       "type": "public"
     },
     {
@@ -236,7 +236,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -256,7 +256,7 @@
     },
     {
       "date": "2029-05-01",
-      "name": "Workers' Day",
+      "name": "Workers’ Day",
       "type": "public"
     },
     {
@@ -266,12 +266,12 @@
     },
     {
       "date": "2029-05-25",
-      "name": "Africa Day/ Heroes' Day",
+      "name": "Africa Day/ Heroes’ Day",
       "type": "public"
     },
     {
       "date": "2029-07-17",
-      "name": "King Letsie III's Birthday",
+      "name": "King Letsie III’s Birthday",
       "type": "public"
     },
     {

@@ -2,12 +2,12 @@
   "meta": {
     "country": "KR",
     "name": "Korea, Republic of",
-    "generatedAt": "2026-08-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "ko",
     "types": [
       "public"
@@ -16,12 +16,12 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "신정"
     },
     {
-      "date": "2025-01-29",
+      "date": "2025-01-28",
       "name": "Korean New Year",
       "type": "public",
       "name_local": "설날"
@@ -40,25 +40,25 @@
     },
     {
       "date": "2025-05-05",
-      "name": "Buddha's Birthday",
+      "name": "Buddha’s Birthday",
       "type": "public",
       "name_local": "석가탄신일"
     },
     {
       "date": "2025-05-05",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "어린이날"
     },
     {
       "date": "2025-05-06",
-      "name": "Buddha's Birthday (substitute day)",
+      "name": "Buddha’s Birthday (substitute day)",
       "type": "public",
       "name_local": "석가탄신일 (대체공휴일)"
     },
     {
       "date": "2025-05-06",
-      "name": "Children's Day (substitute day)",
+      "name": "Children’s Day (substitute day)",
       "type": "public",
       "name_local": "어린이날 (대체공휴일)"
     },
@@ -106,12 +106,12 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "신정"
     },
     {
-      "date": "2026-02-17",
+      "date": "2026-02-16",
       "name": "Korean New Year",
       "type": "public",
       "name_local": "설날"
@@ -130,19 +130,19 @@
     },
     {
       "date": "2026-05-05",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "어린이날"
     },
     {
       "date": "2026-05-24",
-      "name": "Buddha's Birthday",
+      "name": "Buddha’s Birthday",
       "type": "public",
       "name_local": "석가탄신일"
     },
     {
       "date": "2026-05-25",
-      "name": "Buddha's Birthday (substitute day)",
+      "name": "Buddha’s Birthday (substitute day)",
       "type": "public",
       "name_local": "석가탄신일 (대체공휴일)"
     },
@@ -202,12 +202,12 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "신정"
     },
     {
-      "date": "2027-02-07",
+      "date": "2027-02-06",
       "name": "Korean New Year",
       "type": "public",
       "name_local": "설날"
@@ -226,13 +226,13 @@
     },
     {
       "date": "2027-05-05",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "어린이날"
     },
     {
       "date": "2027-05-13",
-      "name": "Buddha's Birthday",
+      "name": "Buddha’s Birthday",
       "type": "public",
       "name_local": "석가탄신일"
     },
@@ -310,12 +310,12 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "신정"
     },
     {
-      "date": "2028-01-27",
+      "date": "2028-01-26",
       "name": "Korean New Year",
       "type": "public",
       "name_local": "설날"
@@ -328,13 +328,13 @@
     },
     {
       "date": "2028-05-02",
-      "name": "Buddha's Birthday",
+      "name": "Buddha’s Birthday",
       "type": "public",
       "name_local": "석가탄신일"
     },
     {
       "date": "2028-05-05",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "어린이날"
     },
@@ -394,12 +394,12 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "신정"
     },
     {
-      "date": "2029-02-13",
+      "date": "2029-02-12",
       "name": "Korean New Year",
       "type": "public",
       "name_local": "설날"
@@ -412,25 +412,25 @@
     },
     {
       "date": "2029-05-05",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "어린이날"
     },
     {
       "date": "2029-05-07",
-      "name": "Children's Day (substitute day)",
+      "name": "Children’s Day (substitute day)",
       "type": "public",
       "name_local": "어린이날 (대체공휴일)"
     },
     {
       "date": "2029-05-20",
-      "name": "Buddha's Birthday",
+      "name": "Buddha’s Birthday",
       "type": "public",
       "name_local": "석가탄신일"
     },
     {
       "date": "2029-05-21",
-      "name": "Buddha's Birthday (substitute day)",
+      "name": "Buddha’s Birthday (substitute day)",
       "type": "public",
       "name_local": "석가탄신일 (대체공휴일)"
     },

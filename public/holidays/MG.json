@@ -2,12 +2,12 @@
   "meta": {
     "country": "MG",
     "name": "Madagascar",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "mg",
     "types": [
       "public"
@@ -16,19 +16,19 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Taom-baovao"
     },
     {
       "date": "2025-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Andro iraisam-pirenena ho an'ny vehivavy"
     },
     {
       "date": "2025-03-29",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "Martioran'ny tolona tamin'ny 1947"
     },
@@ -94,7 +94,7 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Fetin'ny olo-masina"
     },
@@ -106,13 +106,13 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Taom-baovao"
     },
     {
       "date": "2026-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Andro iraisam-pirenena ho an'ny vehivavy"
     },
@@ -124,7 +124,7 @@
     },
     {
       "date": "2026-03-29",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "Martioran'ny tolona tamin'ny 1947"
     },
@@ -184,7 +184,7 @@
     },
     {
       "date": "2026-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Fetin'ny olo-masina"
     },
@@ -196,13 +196,13 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Taom-baovao"
     },
     {
       "date": "2027-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Andro iraisam-pirenena ho an'ny vehivavy"
     },
@@ -226,7 +226,7 @@
     },
     {
       "date": "2027-03-29",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "Martioran'ny tolona tamin'ny 1947"
     },
@@ -274,7 +274,7 @@
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Fetin'ny olo-masina"
     },
@@ -286,7 +286,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Taom-baovao"
     },
@@ -298,13 +298,13 @@
     },
     {
       "date": "2028-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Andro iraisam-pirenena ho an'ny vehivavy"
     },
     {
       "date": "2028-03-29",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "Martioran'ny tolona tamin'ny 1947"
     },
@@ -364,7 +364,7 @@
     },
     {
       "date": "2028-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Fetin'ny olo-masina"
     },
@@ -376,7 +376,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Taom-baovao"
     },
@@ -388,13 +388,13 @@
     },
     {
       "date": "2029-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Andro iraisam-pirenena ho an'ny vehivavy"
     },
     {
       "date": "2029-03-29",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "Martioran'ny tolona tamin'ny 1947"
     },
@@ -454,7 +454,7 @@
     },
     {
       "date": "2029-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Fetin'ny olo-masina"
     },

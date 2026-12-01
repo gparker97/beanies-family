@@ -2,12 +2,12 @@
   "meta": {
     "country": "CY",
     "name": "Cyprus",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "el",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Πρωτοχρονιά"
     },
@@ -27,7 +27,7 @@
       "name_local": "Θεοφάνεια"
     },
     {
-      "date": "2025-03-04",
+      "date": "2025-03-03",
       "name": "Clean Monday",
       "type": "public",
       "name_local": "Καθαρά Δευτέρα"
@@ -75,6 +75,12 @@
       "name_local": "Πεντηκοστή"
     },
     {
+      "date": "2025-06-09",
+      "name": "Kataklysmos",
+      "type": "public",
+      "name_local": "Αγίου Πνεύματος"
+    },
+    {
       "date": "2025-08-15",
       "name": "Assumption",
       "type": "public",
@@ -106,7 +112,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Πρωτοχρονιά"
     },
@@ -117,7 +123,7 @@
       "name_local": "Θεοφάνεια"
     },
     {
-      "date": "2026-02-24",
+      "date": "2026-02-23",
       "name": "Clean Monday",
       "type": "public",
       "name_local": "Καθαρά Δευτέρα"
@@ -165,6 +171,12 @@
       "name_local": "Πεντηκοστή"
     },
     {
+      "date": "2026-06-01",
+      "name": "Kataklysmos",
+      "type": "public",
+      "name_local": "Αγίου Πνεύματος"
+    },
+    {
       "date": "2026-08-15",
       "name": "Assumption",
       "type": "public",
@@ -196,7 +208,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Πρωτοχρονιά"
     },
@@ -207,7 +219,7 @@
       "name_local": "Θεοφάνεια"
     },
     {
-      "date": "2027-03-16",
+      "date": "2027-03-15",
       "name": "Clean Monday",
       "type": "public",
       "name_local": "Καθαρά Δευτέρα"
@@ -255,6 +267,12 @@
       "name_local": "Πεντηκοστή"
     },
     {
+      "date": "2027-06-21",
+      "name": "Kataklysmos",
+      "type": "public",
+      "name_local": "Αγίου Πνεύματος"
+    },
+    {
       "date": "2027-08-15",
       "name": "Assumption",
       "type": "public",
@@ -286,7 +304,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Πρωτοχρονιά"
     },
@@ -297,7 +315,7 @@
       "name_local": "Θεοφάνεια"
     },
     {
-      "date": "2028-02-29",
+      "date": "2028-02-28",
       "name": "Clean Monday",
       "type": "public",
       "name_local": "Καθαρά Δευτέρα"
@@ -345,6 +363,12 @@
       "name_local": "Πεντηκοστή"
     },
     {
+      "date": "2028-06-05",
+      "name": "Kataklysmos",
+      "type": "public",
+      "name_local": "Αγίου Πνεύματος"
+    },
+    {
       "date": "2028-08-15",
       "name": "Assumption",
       "type": "public",
@@ -376,7 +400,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Πρωτοχρονιά"
     },
@@ -387,7 +411,7 @@
       "name_local": "Θεοφάνεια"
     },
     {
-      "date": "2029-02-20",
+      "date": "2029-02-19",
       "name": "Clean Monday",
       "type": "public",
       "name_local": "Καθαρά Δευτέρα"
@@ -433,6 +457,12 @@
       "name": "Pentecost",
       "type": "public",
       "name_local": "Πεντηκοστή"
+    },
+    {
+      "date": "2029-05-28",
+      "name": "Kataklysmos",
+      "type": "public",
+      "name_local": "Αγίου Πνεύματος"
     },
     {
       "date": "2029-08-15",

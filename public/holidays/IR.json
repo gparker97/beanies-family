@@ -2,12 +2,12 @@
   "meta": {
     "country": "IR",
     "name": "Iran",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "fa",
     "types": [
       "public"
@@ -106,7 +106,7 @@
     },
     {
       "date": "2025-06-04",
-      "name": "Imam Khomeini's Demise",
+      "name": "Imam Khomeini’s Demise",
       "type": "public",
       "name_local": "رﺣﻠﺖ اﻣﺎم ﺧﻤﯿﻨﯽ"
     },
@@ -280,7 +280,7 @@
     },
     {
       "date": "2026-06-04",
-      "name": "Imam Khomeini's Demise",
+      "name": "Imam Khomeini’s Demise",
       "type": "public",
       "name_local": "رﺣﻠﺖ اﻣﺎم ﺧﻤﯿﻨﯽ"
     },
@@ -442,7 +442,7 @@
     },
     {
       "date": "2027-06-04",
-      "name": "Imam Khomeini's Demise",
+      "name": "Imam Khomeini’s Demise",
       "type": "public",
       "name_local": "رﺣﻠﺖ اﻣﺎم ﺧﻤﯿﻨﯽ"
     },
@@ -616,7 +616,7 @@
     },
     {
       "date": "2028-06-03",
-      "name": "Imam Khomeini's Demise",
+      "name": "Imam Khomeini’s Demise",
       "type": "public",
       "name_local": "رﺣﻠﺖ اﻣﺎم ﺧﻤﯿﻨﯽ"
     },
@@ -778,7 +778,7 @@
     },
     {
       "date": "2029-06-03",
-      "name": "Imam Khomeini's Demise",
+      "name": "Imam Khomeini’s Demise",
       "type": "public",
       "name_local": "رﺣﻠﺖ اﻣﺎم ﺧﻤﯿﻨﯽ"
     },

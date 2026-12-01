@@ -2,12 +2,12 @@
   "meta": {
     "country": "KY",
     "name": "Cayman Islands",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -46,11 +46,11 @@
     },
     {
       "date": "2025-06-16",
-      "name": "Queen's Birthday",
+      "name": "Queen’s Birthday",
       "type": "public"
     },
     {
-      "date": "2025-07-02",
+      "date": "2025-07-07",
       "name": "Constitution Day",
       "type": "public"
     },
@@ -66,7 +66,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -96,11 +96,11 @@
     },
     {
       "date": "2026-06-15",
-      "name": "Queen's Birthday",
+      "name": "Queen’s Birthday",
       "type": "public"
     },
     {
-      "date": "2026-07-02",
+      "date": "2026-07-06",
       "name": "Constitution Day",
       "type": "public"
     },
@@ -116,7 +116,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -145,7 +145,7 @@
       "type": "public"
     },
     {
-      "date": "2027-07-02",
+      "date": "2027-07-05",
       "name": "Constitution Day",
       "type": "public"
     },
@@ -161,12 +161,12 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
       "date": "2028-01-03",
-      "name": "New Year's Day (substitute day)",
+      "name": "New Year’s Day (substitute day)",
       "type": "public"
     },
     {
@@ -195,7 +195,7 @@
       "type": "public"
     },
     {
-      "date": "2028-07-02",
+      "date": "2028-07-03",
       "name": "Constitution Day",
       "type": "public"
     },
@@ -211,7 +211,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {

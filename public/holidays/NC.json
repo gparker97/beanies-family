@@ -2,12 +2,12 @@
   "meta": {
     "country": "NC",
     "name": "New Caledonia",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "fr",
     "types": [
       "public"
@@ -69,7 +69,7 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -140,7 +140,7 @@
     },
     {
       "date": "2026-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -211,7 +211,7 @@
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -282,7 +282,7 @@
     },
     {
       "date": "2028-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -353,7 +353,7 @@
     },
     {
       "date": "2029-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },

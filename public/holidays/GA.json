@@ -2,12 +2,12 @@
   "meta": {
     "country": "GA",
     "name": "Gabon",
-    "generatedAt": "2026-09-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "fr",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
@@ -28,7 +28,7 @@
     },
     {
       "date": "2025-04-17",
-      "name": "Women's Day",
+      "name": "Women’s Day",
       "type": "public",
       "name_local": "Journée des droits de la femme"
     },
@@ -70,7 +70,7 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -82,7 +82,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
@@ -100,7 +100,7 @@
     },
     {
       "date": "2026-04-17",
-      "name": "Women's Day",
+      "name": "Women’s Day",
       "type": "public",
       "name_local": "Journée des droits de la femme"
     },
@@ -136,7 +136,7 @@
     },
     {
       "date": "2026-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -148,7 +148,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
@@ -166,7 +166,7 @@
     },
     {
       "date": "2027-04-17",
-      "name": "Women's Day",
+      "name": "Women’s Day",
       "type": "public",
       "name_local": "Journée des droits de la femme"
     },
@@ -202,7 +202,7 @@
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -214,7 +214,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
@@ -232,7 +232,7 @@
     },
     {
       "date": "2028-04-17",
-      "name": "Women's Day",
+      "name": "Women’s Day",
       "type": "public",
       "name_local": "Journée des droits de la femme"
     },
@@ -268,7 +268,7 @@
     },
     {
       "date": "2028-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
@@ -280,7 +280,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
@@ -298,7 +298,7 @@
     },
     {
       "date": "2029-04-17",
-      "name": "Women's Day",
+      "name": "Women’s Day",
       "type": "public",
       "name_local": "Journée des droits de la femme"
     },
@@ -334,7 +334,7 @@
     },
     {
       "date": "2029-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },

@@ -2,12 +2,12 @@
   "meta": {
     "country": "GR",
     "name": "Greece",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "el",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Πρωτοχρονιά"
     },
@@ -28,7 +28,7 @@
     },
     {
       "date": "2025-03-03",
-      "name": "Ash Sunday",
+      "name": "Clean Monday",
       "type": "public",
       "name_local": "Καθαρά Δευτέρα"
     },
@@ -82,7 +82,7 @@
     },
     {
       "date": "2025-10-28",
-      "name": "National Holiday",
+      "name": "Ohi Day",
       "type": "public",
       "name_local": "Επέτειος του Όχι"
     },
@@ -100,7 +100,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Πρωτοχρονιά"
     },
@@ -112,7 +112,7 @@
     },
     {
       "date": "2026-02-23",
-      "name": "Ash Sunday",
+      "name": "Clean Monday",
       "type": "public",
       "name_local": "Καθαρά Δευτέρα"
     },
@@ -166,7 +166,7 @@
     },
     {
       "date": "2026-10-28",
-      "name": "National Holiday",
+      "name": "Ohi Day",
       "type": "public",
       "name_local": "Επέτειος του Όχι"
     },
@@ -184,7 +184,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Πρωτοχρονιά"
     },
@@ -196,7 +196,7 @@
     },
     {
       "date": "2027-03-15",
-      "name": "Ash Sunday",
+      "name": "Clean Monday",
       "type": "public",
       "name_local": "Καθαρά Δευτέρα"
     },
@@ -250,7 +250,7 @@
     },
     {
       "date": "2027-10-28",
-      "name": "National Holiday",
+      "name": "Ohi Day",
       "type": "public",
       "name_local": "Επέτειος του Όχι"
     },
@@ -268,7 +268,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Πρωτοχρονιά"
     },
@@ -280,7 +280,7 @@
     },
     {
       "date": "2028-02-28",
-      "name": "Ash Sunday",
+      "name": "Clean Monday",
       "type": "public",
       "name_local": "Καθαρά Δευτέρα"
     },
@@ -334,7 +334,7 @@
     },
     {
       "date": "2028-10-28",
-      "name": "National Holiday",
+      "name": "Ohi Day",
       "type": "public",
       "name_local": "Επέτειος του Όχι"
     },
@@ -352,7 +352,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Πρωτοχρονιά"
     },
@@ -364,7 +364,7 @@
     },
     {
       "date": "2029-02-19",
-      "name": "Ash Sunday",
+      "name": "Clean Monday",
       "type": "public",
       "name_local": "Καθαρά Δευτέρα"
     },
@@ -418,7 +418,7 @@
     },
     {
       "date": "2029-10-28",
-      "name": "National Holiday",
+      "name": "Ohi Day",
       "type": "public",
       "name_local": "Επέτειος του Όχι"
     },

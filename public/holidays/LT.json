@@ -2,12 +2,12 @@
   "meta": {
     "country": "LT",
     "name": "Lithuania",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "lt",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Naujieji metai"
     },
@@ -52,7 +52,7 @@
     },
     {
       "date": "2025-06-24",
-      "name": "St. John's Day",
+      "name": "St. John’s Day",
       "type": "public",
       "name_local": "Joninės, Rasos"
     },
@@ -70,13 +70,13 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Visų šventųjų diena"
     },
     {
       "date": "2025-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Vėlinės"
     },
@@ -100,7 +100,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Naujieji metai"
     },
@@ -136,7 +136,7 @@
     },
     {
       "date": "2026-06-24",
-      "name": "St. John's Day",
+      "name": "St. John’s Day",
       "type": "public",
       "name_local": "Joninės, Rasos"
     },
@@ -154,13 +154,13 @@
     },
     {
       "date": "2026-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Visų šventųjų diena"
     },
     {
       "date": "2026-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Vėlinės"
     },
@@ -184,7 +184,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Naujieji metai"
     },
@@ -220,7 +220,7 @@
     },
     {
       "date": "2027-06-24",
-      "name": "St. John's Day",
+      "name": "St. John’s Day",
       "type": "public",
       "name_local": "Joninės, Rasos"
     },
@@ -238,13 +238,13 @@
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Visų šventųjų diena"
     },
     {
       "date": "2027-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Vėlinės"
     },
@@ -268,7 +268,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Naujieji metai"
     },
@@ -304,7 +304,7 @@
     },
     {
       "date": "2028-06-24",
-      "name": "St. John's Day",
+      "name": "St. John’s Day",
       "type": "public",
       "name_local": "Joninės, Rasos"
     },
@@ -322,13 +322,13 @@
     },
     {
       "date": "2028-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Visų šventųjų diena"
     },
     {
       "date": "2028-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Vėlinės"
     },
@@ -352,7 +352,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Naujieji metai"
     },
@@ -388,7 +388,7 @@
     },
     {
       "date": "2029-06-24",
-      "name": "St. John's Day",
+      "name": "St. John’s Day",
       "type": "public",
       "name_local": "Joninės, Rasos"
     },
@@ -406,13 +406,13 @@
     },
     {
       "date": "2029-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Visų šventųjų diena"
     },
     {
       "date": "2029-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Vėlinės"
     },

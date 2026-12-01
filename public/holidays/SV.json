@@ -2,12 +2,12 @@
   "meta": {
     "country": "SV",
     "name": "El Salvador",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "es",
     "types": [
       "public"
@@ -51,7 +51,7 @@
     },
     {
       "date": "2025-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Día de los Difuntos"
     },
@@ -98,7 +98,7 @@
     },
     {
       "date": "2026-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Día de los Difuntos"
     },
@@ -145,7 +145,7 @@
     },
     {
       "date": "2027-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Día de los Difuntos"
     },
@@ -192,7 +192,7 @@
     },
     {
       "date": "2028-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Día de los Difuntos"
     },
@@ -239,7 +239,7 @@
     },
     {
       "date": "2029-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Día de los Difuntos"
     },

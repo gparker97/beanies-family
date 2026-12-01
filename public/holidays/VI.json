@@ -2,12 +2,12 @@
   "meta": {
     "country": "VI",
     "name": "Virgin Islands, U.S.",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -31,7 +31,7 @@
     },
     {
       "date": "2025-02-17",
-      "name": "President's Day",
+      "name": "President’s Day",
       "type": "public"
     },
     {
@@ -106,7 +106,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -121,7 +121,7 @@
     },
     {
       "date": "2026-02-16",
-      "name": "President's Day",
+      "name": "President’s Day",
       "type": "public"
     },
     {
@@ -201,7 +201,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -216,7 +216,7 @@
     },
     {
       "date": "2027-02-15",
-      "name": "President's Day",
+      "name": "President’s Day",
       "type": "public"
     },
     {
@@ -306,12 +306,12 @@
     },
     {
       "date": "2027-12-31",
-      "name": "New Year's Day (substitute day)",
+      "name": "New Year’s Day (substitute day)",
       "type": "public"
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -326,7 +326,7 @@
     },
     {
       "date": "2028-02-21",
-      "name": "President's Day",
+      "name": "President’s Day",
       "type": "public"
     },
     {
@@ -401,7 +401,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -416,7 +416,7 @@
     },
     {
       "date": "2029-02-19",
-      "name": "President's Day",
+      "name": "President’s Day",
       "type": "public"
     },
     {

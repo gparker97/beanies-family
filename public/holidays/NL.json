@@ -2,12 +2,12 @@
   "meta": {
     "country": "NL",
     "name": "Netherlands",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "nl",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -34,7 +34,7 @@
     },
     {
       "date": "2025-04-26",
-      "name": "King's Day",
+      "name": "King’s Day",
       "type": "public",
       "name_local": "Koningsdag"
     },
@@ -70,7 +70,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -88,7 +88,7 @@
     },
     {
       "date": "2026-04-27",
-      "name": "King's Day",
+      "name": "King’s Day",
       "type": "public",
       "name_local": "Koningsdag"
     },
@@ -124,7 +124,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -142,7 +142,7 @@
     },
     {
       "date": "2027-04-27",
-      "name": "King's Day",
+      "name": "King’s Day",
       "type": "public",
       "name_local": "Koningsdag"
     },
@@ -178,7 +178,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -196,7 +196,7 @@
     },
     {
       "date": "2028-04-27",
-      "name": "King's Day",
+      "name": "King’s Day",
       "type": "public",
       "name_local": "Koningsdag"
     },
@@ -232,7 +232,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -250,7 +250,7 @@
     },
     {
       "date": "2029-04-27",
-      "name": "King's Day",
+      "name": "King’s Day",
       "type": "public",
       "name_local": "Koningsdag"
     },

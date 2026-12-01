@@ -2,12 +2,12 @@
   "meta": {
     "country": "SR",
     "name": "Suriname",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "nl",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -76,7 +76,7 @@
     },
     {
       "date": "2025-08-09",
-      "name": "Indigenous People's Day",
+      "name": "Indigenous People’s Day",
       "type": "public",
       "name_local": "Dag der Inheemsen"
     },
@@ -112,7 +112,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -172,7 +172,7 @@
     },
     {
       "date": "2026-08-09",
-      "name": "Indigenous People's Day",
+      "name": "Indigenous People’s Day",
       "type": "public",
       "name_local": "Dag der Inheemsen"
     },
@@ -208,7 +208,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -268,7 +268,7 @@
     },
     {
       "date": "2027-08-09",
-      "name": "Indigenous People's Day",
+      "name": "Indigenous People’s Day",
       "type": "public",
       "name_local": "Dag der Inheemsen"
     },
@@ -304,7 +304,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -364,7 +364,7 @@
     },
     {
       "date": "2028-08-09",
-      "name": "Indigenous People's Day",
+      "name": "Indigenous People’s Day",
       "type": "public",
       "name_local": "Dag der Inheemsen"
     },
@@ -400,7 +400,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -460,7 +460,7 @@
     },
     {
       "date": "2029-08-09",
-      "name": "Indigenous People's Day",
+      "name": "Indigenous People’s Day",
       "type": "public",
       "name_local": "Dag der Inheemsen"
     },

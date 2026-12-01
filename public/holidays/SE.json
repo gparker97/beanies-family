@@ -2,12 +2,12 @@
   "meta": {
     "country": "SE",
     "name": "Sweden",
-    "generatedAt": "2026-11-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "sv",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "nyårsdagen"
     },
@@ -76,7 +76,7 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "alla helgons dag"
     },
@@ -94,7 +94,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "nyårsdagen"
     },
@@ -154,7 +154,7 @@
     },
     {
       "date": "2026-10-31",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "alla helgons dag"
     },
@@ -172,7 +172,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "nyårsdagen"
     },
@@ -232,7 +232,7 @@
     },
     {
       "date": "2027-11-06",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "alla helgons dag"
     },
@@ -250,7 +250,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "nyårsdagen"
     },
@@ -310,7 +310,7 @@
     },
     {
       "date": "2028-11-04",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "alla helgons dag"
     },
@@ -328,7 +328,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "nyårsdagen"
     },
@@ -388,7 +388,7 @@
     },
     {
       "date": "2029-11-03",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "alla helgons dag"
     },

@@ -2,12 +2,12 @@
   "meta": {
     "country": "VA",
     "name": "Holy See",
-    "generatedAt": "2026-09-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "it",
     "types": [
       "public"
@@ -142,13 +142,13 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Ognissanti"
     },
     {
       "date": "2025-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Commemorazione dei fedeli defunti"
     },
@@ -178,7 +178,7 @@
     },
     {
       "date": "2025-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Ultimo dell’anno"
     },
@@ -304,13 +304,13 @@
     },
     {
       "date": "2026-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Ognissanti"
     },
     {
       "date": "2026-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Commemorazione dei fedeli defunti"
     },
@@ -340,7 +340,7 @@
     },
     {
       "date": "2026-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Ultimo dell’anno"
     },
@@ -466,13 +466,13 @@
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Ognissanti"
     },
     {
       "date": "2027-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Commemorazione dei fedeli defunti"
     },
@@ -502,7 +502,7 @@
     },
     {
       "date": "2027-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Ultimo dell’anno"
     },
@@ -628,13 +628,13 @@
     },
     {
       "date": "2028-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Ognissanti"
     },
     {
       "date": "2028-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Commemorazione dei fedeli defunti"
     },
@@ -664,7 +664,7 @@
     },
     {
       "date": "2028-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Ultimo dell’anno"
     },
@@ -790,13 +790,13 @@
     },
     {
       "date": "2029-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Ognissanti"
     },
     {
       "date": "2029-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Commemorazione dei fedeli defunti"
     },
@@ -826,7 +826,7 @@
     },
     {
       "date": "2029-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Ultimo dell’anno"
     }

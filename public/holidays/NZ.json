@@ -2,12 +2,12 @@
   "meta": {
     "country": "NZ",
     "name": "New Zealand",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en",
     "types": [
       "public"
@@ -16,12 +16,12 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
       "date": "2025-01-02",
-      "name": "Day after New Year's Day",
+      "name": "Day after New Year’s Day",
       "type": "public"
     },
     {
@@ -46,7 +46,7 @@
     },
     {
       "date": "2025-06-02",
-      "name": "King's Birthday",
+      "name": "King’s Birthday",
       "type": "public"
     },
     {
@@ -71,12 +71,12 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
       "date": "2026-01-02",
-      "name": "Day after New Year's Day",
+      "name": "Day after New Year’s Day",
       "type": "public"
     },
     {
@@ -106,7 +106,7 @@
     },
     {
       "date": "2026-06-01",
-      "name": "King's Birthday",
+      "name": "King’s Birthday",
       "type": "public"
     },
     {
@@ -136,17 +136,17 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
       "date": "2027-01-02",
-      "name": "Day after New Year's Day",
+      "name": "Day after New Year’s Day",
       "type": "public"
     },
     {
       "date": "2027-01-04",
-      "name": "Day after New Year's Day (substitute day)",
+      "name": "Day after New Year’s Day (substitute day)",
       "type": "public"
     },
     {
@@ -181,7 +181,7 @@
     },
     {
       "date": "2027-06-07",
-      "name": "King's Birthday",
+      "name": "King’s Birthday",
       "type": "public"
     },
     {
@@ -216,22 +216,22 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
       "date": "2028-01-02",
-      "name": "Day after New Year's Day",
+      "name": "Day after New Year’s Day",
       "type": "public"
     },
     {
       "date": "2028-01-03",
-      "name": "New Year's Day (substitute day)",
+      "name": "New Year’s Day (substitute day)",
       "type": "public"
     },
     {
       "date": "2028-01-04",
-      "name": "Day after New Year's Day (substitute day)",
+      "name": "Day after New Year’s Day (substitute day)",
       "type": "public"
     },
     {
@@ -261,7 +261,7 @@
     },
     {
       "date": "2028-06-05",
-      "name": "King's Birthday",
+      "name": "King’s Birthday",
       "type": "public"
     },
     {
@@ -286,12 +286,12 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
       "date": "2029-01-02",
-      "name": "Day after New Year's Day",
+      "name": "Day after New Year’s Day",
       "type": "public"
     },
     {
@@ -316,7 +316,7 @@
     },
     {
       "date": "2029-06-04",
-      "name": "King's Birthday",
+      "name": "King’s Birthday",
       "type": "public"
     },
     {

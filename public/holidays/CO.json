@@ -2,12 +2,12 @@
   "meta": {
     "country": "CO",
     "name": "Colombia",
-    "generatedAt": "2026-07-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "es",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
@@ -60,7 +60,7 @@
       "date": "2025-06-02",
       "name": "Ascension Day",
       "type": "public",
-      "name_local": "La Asunción"
+      "name_local": "Ascensión del Señor"
     },
     {
       "date": "2025-06-23",
@@ -105,7 +105,7 @@
     },
     {
       "date": "2025-11-03",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Todos los Santos"
     },
@@ -129,7 +129,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
@@ -173,7 +173,7 @@
       "date": "2026-05-18",
       "name": "Ascension Day",
       "type": "public",
-      "name_local": "La Asunción"
+      "name_local": "Ascensión del Señor"
     },
     {
       "date": "2026-06-08",
@@ -224,7 +224,7 @@
     },
     {
       "date": "2026-11-02",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Todos los Santos"
     },
@@ -248,7 +248,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
@@ -292,7 +292,7 @@
       "date": "2027-05-10",
       "name": "Ascension Day",
       "type": "public",
-      "name_local": "La Asunción"
+      "name_local": "Ascensión del Señor"
     },
     {
       "date": "2027-05-31",
@@ -343,7 +343,7 @@
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Todos los Santos"
     },
@@ -367,7 +367,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
@@ -411,7 +411,7 @@
       "date": "2028-05-29",
       "name": "Ascension Day",
       "type": "public",
-      "name_local": "La Asunción"
+      "name_local": "Ascensión del Señor"
     },
     {
       "date": "2028-06-19",
@@ -462,7 +462,7 @@
     },
     {
       "date": "2028-11-06",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Todos los Santos"
     },
@@ -486,7 +486,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
@@ -530,7 +530,7 @@
       "date": "2029-05-14",
       "name": "Ascension Day",
       "type": "public",
-      "name_local": "La Asunción"
+      "name_local": "Ascensión del Señor"
     },
     {
       "date": "2029-06-04",
@@ -581,7 +581,7 @@
     },
     {
       "date": "2029-11-05",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Todos los Santos"
     },
