@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 ### Fixed
 
 - Changes made on a device are now merged in more cases after the family file is tidied up on another device.
+- Fixed a holiday greeting bug.
 
 ## 2026-12-01
 
