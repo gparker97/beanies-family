@@ -27,6 +27,8 @@ import {
   rootConflictSnapshot,
   rootConflictsSince,
   buildRebaseOps,
+  selectRebaseBaseline,
+  __setCompactionSourceRebaseForTesting,
 } from '../docOps';
 import { MIGRATION_CHANGES } from '../migrationChanges';
 import {
@@ -38,7 +40,13 @@ import {
   foldEntity,
   foldIndex,
 } from '../counterFields';
-import type { MutationOp, ProjectionDelta } from '../protocol';
+import type {
+  MutationOp,
+  ProjectionDelta,
+  CommittedBaselineState,
+  SourceBaselineState,
+} from '../protocol';
+import type { CompactionLineage } from '@/services/sync/podLineage';
 import { calculateExtraPayment } from '@/utils/loanPayment';
 import { apply, converge, fork, seeded } from './twoDevices';
 import { FORMS } from './strForms';
@@ -1732,5 +1740,124 @@ describe('docOps — deterministic collection creation (#117, plan F)', () => {
     expect(before.get('todos')).toBe(2);
     const xyz = mergeDocs(xy, z!).doc;
     expect(rootConflictsSince(before, xyz)).toEqual({ total: 1, added: 1 });
+  });
+});
+
+describe('docOps: selectRebaseBaseline (2026-12-02)', () => {
+  // The device: a shared ancestor `origin`, then its own offline change.
+  const origin = apply(base(), {
+    op: 'set',
+    collection: 'todos',
+    id: 't',
+    entity: { id: 't', title: 'shared' },
+  });
+  const local = apply(Automerge.clone(origin), {
+    op: 'set',
+    collection: 'todos',
+    id: 'mine',
+    entity: { id: 'mine', title: 'offline' },
+  });
+  const held = getHeads(origin);
+  const foreign = getHeads(apply(base(), { op: 'set', collection: 'todos', id: 'x', entity: {} }));
+
+  const COMMITTED: Record<CommittedBaselineState, string[] | null> = {
+    usable: held,
+    missing: null,
+    empty: [],
+    'not-in-history': foreign,
+  };
+  const SOURCE: Record<SourceBaselineState, CompactionLineage | null> = {
+    usable: { id: 'L-1', seq: 1, fromHeads: held },
+    absent: { id: 'L-1', seq: 1 },
+    'not-in-history': { id: 'L-1', seq: 1, fromHeads: foreign },
+    // The restore rule is checked first: `fromHeads` here is held, and still not used.
+    'restore-generation': { id: 'L-2', seq: 2, restoreSeq: 2, fromHeads: held },
+  };
+
+  const NOT_AHEAD = { cacheAhead: false };
+
+  const cases = (Object.keys(COMMITTED) as CommittedBaselineState[]).flatMap((c) =>
+    (Object.keys(SOURCE) as SourceBaselineState[]).map((src) => [c, src] as const)
+  );
+
+  it.each(cases)('committed=%s, source=%s', (committed, sourceState) => {
+    const choice = selectRebaseBaseline(
+      local,
+      COMMITTED[committed],
+      SOURCE[sourceState],
+      NOT_AHEAD
+    );
+    expect(choice.committed).toBe(committed);
+    expect(choice.sourceState).toBe(sourceState);
+    if (committed === 'usable') {
+      // A usable committed baseline always wins, whatever the source says.
+      expect(choice.baseline).toEqual({ heads: held, source: 'committed', mode: 'replay' });
+    } else if (sourceState === 'usable') {
+      expect(choice.baseline).toEqual({
+        heads: held,
+        source: 'compaction-source',
+        mode: committed === 'not-in-history' ? 'level-only' : 'idempotent-replay',
+      });
+    } else {
+      expect(choice.baseline).toBeNull();
+    }
+  });
+
+  it('a cache already on a newer lineage makes every compaction-source baseline level-only', () => {
+    // Another tab moved the shared cache on (and cleared the baseline row): `missing` then
+    // proves nothing, because that tab may already have replayed this work.
+    const ahead = { cacheAhead: true };
+    for (const committed of ['missing', 'empty', 'not-in-history'] as const) {
+      expect(selectRebaseBaseline(local, COMMITTED[committed], SOURCE.usable, ahead)).toEqual({
+        committed,
+        sourceState: 'usable',
+        baseline: { heads: held, source: 'compaction-source', mode: 'level-only' },
+      });
+    }
+    // A usable committed baseline is unaffected.
+    expect(selectRebaseBaseline(local, held, SOURCE.usable, ahead).baseline).toEqual({
+      heads: held,
+      source: 'committed',
+      mode: 'replay',
+    });
+    // And it never conjures a baseline that is not there.
+    expect(selectRebaseBaseline(local, null, SOURCE.absent, ahead).baseline).toBeNull();
+  });
+
+  it('reads an empty fromHeads, and no lineage at all, as absent', () => {
+    for (const target of [{ id: 'L-1', seq: 1, fromHeads: [] }, null]) {
+      expect(selectRebaseBaseline(local, null, target, NOT_AHEAD)).toEqual({
+        committed: 'missing',
+        sourceState: 'absent',
+        baseline: null,
+      });
+    }
+  });
+
+  it('reads an unreadable hash as not held, never a throw', () => {
+    expect(selectRebaseBaseline(local, ['h1'], SOURCE.absent, NOT_AHEAD).committed).toBe(
+      'not-in-history'
+    );
+    expect(
+      selectRebaseBaseline(local, null, { id: 'L-1', seq: 1, fromHeads: ['zz'] }, NOT_AHEAD)
+        .sourceState
+    ).toBe('not-in-history');
+  });
+
+  it('with the switch off, reports the source state and never returns it as a baseline', () => {
+    __setCompactionSourceRebaseForTesting(false);
+    try {
+      expect(selectRebaseBaseline(local, null, SOURCE.usable, NOT_AHEAD)).toEqual({
+        committed: 'missing',
+        sourceState: 'usable',
+        baseline: null,
+      });
+      // The committed path is untouched by the switch.
+      expect(selectRebaseBaseline(local, held, SOURCE.usable, NOT_AHEAD).baseline?.source).toBe(
+        'committed'
+      );
+    } finally {
+      __setCompactionSourceRebaseForTesting(null);
+    }
   });
 });

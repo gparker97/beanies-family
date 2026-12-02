@@ -73,6 +73,10 @@ import type {
   PatchSettingsArgs,
   RebaseBlock,
   CounterRebaseMode,
+  RebaseBaselineSource,
+  RebaseBaselineMode,
+  CommittedBaselineState,
+  SourceBaselineState,
 } from './protocol';
 import {
   reconcileInto,
@@ -1306,6 +1310,110 @@ export function applyMutation(
   return { doc: after, result, delta, notes: sink.notes, carrySuperseded: sink.carrySuperseded };
 }
 
+/** The target restored a generation this document has not reached (#117 writer flip). */
+function restoreRuleApplies(
+  localLineage: CompactionLineage | null,
+  targetLineage: CompactionLineage | null
+): boolean {
+  return (
+    targetLineage?.restoreSeq !== undefined && targetLineage.restoreSeq > (localLineage?.seq ?? 0)
+  );
+}
+
+/** This document holds every change the target's compaction was built from. True for an empty
+ *  `fromHeads`, as `hasHeads` answers; only `selectRebaseBaseline` treats empty as absent. */
+function holdsCompactionSource(local: Doc, targetLineage: CompactionLineage | null): boolean {
+  const fromHeads = targetLineage?.fromHeads;
+  return Array.isArray(fromHeads) && Automerge.hasHeads(local, fromHeads);
+}
+
+/** `hasHeads`, with an unreadable hash read as "not held" rather than a throw. */
+function historyHolds(doc: Doc, heads: readonly string[]): boolean {
+  try {
+    return Automerge.hasHeads(doc, heads as Heads);
+  } catch (e) {
+    console.warn('[docOps] selectRebaseBaseline: unreadable heads, treated as not held:', e);
+    return false;
+  }
+}
+
+/**
+ * The second rebase attempt's switch. `false` keeps every diagnostic (`sourceState` is still
+ * reported) and never returns the compaction source as a baseline.
+ */
+export const COMPACTION_SOURCE_REBASE = true;
+let compactionSourceRebase: boolean = COMPACTION_SOURCE_REBASE;
+
+/** Test-only: override `COMPACTION_SOURCE_REBASE` (`null` restores it). */
+export function __setCompactionSourceRebaseForTesting(on: boolean | null): void {
+  compactionSourceRebase = on ?? COMPACTION_SOURCE_REBASE;
+}
+
+/** The baseline a rebase composes against, and what it is allowed to do with it. */
+export interface RebaseBaseline {
+  heads: Heads;
+  /** Telemetry only. */
+  source: RebaseBaselineSource;
+  mode: RebaseBaselineMode;
+}
+
+export interface RebaseBaselineChoice {
+  committed: CommittedBaselineState;
+  sourceState: SourceBaselineState;
+  baseline: RebaseBaseline | null;
+}
+
+/**
+ * Which baseline a rebase may use, decided from the target's LINEAGE alone (so before any
+ * migrate). The committed baseline, when usable, always wins. Otherwise the target's compaction
+ * source (`fromHeads`) stands in when the restore rule does not apply, it is a non-empty array,
+ * and this history holds it; its mode fences the double-replay hazard (`level-only` whenever a
+ * replay may already have happened: the committed baseline is not in this history, or the cache
+ * is ahead). The soundness argument
+ * lives in ADR-036's 2026-12-02 addendum.
+ */
+export function selectRebaseBaseline(
+  local: Doc,
+  committed: Heads | null,
+  targetLineage: CompactionLineage | null,
+  /**
+   * `cacheAhead`: this device's cache is already on a NEWER lineage than its document (another
+   * tab moved it on, so that tab may already have replayed this work). Required, so the one
+   * caller cannot forget it. A missing committed baseline then proves nothing either.
+   */
+  opts: { cacheAhead: boolean }
+): RebaseBaselineChoice {
+  const committedState: CommittedBaselineState =
+    committed === null
+      ? 'missing'
+      : committed.length === 0
+        ? 'empty'
+        : historyHolds(local, committed)
+          ? 'usable'
+          : 'not-in-history';
+  const fromHeads = targetLineage?.fromHeads;
+  const sourceState: SourceBaselineState = restoreRuleApplies(docLineage(local), targetLineage)
+    ? 'restore-generation'
+    : !Array.isArray(fromHeads) || fromHeads.length === 0
+      ? 'absent'
+      : historyHolds(local, fromHeads)
+        ? 'usable'
+        : 'not-in-history';
+
+  let baseline: RebaseBaseline | null = null;
+  if (committedState === 'usable' && committed) {
+    baseline = { heads: [...committed], source: 'committed', mode: 'replay' };
+  } else if (compactionSourceRebase && sourceState === 'usable' && fromHeads) {
+    baseline = {
+      heads: [...fromHeads],
+      source: 'compaction-source',
+      mode:
+        opts.cacheAhead || committedState === 'not-in-history' ? 'level-only' : 'idempotent-replay',
+    };
+  }
+  return { committed: committedState, sourceState, baseline };
+}
+
 /**
  * Compose the peer's unsynced work as ops that can be replayed onto a document
  * of a DIFFERENT lineage (Stage 3, R1).
@@ -1383,6 +1491,11 @@ export function buildRebaseOps(
   rebaseMode: CounterRebaseMode;
   /** The peer held every `fromHeads` change, so its foreign keys read the ledger too. */
   fresh: boolean;
+  /**
+   * Counter-backed absolutes carried as a SHIFT (C9g), nested ones included. The one carry that
+   * is not idempotent: replayed twice, it shifts twice. Reported, never refused here.
+   */
+  shifted: number;
   /** Set when the replay must not run at all (`RebaseBlock`): the caller blocks, as for `null`. */
   blockedBy?: RebaseBlock;
 } | null {
@@ -1394,6 +1507,7 @@ export function buildRebaseOps(
   // discarding everything the compactor did after the baseline. It only failed
   // safe before by accident, via a `toPlain` throw on the empty view's absent
   // settings; fixing that throw is what makes this guard load-bearing.
+  // This guard and the next are assertions; `selectRebaseBaseline` decides.
   if (baselineHeads.length === 0) return null;
 
   // The peer's own history must contain the baseline, or "what changed since"
@@ -1403,7 +1517,11 @@ export function buildRebaseOps(
   let before: Doc;
   try {
     before = Automerge.view(local, baselineHeads) as Doc;
-  } catch {
+  } catch (e) {
+    console.warn(
+      '[docOps] buildRebaseOps: the baseline view failed, the caller must fall back:',
+      e
+    );
     return null;
   }
 
@@ -1415,9 +1533,8 @@ export function buildRebaseOps(
   const tl = docLineage(target);
   const localSeq = docLineage(local)?.seq ?? 0;
   const targetSeq = tl?.seq ?? 0;
-  const restoreRule = tl?.restoreSeq !== undefined && tl.restoreSeq > localSeq;
-  const fresh =
-    !restoreRule && Array.isArray(tl?.fromHeads) && Automerge.hasHeads(local, tl.fromHeads);
+  const restoreRule = restoreRuleApplies(docLineage(local), tl);
+  const fresh = !restoreRule && holdsCompactionSource(local, tl);
   const rebaseMode: CounterRebaseMode = restoreRule
     ? 'baseline'
     : fresh
@@ -1437,6 +1554,7 @@ export function buildRebaseOps(
   const ops: MutationOp[] = [];
   /** Writes that could not be carried across. The saved value stayed. */
   let conflicts = 0;
+  let shifted = 0;
   /** C8: a transaction lost a write, so the whole replay is unavailable. */
   let blockedBy: RebaseBlock | undefined;
   /**
@@ -1525,6 +1643,7 @@ export function buildRebaseOps(
         growthHeldBack.add(id);
       }
       if (!patch) continue;
+      shifted += patch.shifted;
       const nowPlain = (toPlain(now) ?? {}) as AnyRecord;
       const targetPlain = (toPlain(targetColl[id]) ?? {}) as AnyRecord;
       noteConflicts(
@@ -1534,6 +1653,16 @@ export function buildRebaseOps(
           rebaseBlockingTransactionConflict(k, nowPlain[k], targetPlain[k])
         )
       );
+      // A money/derived transaction field both sides cleared is still a refusal: each side's
+      // clear moved its own Counter effect, so replaying would land both.
+      if (collection === 'transactions') {
+        noteConflicts(
+          collection,
+          patch.agreedDeletes.filter((k) =>
+            rebaseBlockingTransactionConflict(k, nowPlain[k], targetPlain[k])
+          ).length
+        );
+      }
       if (Object.keys(patch.set).length || patch.deleteKeys.length) {
         ops.push({
           op: 'patch',
@@ -1577,7 +1706,15 @@ export function buildRebaseOps(
   // window block rides the same exit (a transaction block, when both apply, is reported).
   if (!blockedBy && windowBlocked) blockedBy = 'ledger-window';
   if (blockedBy) {
-    return { op: null, count: 0, conflicts, counterCarries: 0, ...counterFigures, blockedBy };
+    return {
+      op: null,
+      count: 0,
+      conflicts,
+      counterCarries: 0,
+      ...counterFigures,
+      shifted: 0,
+      blockedBy,
+    };
   }
 
   // The Counter pass: the growth the target does not hold, as ONE `carry` op per canonical key
@@ -1598,7 +1735,7 @@ export function buildRebaseOps(
 
   // nothing to replay
   if (ops.length === 0) {
-    return { op: null, count: 0, conflicts, counterCarries: 0, ...counterFigures };
+    return { op: null, count: 0, conflicts, counterCarries: 0, ...counterFigures, shifted: 0 };
   }
   return {
     op: ops.length === 1 ? ops[0]! : { op: 'batch', ops },
@@ -1606,6 +1743,7 @@ export function buildRebaseOps(
     conflicts,
     counterCarries: growthOps.length,
     ...counterFigures,
+    shifted,
   };
 }
 
@@ -1622,6 +1760,14 @@ interface FieldCarry {
    * that move money (`transactionFields.ts`) instead of on any conflict at all.
    */
   conflictKeys: string[];
+  /** Counter-backed absolutes carried as a shift (C9g), nested ones included. */
+  shifted: number;
+  /**
+   * TOP-LEVEL keys both sides deleted (a nested one is attributed to its top-level key, as in
+   * `conflictKeys`). Agreement, so never carried or counted, except on a transaction, where
+   * `buildRebaseOps` refuses one on a money/derived field: both sides' effects would land.
+   */
+  agreedDeletes: string[];
 }
 
 /** A `based` carry as the `patch` + `base` pair a based write takes, or `null` when empty. */
@@ -1735,7 +1881,9 @@ function threeWayFields(
   const deleteKeys: string[] = [];
   const based: FieldCarry['based'] = {};
   let conflicts = 0;
+  let shifted = 0;
   const conflictKeys: string[] = [];
+  const agreedDeletes: string[] = [];
   const isStamp = (key: string): boolean => depth === 0 && key === 'updatedAt';
 
   for (const key of Object.keys(b)) {
@@ -1762,7 +1910,10 @@ function threeWayFields(
       typeof t[key] === 'number'
     ) {
       const v = shiftAbsolute(t[key] as number, a[key] as number, b[key] as number, shift.decimals);
-      if (v !== t[key]) set[key] = v;
+      if (v !== t[key]) {
+        set[key] = v;
+        shifted++;
+      }
       continue;
     }
     // ⚠️ A DEPTH CAP. The plan says "one level"; unbounded recursion on the
@@ -1773,6 +1924,8 @@ function threeWayFields(
       const inner = threeWayFields(a[key], b[key], t[key], depth + 1, subShift(shift, key));
       if (inner) {
         conflicts += inner.conflicts;
+        shifted += inner.shifted;
+        if (inner.agreedDeletes.length > 0) agreedDeletes.push(key);
         if (inner.conflicts > 0) conflictKeys.push(key);
         // ⚠️ ONLY WRITE IF SOMETHING ACTUALLY MOVED. A conflicts-only recursion
         // used to assign `{...target[key]}` — writing the sub-object back to
@@ -1800,6 +1953,12 @@ function threeWayFields(
 
   for (const key of Object.keys(a)) {
     if (key in b || isStamp(key)) continue;
+    // Both deleted it: agreement, nothing to carry or count, only recorded (`t` is a JSON copy,
+    // so an absent key is truly absent, never present-and-undefined).
+    if (!(key in t)) {
+      agreedDeletes.push(key);
+      continue;
+    }
     // The peer deleted it. Honour that only if the compactor left it alone —
     // and COUNT the case where it did not, or a delete that lost to a saved
     // write is invisible in exactly the way the field rule exists to expose.
@@ -1814,7 +1973,9 @@ function threeWayFields(
     Object.keys(set).length > 0 || deleteKeys.length > 0 || Object.keys(based).length > 0;
   if (depth === 0 && carried) carryStamp(set, a.updatedAt, b.updatedAt, t.updatedAt);
 
-  return carried || conflicts ? { set, deleteKeys, conflicts, based, conflictKeys } : null;
+  return carried || conflicts || agreedDeletes.length
+    ? { set, deleteKeys, conflicts, based, conflictKeys, shifted, agreedDeletes }
+    : null;
 }
 
 /** `shift`'s paths under `key`, one level down (`loan.outstandingBalance` → `outstandingBalance`). */
@@ -1884,7 +2045,7 @@ function carryOnlyNewFields(now: unknown, target: unknown): FieldCarry | null {
   if (Object.keys(set).length) carryStamp(set, undefined, b.updatedAt, t.updatedAt);
 
   return Object.keys(set).length || conflicts
-    ? { set, deleteKeys: [], conflicts, based: {}, conflictKeys }
+    ? { set, deleteKeys: [], conflicts, based: {}, conflictKeys, shifted: 0, agreedDeletes: [] }
     : null;
 }
 

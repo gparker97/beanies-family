@@ -116,7 +116,14 @@ describe('LocalDocUnreadableBanner — render', () => {
     await wrapper.findAll('button')[0]!.trigger('click');
     await new Promise((r) => setTimeout(r, 0));
 
-    expect(confirmMock).toHaveBeenCalledWith(expect.objectContaining({ variant: 'danger' }));
+    expect(confirmMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        variant: 'danger',
+        title: 'podLocalUnreadable.useFileConfirmTitle',
+        message: 'podLocalUnreadable.useFileConfirmMessage',
+        confirmLabel: 'podLineage.useFileCta',
+      })
+    );
     expect(useFileMock).toHaveBeenCalledTimes(1);
   });
 

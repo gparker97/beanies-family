@@ -370,9 +370,8 @@ const BLOCKER_BANNER_KIND = {
   // ONLY merge error that ever raises a banner is an Automerge
   // `duplicate seq N found for actor …` — an actor-plumbing bug, not a
   // compaction. `LineageBanner` would have told that user their family file was
-  // "reorganised on another device" and offered "Use the family file", whose
-  // confirm DISCARDS this device's document. A false story plus data
-  // destruction as the remedy.
+  // "updated on another device" and offered "Load Family File", which DISCARDS
+  // this device's document. A false story plus data destruction as the remedy.
   'podMerge.failedInline': 'decrypt',
   'podLocalUnreadable.inline': 'local-unreadable',
 } as const satisfies Record<PodBlockMessageKey, NonNullable<BackgroundSyncErrorKind>>;
@@ -1977,7 +1976,7 @@ export const useSyncStore = defineStore('sync', () => {
     familyId: string,
     /** The live family key. Threaded, never read off the ref — see the helper. */
     key: CryptoKey,
-    /** The human pressed "Use the family file" and confirmed. See the basis below. */
+    /** The human pressed "Load Family File" (and confirmed, where a confirm is shown). See the basis below. */
     chosenByUser = false
   ): Promise<readonly string[] | null | typeof KEPT_LOCAL> {
     // Load THIS family's cache as the worker's doc, then CRDT-merge the remote in.
@@ -2285,10 +2284,11 @@ export const useSyncStore = defineStore('sync', () => {
     await docClient.setFamilyKey(key, env.familyId);
     // ⚠️ THE GUARD RUNS IN THE WORKER (see terminus 1). This path has a LIVE
     // document and no baseline it can prove, so the honest basis is `baseline`
-    // with unknown heads — which the worker reads as `dirty`. A newer remote
-    // lineage therefore blocks here and the adopt happens at the next open,
-    // through terminus 1, which does have a baseline. One adopt implementation,
-    // one instruction to the user.
+    // with unknown heads, which the worker reads as `dirty`. Against a newer
+    // remote lineage the worker rebases from the compaction source when this
+    // document holds it (ADR-036 addendum, 2026-12-02); otherwise it blocks and
+    // the adopt happens at the next open, through terminus 1, which does have a
+    // baseline. One adopt implementation, one instruction to the user.
     const merged = await docClient.mergeRemoteEnvelope(env, env.familyId, {
       kind: 'baseline',
       heads: null,
@@ -2298,6 +2298,8 @@ export const useSyncStore = defineStore('sync', () => {
       pendingEncryptedFile.value = null;
       return;
     }
+    // Logged like the other three termini, so a rebase or adopt reached here is visible.
+    docClient.logMergeTerminus('hydrate terminus', merged, env.familyId);
     const adopted = replaceEnvelope(env);
     syncService.setFamilyKey(key, adopted);
     pendingEncryptedFile.value = null;
@@ -6010,19 +6012,17 @@ export const useSyncStore = defineStore('sync', () => {
   }
 
   /**
-   * The lineage banner's second action: "use the family file".
+   * The lineage banner's one action, "Load Family File".
    *
-   * ⚠️ THIS EXISTS BECAUSE THE BANNER'S ADVICE WAS UNACTIONABLE. It told the
-   * user to export their changes and reload — but a reload re-opens the SAME
-   * cached document against the SAME baseline, so the guard blocks again,
-   * forever. Saving cannot resolve it either: `doSave` refuses on any remote
-   * blocker, by design. Discarding this device's unsynced document was the only
-   * exit and there was no way to ask for it.
+   * ⚠️ THIS EXISTS BECAUSE A RELOAD CANNOT RESOLVE THE BLOCK. It re-opens the
+   * SAME cached document against the SAME baseline, so the guard blocks again,
+   * and saving is refused on any remote blocker by design. Discarding this
+   * device's unsynced document is the only exit.
    *
-   * Destructive, so the CALLER confirms (the banner does). Everything this
-   * device holds that never reached the family file is dropped in favour of the
-   * reorganised copy — which is precisely what the user is choosing when they
-   * press it, after exporting.
+   * Destructive, so the CALLER obtains consent: `LineageBanner` through its
+   * message (which names the loss), `LocalDocUnreadableBanner` through a danger
+   * confirm. Everything this device holds that never reached the family file is
+   * dropped in favour of the family file.
    */
   async function useRemoteFileOverLocalDocument(): Promise<boolean> {
     logEvent({

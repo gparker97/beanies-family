@@ -152,8 +152,16 @@ export interface MergeOutcome {
    * branches on it. `user-file` adopts only; every other context throws.
    */
   rebaseUnavailable?: true;
-  /** Why the rebase could not run, when the composer said (`RebaseBlock`). */
-  rebaseConflictKind?: RebaseBlock;
+  /** Why the rebase could not run and what each baseline looked like (`formatRebaseUnavailable`). */
+  rebaseUnavailableDetail?: string;
+  /** Which baseline a rebase was composed against, and in which mode. `rebased` only. */
+  rebaseBaseline?: RebaseBaselineSource;
+  rebaseBaselineMode?: RebaseBaselineMode;
+  /**
+   * A compaction-source rebase persists at once, bounded; this says the persist had not
+   * settled when the bound ran out (it keeps running). `rebased` only, absent when it settled.
+   */
+  rebasePersistPending?: true;
   /**
    * A RESTORE (`ours-newer` × `user-file` adopt) carried this device's `removedMembers`
    * tombstones into the chosen file and deleted the matching member rows (C10), so a restore
@@ -212,6 +220,68 @@ export const FENCE_GIVE_UP_MERGES = 2;
  *    as "never folded" and its growth would be double-counted. Ledger mode only.
  */
 export type RebaseBlock = 'transactions' | 'ledger-window';
+
+/**
+ * Why a requested rebase did not run: the composer's refusals (`RebaseBlock`), the second
+ * baseline's two fences (`unprovable-shift`, `document-behind-baseline`), no baseline at all,
+ * and the machinery failures. Each array is the single source for its union, for
+ * `formatRebaseUnavailable` and for its test.
+ */
+export const REBASE_UNAVAILABLE_REASONS = [
+  'transactions',
+  'ledger-window',
+  'unprovable-shift',
+  'no-usable-baseline',
+  'document-behind-baseline',
+  'cannot-compose',
+  'migrate-threw',
+  'compose-threw',
+  'apply-threw',
+] as const;
+export type RebaseUnavailableReason = (typeof REBASE_UNAVAILABLE_REASONS)[number];
+
+/** The committed (Drive) baseline the caller sent, as the rebase found it. */
+export const COMMITTED_BASELINE_STATES = ['usable', 'missing', 'empty', 'not-in-history'] as const;
+export type CommittedBaselineState = (typeof COMMITTED_BASELINE_STATES)[number];
+
+/** The target's compaction source (`podLineage.fromHeads`), as the rebase found it. */
+export const SOURCE_BASELINE_STATES = [
+  'usable',
+  'absent',
+  'not-in-history',
+  'restore-generation',
+] as const;
+export type SourceBaselineState = (typeof SOURCE_BASELINE_STATES)[number];
+
+/** Which baseline a rebase was composed against. */
+export type RebaseBaselineSource = 'committed' | 'compaction-source';
+
+/**
+ * What a rebase may do with its baseline (`selectRebaseBaseline`):
+ *  - `replay`: the committed baseline, today's behaviour;
+ *  - `idempotent-replay`: the compaction source with no committed baseline; refuses a shift;
+ *  - `level-only`: the compaction source where a replay may already have happened (a committed
+ *    baseline this history lacks, or a cache already on a newer lineage); takes the target only
+ *    when there is nothing to replay.
+ */
+export type RebaseBaselineMode = 'replay' | 'idempotent-replay' | 'level-only';
+
+/** What `noteRebaseUnavailable` logs when the worker gave no detail (never omitted). */
+export const REBASE_DETAIL_UNKNOWN = 'reason=unknown';
+
+/**
+ * The one shape of the `pod-rebase` "rebase unavailable" `detail`. Fixed enums only, and short
+ * enough for the 200-character `detail` cap whatever the combination. `cacheAhead` appends
+ * `,cache=ahead`: the cache was on a newer lineage, which forces a source baseline level-only.
+ */
+export function formatRebaseUnavailable(
+  reason: RebaseUnavailableReason,
+  committed: CommittedBaselineState,
+  sourceState: SourceBaselineState,
+  cacheAhead?: boolean
+): string {
+  return `reason=${reason},committed=${committed},source=${sourceState}${cacheAhead ? ',cache=ahead' : ''}`;
+}
 
 /**
  * The rebase's Counter pass, as one object so the next figure is a field, not a property at
@@ -684,7 +754,7 @@ const lineageCodec: ErrorCodec = {
           verdict: err.verdict,
           rebaseUnavailable: err.rebaseUnavailable,
           remoteMovedAfterCompaction: err.remoteMovedAfterCompaction,
-          conflictKind: err.conflictKind,
+          unavailableDetail: err.unavailableDetail,
         }
       : undefined,
   reconstruct: (message, data) => {
@@ -696,7 +766,7 @@ const lineageCodec: ErrorCodec = {
     // test would not catch the day something does.
     if (data?.rebaseUnavailable === true) err.rebaseUnavailable = true;
     if (data?.remoteMovedAfterCompaction === true) err.remoteMovedAfterCompaction = true;
-    if (typeof data?.conflictKind === 'string') err.conflictKind = data.conflictKind;
+    if (typeof data?.unavailableDetail === 'string') err.unavailableDetail = data.unavailableDetail;
     return err;
   },
 };

@@ -23,8 +23,9 @@
  * first: nothing has been replaced, their unsaved work is still here.
  *
  * Heritage Orange (`notice`), never Alert Red — nothing is lost and nothing is
- * being deleted. The discard itself goes through `confirm({ variant: 'danger' })`
- * inside the store action, exactly as `LineageBanner` does.
+ * being deleted. The discard goes through `confirm({ variant: 'danger' })` in
+ * `useBlockerBanner` (`consent.by: 'confirm'`), because the loss is unknown here.
+ * `LineageBanner` has no confirm: its message names the loss.
  */
 import ErrorBanner from '@/components/common/ErrorBanner.vue';
 import BannerActionButton from '@/components/common/BannerActionButton.vue';
@@ -33,13 +34,14 @@ import { useBlockerBanner } from '@/composables/useBlockerBanner';
 
 const { t } = useTranslation();
 
-// Same behaviour as `LineageBanner`, different confirm copy — which is precisely
-// what `useBlockerBanner` is parameterised on. The two components stay separate;
-// see this file's header and the composable's.
+// Confirms first (danger), with this banner's own title and message.
 const { blocked, dismissed, busy, useTheFamilyFile } = useBlockerBanner({
   kind: 'local-unreadable',
-  confirmTitleKey: 'podLocalUnreadable.useFileConfirmTitle',
-  confirmMessageKey: 'podLocalUnreadable.useFileConfirmMessage',
+  consent: {
+    by: 'confirm',
+    titleKey: 'podLocalUnreadable.useFileConfirmTitle',
+    messageKey: 'podLocalUnreadable.useFileConfirmMessage',
+  },
 });
 </script>
 

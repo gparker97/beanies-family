@@ -95,7 +95,10 @@ describe('C8: the rebase never splits a paired write', () => {
       })
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(PodLineageError);
-    expect(err).toMatchObject({ rebaseUnavailable: true, conflictKind: 'transactions' });
+    expect(err).toMatchObject({
+      rebaseUnavailable: true,
+      unavailableDetail: 'reason=transactions,committed=usable,source=absent',
+    });
     expect(js(Automerge.load(ap.exportSnapshot().binary)).transactions.T.amount).toBe(20);
   });
 

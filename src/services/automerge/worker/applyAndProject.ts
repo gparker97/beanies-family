@@ -44,6 +44,8 @@ import type { BeanpodFileV4 } from '@/types/syncFileV4';
 import {
   docLineage,
   buildRebaseOps,
+  selectRebaseBaseline,
+  type RebaseBaseline,
   // ⚠️ ONE NAME. This module used to import `applyMutation` TWICE — once aliased
   // as `applyMutationOp` and once bare — with each name used exactly once, so a
   // reader could not tell which was canonical.
@@ -87,8 +89,10 @@ import type {
   ProjectionDelta,
   Heads,
   MergeOutcome,
-  RebaseBlock,
   CounterRebase,
+  RebaseBaselineSource,
+  RebaseBaselineMode,
+  RebaseUnavailableReason,
   CachePersistFailureDetail,
   CacheClearResult,
   SnapshotLoadResult,
@@ -103,6 +107,7 @@ import type {
 import {
   NoDocumentLoadedError,
   FENCE_GIVE_UP_MERGES,
+  formatRebaseUnavailable,
   emptyDataPolicy,
   isFamilyIdList,
   scalarWritesOn,
@@ -518,6 +523,37 @@ function schedulePersist(): void {
 function enqueuePersist(): Promise<void> {
   persistInFlight = persistInFlight.catch(() => {}).then(() => persistOnce());
   return persistInFlight;
+}
+
+/** Persist now instead of on the debounce (the snapshot keeps its own timer). Never rejects. */
+function persistNow(): Promise<void> {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  return enqueuePersist();
+}
+
+/**
+ * `persistNow`, awaited no longer than `settlePersists` waits: true when it settled. On a
+ * timeout the persist keeps running in its chain. Never throws.
+ */
+async function persistNowSettled(): Promise<boolean> {
+  try {
+    await withTimeout(
+      persistNow(),
+      SETTLE_TIMEOUT_MS,
+      `rebase persist did not settle within ${SETTLE_TIMEOUT_MS}ms`,
+      'PersistSettleTimeoutError'
+    );
+    return true;
+  } catch (e) {
+    console.warn(
+      '[applyAndProject] the rebase persist did not settle in time; it keeps running',
+      e
+    );
+    return false;
+  }
 }
 
 // ─── Projection snapshot persist (coarse, own single-flight) ─────────────────
@@ -1582,42 +1618,53 @@ interface RebaseResult {
   conflicts: number;
   /** What the Counter pass did (#117 writer flip): carries, skips, supersessions, mode. */
   counterRebase: CounterRebase;
+  /** Which baseline the replay was composed against, and in which mode. */
+  baseline: RebaseBaselineSource;
+  mode: RebaseBaselineMode;
 }
 
 /**
- * Replay the peer's unsynced work onto the remote's lineage — or answer `null`.
+ * Replay the peer's unsynced work onto the remote's lineage, or answer why it could not.
  *
- * ⚠️ EVERY FAILURE ANSWERS `null`, and the caller then raises the same block the
- * policy would have. Five things can go wrong — no baseline heads, a baseline
- * this history does not contain, a `view`/`diff` that throws, a composer that
- * cannot express the change, an `applyMutation` that throws — and none of them
- * may leave a half-rebased document behind. That is why this returns a NEW
- * document rather than mutating: the caller's single assignment is the only
- * write, so "untouched on failure" is structural rather than a restore step.
+ * ⚠️ EVERY FAILURE ANSWERS `{ unavailable }`, and the caller then raises the same block the
+ * policy would have (or adopts under `user-file`). The composer can refuse (`cannot-compose`,
+ * a `RebaseBlock`), the baseline's mode can refuse (`document-behind-baseline`,
+ * `unprovable-shift`), and the migrate, the compose or the apply can throw; none of them may
+ * leave a half-rebased document behind. That is why this returns a NEW document rather than
+ * mutating: the caller's single assignment is the only write, so "untouched on failure" is
+ * structural rather than a restore step.
  */
 function rebaseOntoRemote(
   local: Doc,
-  baselineHeads: Heads,
+  baseline: RebaseBaseline,
   /**
-   * ⚠️ ALREADY MIGRATED, and it must be the CALLER'S one migrate. This used to
-   * take the raw `remote` and call `migrateDoc` itself, which dead-ended the
-   * rollback route: `migrateDoc` emits a real `Automerge.change` on a remote that
-   * predates a collection, marking that handle OUTDATED, and when `buildRebaseOps`
-   * then answered `null` the caller's wholesale-install branch migrated the SAME
-   * handle again and threw `RangeError: Attempting to change an outdated
-   * document`. The whole merge rejected, `doSave` classified it as a blocker and
-   * refused, and the human who had just hand-picked their pre-compaction
-   * `.beanpod` had no way forward — on the one path the policy calls "the only
-   * exit there is". Reproduced against @automerge/automerge 3.4.1.
+   * ⚠️ THE CALLER'S MEMOISED MIGRATE, called here so a throw in it is one of the staged
+   * failures. `migrateDoc` emits a real `Automerge.change` on a remote that predates a
+   * collection, marking that handle OUTDATED, so a second migrate of the same handle (the
+   * `user-file` fallback's wholesale install) would throw `RangeError: Attempting to change an
+   * outdated document` and dead-end the rollback route. Reproduced against 3.4.1.
    */
-  target: Doc
-): RebaseResult | { blockedBy: RebaseBlock } | null {
+  migrateTarget: () => Doc
+): RebaseResult | { unavailable: RebaseUnavailableReason } {
+  let stage: 'migrate' | 'compose' | 'apply' = 'migrate';
   try {
-    const ops = buildRebaseOps(local, baselineHeads, target);
-    if (!ops) return null; // cannot compose → the caller blocks
+    const target = migrateTarget();
+    stage = 'compose';
+    const ops = buildRebaseOps(local, baseline.heads, target);
+    if (!ops) return { unavailable: 'cannot-compose' };
     // C8: a transaction conflict makes the replay unavailable rather than partial; so does a
     // peer beyond the fold ledger's window (#117 writer flip).
-    if (ops.blockedBy) return { blockedBy: ops.blockedBy };
+    if (ops.blockedBy) return { unavailable: ops.blockedBy };
+    // A committed baseline this history lacks, while it holds the compaction source, means the
+    // document regressed after a rebase: anything to replay would be replayed twice.
+    if (baseline.mode === 'level-only' && (ops.op !== null || ops.conflicts > 0)) {
+      return { unavailable: 'document-behind-baseline' };
+    }
+    // With no committed baseline the device cannot prove it has not replayed already, and a
+    // shift is the one carry that is not idempotent.
+    if (baseline.mode === 'idempotent-replay' && ops.shifted > 0) {
+      return { unavailable: 'unprovable-shift' };
+    }
     const counterRebase = (superseded: number): CounterRebase => ({
       carries: ops.counterCarries,
       superseded,
@@ -1626,26 +1673,57 @@ function rebaseOntoRemote(
     });
     // Nothing to replay: the peer is level with its baseline, so the remote can
     // simply be adopted. Blocking here would strand a device that has lost
-    // nothing — and `migrateDoc` alone can move heads without any user edit.
+    // nothing, and `migrateDoc` alone can move heads without any user edit.
     if (!ops.op) {
       return {
         doc: target,
         replayed: 0,
         conflicts: ops.conflicts,
         counterRebase: counterRebase(0),
+        baseline: baseline.source,
+        mode: baseline.mode,
       };
     }
+    stage = 'apply';
     const applied = applyMutationOp(target, ops.op);
     return {
       doc: applied.doc,
       replayed: ops.count,
       conflicts: ops.conflicts,
       counterRebase: counterRebase(applied.carrySuperseded),
+      baseline: baseline.source,
+      mode: baseline.mode,
     };
   } catch (e) {
-    console.warn('[applyAndProject] rebase unavailable — falling back to the block:', e);
-    return null;
+    console.warn(`[applyAndProject] rebase unavailable, the ${stage} threw:`, e);
+    return { unavailable: `${stage}-threw` as const };
   }
+}
+
+/**
+ * Choose a baseline, replay, and on failure format why. No usable baseline means no migrate at
+ * all, so the `user-file` fallback's wholesale install is the only migrate on that path.
+ */
+function attemptRebase(
+  local: Doc,
+  committedHeads: Heads | null,
+  remoteLineage: CompactionLineage | null,
+  migrateTarget: () => Doc,
+  opts: { cacheAhead: boolean }
+): RebaseResult | { unavailableDetail: string } {
+  const choice = selectRebaseBaseline(local, committedHeads, remoteLineage, opts);
+  const result = choice.baseline
+    ? rebaseOntoRemote(local, choice.baseline, migrateTarget)
+    : { unavailable: 'no-usable-baseline' as const };
+  if ('doc' in result) return result;
+  return {
+    unavailableDetail: formatRebaseUnavailable(
+      result.unavailable,
+      choice.committed,
+      choice.sourceState,
+      opts.cacheAhead
+    ),
+  };
 }
 
 /**
@@ -1883,8 +1961,8 @@ export async function mergeRemoteEnvelope(
   let installWholesale = toldToInstallWholesale;
   /** The policy asked for a rebase and it could not run. Diagnostic only. */
   let rebaseUnavailable = false;
-  /** Why it could not run, when the composer said (C8). Diagnostic only. */
-  let conflictKind: RebaseBlock | undefined;
+  /** Why it could not run and what each baseline looked like. Diagnostic only. */
+  let unavailableDetail: string | undefined;
   /**
    * ⚠️ A RESTORE IS A LINEAGE EVENT. Set ONLY inside the guarded block, when
    * the verdict was `ours-newer` under `user-file`: a human chose a file whose
@@ -1962,29 +2040,24 @@ export async function mergeRemoteEnvelope(
     // unchanged. The rebase is additive safety: it must never lose more than
     // blocking would.
     if (act === 'rebase') {
-      // Both arms that can reach a rebase carry heads — `no-local-document`
-      // never gets here, because it installs before the guard is consulted, and
-      // TypeScript has already narrowed it away by this point.
-      const baseline = basis.heads;
-      // ⚠️ THE MIGRATE IS INSIDE THE GUARD, NOT JUST THE COMPOSE. It used to sit
-      // inside `rebaseOntoRemote`'s own try; hoisting it out to fix the
-      // double-migrate dead-end also moved it out of that guard, which broke the
-      // ordering guarantee this branch exists to provide ("a throw anywhere inside
-      // it — the migrate, the compose, the apply — cannot leave the worker holding
-      // an adopted-but-un-rebased document"). Caught by that very test. The
-      // fallback is identical either way: `null`, which blocks, or adopts under
-      // `user-file`.
-      let rebased: RebaseResult | null = null;
-      if (baseline) {
-        try {
-          const attempt = rebaseOntoRemote(currentDoc, baseline, migrateRemoteOnce());
-          if (attempt && 'blockedBy' in attempt) conflictKind = attempt.blockedBy;
-          else rebased = attempt;
-        } catch (e) {
-          console.warn('[applyAndProject] rebase unavailable — the migrate threw:', e);
-        }
-      }
-      if (rebased) {
+      // `no-local-document` installs before the guard is consulted, so both arms here carry
+      // `heads` (possibly null). The migrate, the compose and the apply all run inside
+      // `rebaseOntoRemote`'s one staged try, and the remote's lineage is read before any
+      // migrate, so a throw anywhere cannot leave the worker holding an adopted-but-un-rebased
+      // document.
+      // ⚠️ `lineageFence` is set in `initAndLoadCache`'s cache-newer arm (another tab moved the
+      // cache on, so it may already have replayed this work, and the baseline row it cleared
+      // proves nothing), and cleared at the start of every `initAndLoadCache`, on a re-point,
+      // on teardown, and in `persistOnce` once the document reaches its lineage. It is not a
+      // general "the cache is ahead" fact: a tab that never re-opened its cache has no fence.
+      const rebased = attemptRebase(
+        currentDoc,
+        basis.heads,
+        docLineage(remote),
+        migrateRemoteOnce,
+        { cacheAhead: lineageFence !== null }
+      );
+      if ('doc' in rebased) {
         // Captured from the UNMIGRATED remote, exactly as the branches below
         // do: it describes the bytes on Drive, so the replay cannot taint it.
         const driveHeads = headsOf(remote);
@@ -1992,12 +2065,18 @@ export async function mergeRemoteEnvelope(
         resetDocCursors();
         if (id) docFamilyId = id;
         const heads = headsOf(currentDoc);
-        schedulePersist();
+        const fromSource = rebased.baseline === 'compaction-source';
+        if (!fromSource) schedulePersist();
         scheduleSnapshotPersist();
         const doc = currentDoc;
         time('automerge.pushProjection', () => pushProjection(doc), {
           perf_entity_count: countEntities(doc),
         });
+        // A replay from the compaction source persists at once: a force-kill inside the
+        // debounce would leave the cache on the old document, which that baseline cannot tell
+        // from one that never rebased. After the projection, and bounded, so a wedged
+        // IndexedDB cannot hold this RPC. The committed path keeps its debounce.
+        const persistPending = fromSource && !(await persistNowSettled());
         return {
           action: 'rebased',
           docStats: remoteDocStats,
@@ -2010,6 +2089,9 @@ export async function mergeRemoteEnvelope(
           replayed: rebased.replayed,
           conflicts: rebased.conflicts,
           counterRebase: rebased.counterRebase,
+          rebaseBaseline: rebased.baseline,
+          rebaseBaselineMode: rebased.mode,
+          ...(persistPending ? { rebasePersistPending: true as const } : {}),
           // Already a full projection above, so this is reporting only.
           ...mergeHealth(conflictsBefore, doc),
         };
@@ -2034,8 +2116,9 @@ export async function mergeRemoteEnvelope(
       // real exits instead: the thrown error, and the outcome of the
       // `user-file` adopt below. `docClient.mergeRemoteEnvelope` logs both.
       rebaseUnavailable = true;
+      unavailableDetail = rebased.unavailableDetail;
       if (lineageCtx !== 'user-file') {
-        throw lineageBlockError('adopt-remote', { rebaseUnavailable: true, conflictKind });
+        throw lineageBlockError('adopt-remote', { rebaseUnavailable: true, unavailableDetail });
       }
     }
     // `rebase` reaches here only via the `user-file` fallback above.
@@ -2120,7 +2203,7 @@ export async function mergeRemoteEnvelope(
       // Only ever true on the `user-file` fallback: this adopt is standing in
       // for a rebase that could not run, and the soak needs to see that.
       ...(rebaseUnavailable ? { rebaseUnavailable: true as const } : {}),
-      ...(conflictKind ? { rebaseConflictKind: conflictKind } : {}),
+      ...(unavailableDetail ? { rebaseUnavailableDetail: unavailableDetail } : {}),
       ...(removedCarry ? { removedMembers: removedCarry } : {}),
     };
   }

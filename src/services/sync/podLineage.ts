@@ -66,13 +66,15 @@ export type LineageAction = 'merge' | 'adopt' | 'rebase' | 'publish-local' | 'bl
  *                  what is lost. That IS the decision the guard exists to
  *                  demand, so it never blocks.
  *
- * ⚠️ `user-file` IS PRODUCED ONLY WHERE A HUMAN WAS SHOWN WHAT IT DISCARDS, and
- * a producer that does not meet that test is a data-loss change. There are two,
- * and in both the choice travels as an ARGUMENT on the call that obtained it,
- * never as module state:
+ * ⚠️ `user-file` IS PRODUCED ONLY WHERE A HUMAN WAS SHOWN WHAT IT DISCARDS AND
+ * ACTED ON IT, and a producer that does not meet that test is a data-loss
+ * change. There are two, and in both the choice travels as an ARGUMENT on the
+ * call that obtained it, never as module state:
  *
- *   1. `syncStore.useRemoteFileOverLocalDocument` — the lineage banner's
- *      action, behind a `confirm({variant:'danger'})` naming what is let go.
+ *   1. `syncStore.useRemoteFileOverLocalDocument`: the lineage banner's single
+ *      "Load Family File" button, whose banner message names the loss (no second
+ *      confirm: the device is latched and the loss is already unavoidable), and
+ *      `LocalDocUnreadableBanner`, behind a `confirm({variant:'danger'})`.
  *   2. `SettingsPage`'s Load-another-family-data-file decrypt, behind "this
  *      will replace all local data with the contents of the selected file".
  *      This is the ROLLBACK route, which is why it needs the one context that
@@ -94,7 +96,8 @@ export type LineageAction = 'merge' | 'adopt' | 'rebase' | 'publish-local' | 'bl
  * compacted document straight over the file the family just chose, with no
  * block and so no banner to recover from. `ours-newer` × `user-file` = `adopt`
  * is what makes the restore actually restore. Do NOT close any remaining gap by
- * arming an access repair; the test is the dialog, not the caller.
+ * arming an access repair; the test is the surface the person acted on, not the
+ * caller.
  */
 export type LineageContext = 'clean' | 'dirty' | 'user-file';
 
@@ -121,11 +124,11 @@ export class PodLineageError extends Error implements RemoteBlocker {
    */
   declare remoteMovedAfterCompaction?: boolean;
   /**
-   * Diagnostic only: what made a rebase unavailable, when the composer said (C8, data-layer
-   * audit 2026-10-03). `'transactions'`: a transaction could not be replayed whole, so no part
-   * of the replay ran.
+   * Diagnostic only: why a requested rebase did not run and what each baseline looked like,
+   * as the worker's `formatRebaseUnavailable` writes it (`reason=…,committed=…,source=…`).
+   * A plain string so this module stays value-free. Set only with `rebaseUnavailable`.
    */
-  declare conflictKind?: string;
+  declare unavailableDetail?: string;
   constructor(verdict: LineageVerdict, message: string) {
     super(message);
     // ⚠️ LITERAL, never `new.target.name`. The worker error registry keys on
@@ -149,8 +152,8 @@ export class PodLineageError extends Error implements RemoteBlocker {
    * `RemoteBlocker`: which inline message the sync bar shows.
    *
    * Two, because the two blocking verdicts have different actions. An
-   * `adopt-remote` block is recoverable by the user (save or export the local
-   * changes, then reload); a `conflict` is not something they can resolve, and
+   * `adopt-remote` block is recoverable by the user (the banner's one "Load
+   * Family File" button); a `conflict` is not something they can resolve, and
    * the honest copy says so rather than sending them round a loop.
    */
   get inlineMessageKey(): PodBlockMessageKey {
@@ -256,8 +259,8 @@ export function guardLineage(
  * The block, as a factory — so the copy has ONE source.
  *
  * The worker raises the same error when a REBASE turns out to be unavailable
- * (no baseline heads, or heads this document's history does not contain), and
- * the user must not be able to tell the two apart: both mean "these two
+ * (no usable baseline, a refusal, or a throw; `unavailableDetail` says which),
+ * and the user must not be able to tell the two apart: both mean "these two
  * documents cannot be combined here, and your work is still yours".
  */
 export function lineageBlockError(
@@ -273,12 +276,12 @@ export function lineageBlockError(
   opts?: {
     rebaseUnavailable?: boolean;
     remoteMovedAfterCompaction?: boolean;
-    conflictKind?: string;
+    unavailableDetail?: string;
   }
 ): PodLineageError {
   const err = new PodLineageError(verdict, `Pod lineage blocked: ${WHY[verdict]}`);
   if (opts?.rebaseUnavailable) err.rebaseUnavailable = true;
   if (opts?.remoteMovedAfterCompaction) err.remoteMovedAfterCompaction = true;
-  if (opts?.conflictKind) err.conflictKind = opts.conflictKind;
+  if (opts?.unavailableDetail) err.unavailableDetail = opts.unavailableDetail;
   return err;
 }

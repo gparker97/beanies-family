@@ -84,10 +84,15 @@ believes the metadata.
   graph, on the low-memory device this tier exists to spare. The affected
   population is one dev family (`podCompaction` has never shipped enabled), and
   Stage 2's rebase is what makes the remaining case recoverable in general.
-- **`user-file` is produced ONLY where a human was shown what it discards.** Two
-  producers, both confirmed, and a third is a data-loss change:
-  1. `syncStore.useRemoteFileOverLocalDocument` — the lineage banner's action,
-     behind a danger confirmation that names what is let go.
+- **`user-file` is produced ONLY where a human was shown what it discards and
+  acted on it.** Two producers, and a third is a data-loss change:
+  1. `syncStore.useRemoteFileOverLocalDocument`, reached from two banners. The
+     lineage banner's single "Load Family File" button carries no second
+     confirmation: its message names the loss ("Loading the family file may
+     remove them"), and the device is latched, saves are refused and a reload
+     re-raises the same block, so the loss is already unavoidable and a confirm
+     would protect nothing. `LocalDocUnreadableBanner` keeps a danger
+     confirmation, because there the loss is unknown.
   2. `SettingsPage`'s Load-another-family-data-file decrypt, which passes
      `userChoseThisFile` from behind "this will replace all local data with the
      contents of the selected file". This is the rollback route, so it needs the
@@ -100,8 +105,9 @@ believes the metadata.
   unconditional including for `conflict`. `podAccess.ts` states the rule it broke:
   verification may REPORT a problem, never RESOLVE one.
 
-  ⚠️ **The test is the DIALOG, not the caller.** Both producers pass the intent as
-  an argument from the site that showed the confirmation. Ambient state a later
+  ⚠️ **The test is the SURFACE, not the caller.** Both producers pass the intent as
+  an argument from the site that showed the person what is discarded and took their
+  answer. Ambient state a later
   reader picks up is how three unconfirmed callers inherited this once already.
 
 - **The worker gains a runtime dependency on `podLineage.ts`.** Acceptable: it
@@ -179,3 +185,137 @@ a `PayloadLoadError` at `parse` that is never a `CorruptPayloadError` (the class
 the cache self-heal deletes on), surfaced through the one discriminator
 `payloadErrorKind` and its tables, so every site says "update beanies" and none
 pages. The deployed build cannot say that; the family tells them.
+
+## Addendum (2026-12-02): the compaction source is a second rebase baseline
+
+A device with unsaved work that meets a compacted file replays that work onto it
+(`rebaseOntoRemote`), measured against the last remote baseline this device
+committed. When that baseline is unusable the replay could not run and the device
+blocked. Production telemetry showed those blocks were all one family, and the
+event did not say why. Two changes follow: every failed replay now states its
+reason, and the compacted file itself offers a second baseline.
+
+**The second baseline.** `compactDoc` stamps `podLineage.fromHeads`, the heads of
+the document the compaction was built from. If this device's history contains
+those heads, then the document at `fromHeads` is the common ancestor of this
+device and the compacted file, which is a correct three-way base for a device that
+has not yet moved to the new lineage. Everything this device holds beyond it is
+exactly what the compacted file lacks.
+
+**Soundness.**
+
+- The compacted file holds the same entities as the source document, with one
+  representational difference: `foldDoc` folds Counter registers into absolutes.
+  The composer already handles that difference for any pre-compaction baseline
+  (`shiftFor`, the ledger pass).
+- The precondition `hasHeads(local, fromHeads)` is the existing `fresh` test, so
+  the Counter pass runs in `ledger` mode for every key: growth is measured against
+  the fold ledger, not against the baseline view. The stale-baseline over-carry
+  residual cannot occur on this path, and a repeated Counter carry is idempotent.
+- A target more than one generation ahead records the `fromHeads` of the previous
+  compacted document, which a pre-compaction device does not hold, so the
+  fallback only reaches the immediately preceding lineage. A restore generation
+  carries no `fromHeads`, and a later compaction on a restored lineage carries
+  `restoreSeq`, which is excluded explicitly so rolled-back amounts stay rolled
+  back.
+- Changes this device merged from a third peer on the old lineage after the source
+  are carried too. They are absent from the compacted file and would otherwise be
+  lost, and the three-way rule still refuses to resurrect anything the target
+  deleted or overwrite anything the target changed.
+
+**Three preconditions, all required.** The restore rule does not apply
+(`restoreSeq` is undefined or not greater than the local lineage's `seq`); the
+target lineage carries a non-empty `fromHeads`; and `hasHeads(local, fromHeads)`.
+A committed baseline that is usable is always used first and behaves exactly as
+before.
+
+**Two modes, chosen by why the committed baseline was unusable.**
+
+- Committed `missing` or `empty`: a full replay from the compaction source, with
+  one extra refusal. A replay that would carry an absolute set on a Counter-backed
+  field as a shift (top-level, or nested such as `assets.loan.outstandingBalance`)
+  does not run (`unprovable-shift`), because a shift is the one carry that is not
+  idempotent and without a committed baseline the device cannot prove it has not
+  replayed already.
+- Committed `not-in-history`: the source is used only to prove the device is
+  level. If composing from it yields nothing to replay and no conflicts, the
+  target is taken (`rebased`, `replayed: 0`); otherwise the device blocks
+  (`document-behind-baseline`). A device that holds the compaction source but not
+  its own committed baseline has a baseline that postdates the source, so it
+  already moved to the new lineage and its document cache regressed; replaying
+  would apply the same work twice.
+
+**The double-replay hazard.** A rebase install only schedules its persist and the
+baseline row is written separately, so a force-kill can leave a device that has
+already rebased holding its old document again. From the compaction source that
+device looks identical to one that never rebased. Replaying twice is harmless for
+field edits and Counter carries (idempotent) but not for an absolute set on a
+Counter-backed field (shifted again) and not for an entity this device created
+that the family has since deleted on the new lineage (set again). The two modes
+fence exactly these: `not-in-history` is the signature of the regressed case, so
+it never replays, and `missing`/`empty` refuses any shift. Every failure of the
+second attempt leaves the worker's document untouched and falls through to the
+same block (or `user-file` adopt) as before.
+
+**Another tab already moved on.** A missing committed baseline is not always
+"never rebased". When another tab on the same device has already moved the shared
+cache to the newer lineage, this tab's open clears its baseline row and fences its
+base writes (`lineageFence`). Its merge then arrives with no baseline while the
+work it holds has already been replayed once. The selector is told so
+(`cacheAhead`), and a compaction-source baseline is then `level-only` whatever the
+committed state: the file is taken when this tab is provably level, and it blocks
+otherwise.
+
+**Immediate persist.** A replay that used the compaction source pushes its
+projection and then awaits the document cache persist (after cancelling the
+pending timer) instead of scheduling it, so a force-kill cannot leave the device
+on its old document. The wait is bounded like every other persist settle (5
+seconds); when it does not settle in time the merge still answers, the persist
+keeps running, and the outcome says so (`rebasePersistPending`, logged as
+`pod-rebase` / `rebase-persist-pending`). The regressed state then needs a real
+storage failure, not only a kill inside the debounce. A replay from the committed
+baseline keeps its debounce.
+
+**Accepted residual, stated exactly.** It needs three things together: no
+committed baseline (`missing` or `empty`), a cache that regressed after a first
+compaction-source replay despite the immediate persist, and a family edit in
+between that undid part of that replay. Then, on each open until the cache
+persists: an entity this device created offline and the family since deleted is
+set again; if that entity is a transaction, it returns without its balance effect,
+because the Counter carry is skipped as already held, which is the pairing the
+transaction refusal otherwise protects; a goal contribution the device added and
+the family removed is re-inserted; and a field the family set back to its original
+value is overwritten again. The committed path already carries this class of
+residual. It is pinned by a `residual:` test so a later change that fixes or
+worsens it is seen.
+
+**The switch.** `COMPACTION_SOURCE_REBASE` (one constant beside
+`selectRebaseBaseline`) turns the second attempt off. The selector still reports
+the source state, so every diagnostic stays and only the replay is withheld.
+
+**Telemetry.** The `pod-rebase` "rebase unavailable" event carries
+`detail=reason=<...>,committed=<usable|missing|empty|not-in-history>,source=<usable|absent|not-in-history|restore-generation>`
+where the reasons are `no-usable-baseline`, `document-behind-baseline`,
+`unprovable-shift`, `cannot-compose`, `compose-threw`, `apply-threw`,
+`migrate-threw`, plus the two deliberate refusals `transactions` and
+`ledger-window`. The `pod-lineage` "terminus rebased" event carries
+`kind=baseline-own|baseline-src|baseline-src-level|baseline-unknown`
+(`baseline-src-level` is a compaction-source take in `level-only` mode), so the
+rate at which the second attempt saves a block is measurable, and `baseline-src`
+with `replayed > 0` on repeated opens for one family is the signature of the
+residual. A block caused by the cache being ahead carries `,cache=ahead` on its
+detail, and a compaction-source persist that did not settle in time is logged as
+`pod-rebase` / `rebase-persist-pending`. No new context key is introduced.
+
+**Known limits of the two-tab fence (2026-12-02 review, not fixed).** `cacheAhead`
+is read from `lineageFence`, which is set only when a tab re-opens its cache and
+finds it on a newer lineage. Two consequences are recorded rather than solved.
+First, it cannot tell "the other tab replayed my work" from "the other tab only
+adopted the file", so a tab that is behind the shared cache and holds work the
+other tab never had blocks (the banner), exactly as it did before the second
+baseline existed. Second, a tab that never re-opened its cache, or whose re-open
+failed after the fence was cleared, has no fence; if it also has no committed
+baseline it takes `idempotent-replay` after the other tab already replayed, which
+is the accepted residual below reached without a storage failure. The sound fix
+is to derive "the cache is on a newer lineage" from the cache itself at merge
+time instead of from the fence; it is a follow-up, to be planned on its own.

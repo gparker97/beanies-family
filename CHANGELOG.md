@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-02
+
+### Added
+
+- Phone numbers and email addresses on Emergency Contacts, Care & Safety, a trip stay and an activity's instructor contact can now be tapped to call or write.
+
+### Changed
+
+- The notice shown when the family file was updated on another device is now one short message with one button, Load Family File.
+
+### Fixed
+
+- Changes made on a device are now merged in more cases after the family file is tidied up on another device.
+
 ## 2026-12-01
 
 ### Security

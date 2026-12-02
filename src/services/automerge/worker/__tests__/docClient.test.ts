@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { reactive, isReactive } from 'vue';
 import { CorruptPayloadError, PayloadTooLargeError } from '@/types/sync';
 import { PodLineageError, lineageBlockError } from '@/services/sync/podLineage';
-import { emptyDataPolicy as emptyPolicy, serializeError, type RpcRequest } from '../protocol';
+import {
+  emptyDataPolicy as emptyPolicy,
+  serializeError,
+  formatRebaseUnavailable,
+  type RpcRequest,
+} from '../protocol';
 import { generateFamilyKey } from '@/services/crypto/familyKeyService';
 
 vi.mock('@/composables/useToast', () => ({ showToast: vi.fn() }));
@@ -377,7 +382,13 @@ describe('docClient', () => {
       detail:
         'replayed=3,conflicts=0,counter_carries=0,carry_superseded=0,rebase_mode=none,fresh=0,root_conflicts=0,added=0',
     });
-    expect(Object.keys(last.context ?? {}).sort()).toEqual(['action', 'detail', 'family_id']);
+    // `kind` (which baseline) rides a rebase only; nothing else joins the allowlisted keys.
+    expect(Object.keys(last.context ?? {}).sort()).toEqual([
+      'action',
+      'detail',
+      'family_id',
+      'kind',
+    ]);
   });
 
   it('appends the Counter figures on every action, the carry figures on a rebase, and warns only on a shared increment key (#117 writer flip)', () => {
@@ -429,7 +440,12 @@ describe('docClient', () => {
         'counter_keys=0,counter_conflicts=0,carry_conflicts=0,counter_malformed=0,' +
         'ledger_keys=0,ledger_oldest=none',
     });
-    expect(Object.keys(last.context ?? {}).sort()).toEqual(['action', 'detail', 'family_id']);
+    expect(Object.keys(last.context ?? {}).sort()).toEqual([
+      'action',
+      'detail',
+      'family_id',
+      'kind',
+    ]);
 
     // A fresh ledger-mode rebase says so.
     logMergeTerminus(
@@ -478,6 +494,71 @@ describe('docClient', () => {
     expect(last.context).toMatchObject({ detail: expect.stringContaining('counter_conflicts=1') });
   });
 
+  it('names the baseline a rebase used on `kind`, never in its `detail`, and never a fabricated one', () => {
+    const DETAIL =
+      'replayed=2,conflicts=0,counter_carries=0,carry_superseded=0,rebase_mode=none,fresh=0';
+    for (const [rebaseBaseline, rebaseBaselineMode, kind] of [
+      ['committed', 'replay', 'baseline-own'],
+      ['compaction-source', 'idempotent-replay', 'baseline-src'],
+      // A level-only take (nothing replayed because a replay may already have run).
+      ['compaction-source', 'level-only', 'baseline-src-level'],
+      [undefined, undefined, 'baseline-unknown'],
+    ] as const) {
+      logMergeTerminus(
+        'open terminus',
+        { action: 'rebased', replayed: 2, conflicts: 0, rebaseBaseline, rebaseBaselineMode },
+        'fam-1'
+      );
+      const last = vi.mocked(logEvent).mock.calls.at(-1)![0];
+      expect(last.context).toMatchObject({ action: 'rebased', kind, detail: DETAIL });
+    }
+    // Only a rebase carries it.
+    logMergeTerminus('poll terminus', { action: 'adopted' }, 'fam-1');
+    expect(vi.mocked(logEvent).mock.calls.at(-1)![0].context).not.toHaveProperty('kind');
+  });
+
+  it('says when a compaction-source rebase persist had not settled, and only then', async () => {
+    const rebased = {
+      action: 'rebased',
+      heads: [],
+      remoteHeads: [],
+      dirty: true,
+      changed: true,
+      replayed: 1,
+      conflicts: 0,
+      rebaseBaseline: 'compaction-source',
+    };
+    const fw = useWorker((req) => ({
+      cid: req.cid,
+      ok: true,
+      result: { ...rebased, rebasePersistPending: true },
+    }));
+    await mergeRemoteEnvelope({ encryptedPayload: 'ZmFrZQ==' } as never, 'fam-1', {
+      kind: 'baseline',
+      heads: null,
+    });
+    const pending = () =>
+      vi
+        .mocked(logEvent)
+        .mock.calls.filter(([e]) => e.context?.action === 'rebase-persist-pending');
+    expect(pending()).toHaveLength(1);
+    expect(pending()[0]![0]).toMatchObject({
+      level: 'warn',
+      surface: 'pod-rebase',
+      message: 'rebase persist did not settle',
+      context: { action: 'rebase-persist-pending', family_id: 'fam-1' },
+    });
+
+    // Anti-vacuity: a persist that settled says nothing.
+    vi.mocked(logEvent).mockClear();
+    fw.responder = (req) => ({ cid: req.cid, ok: true, result: rebased });
+    await mergeRemoteEnvelope({ encryptedPayload: 'ZmFrZQ==' } as never, 'fam-1', {
+      kind: 'baseline',
+      heads: null,
+    });
+    expect(pending()).toHaveLength(0);
+  });
+
   it('reports a rebase that could not run — on the BLOCKED half', async () => {
     // ⚠️ THE SOAK'S DECIDING SIGNAL. This was a `sink.perf(..., 1)` sample and
     // `perfTiming.record` only escalates to telemetry at/above 250ms, so it
@@ -505,21 +586,20 @@ describe('docClient', () => {
           action: 'rebase-unavailable',
           error_code: 'blocked',
           family_id: 'fam-1',
+          // A worker that gave no detail still says so, never omits the key.
+          detail: 'reason=unknown',
         }),
       })
     );
   });
 
-  it('names a ledger-window block on the rebase-unavailable event (#117 writer flip)', async () => {
-    // A peer beyond the fold ledger's window: a new `conflict_kind` value, no new event.
+  it('logs the reason and baseline states verbatim on the blocked event (ledger-window)', async () => {
+    const detail = formatRebaseUnavailable('ledger-window', 'usable', 'absent');
     useWorker((req) => ({
       cid: req.cid,
       ok: false,
       error: serializeError(
-        lineageBlockError('adopt-remote', {
-          rebaseUnavailable: true,
-          conflictKind: 'ledger-window',
-        })
+        lineageBlockError('adopt-remote', { rebaseUnavailable: true, unavailableDetail: detail })
       ),
     }));
     await expect(
@@ -533,7 +613,7 @@ describe('docClient', () => {
         surface: 'pod-rebase',
         context: expect.objectContaining({
           error_code: 'blocked',
-          detail: 'conflict_kind=ledger-window',
+          detail: 'reason=ledger-window,committed=usable,source=absent',
         }),
       })
     );
@@ -552,6 +632,7 @@ describe('docClient', () => {
         dirty: false,
         changed: true,
         rebaseUnavailable: true,
+        rebaseUnavailableDetail: formatRebaseUnavailable('transactions', 'usable', 'usable'),
       },
     }));
 
@@ -563,7 +644,10 @@ describe('docClient', () => {
     expect(logEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         surface: 'pod-rebase',
-        context: expect.objectContaining({ error_code: 'adopted' }),
+        context: expect.objectContaining({
+          error_code: 'adopted',
+          detail: 'reason=transactions,committed=usable,source=usable',
+        }),
       })
     );
   });

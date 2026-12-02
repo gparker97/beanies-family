@@ -6,10 +6,8 @@
  * this family is here; a shared child in another tree splits one feature across
  * two directories for no gain.
  *
- * The class strings were copy-pasted across three buttons in two banners and had
- * already drifted: `LineageBanner`'s export button carried no `aria-busy`, so a
- * screen reader was told nothing while an adopt ran. The extraction closes that
- * drift rather than preserving it — `aria-busy` is bound here, once.
+ * One home for the banner button classes, so they cannot drift between banners;
+ * `aria-busy` is bound here, once.
  */
 withDefaults(
   defineProps<{

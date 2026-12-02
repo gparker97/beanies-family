@@ -5255,72 +5255,42 @@ const STRING_DEFS = {
     beanie:
       "beanies keeps a record of every change to your family file. over time that record makes the file bigger and slower to open, especially on older phones and tablets. compacting removes the record and keeps everything you've added.",
   },
+  // One way forward, and the message names the loss and apologises. These keys sit
+  // under the `podLineage.` important-surface floor: the beanie values keep the real nouns.
   'podLineage.bannerTitle': {
-    en: 'Some changes here were never saved',
-    beanie: 'some changes here were never saved',
+    en: 'Your family file was updated on another device',
+    beanie: 'your family file was updated on another device',
   },
-  // ⚠️ SAYS THERE IS ONE WAY ON, BECAUSE THERE IS. The old copy read as a menu —
-  // "export those changes first if you want to keep them, then choose Use the
-  // family file" — which invited the reader to weigh two options when only one
-  // of them goes anywhere. It also called compaction "reorganised", a word the
-  // app uses nowhere else; the person who ran it saw "Compact your family file?".
-  //
-  // And it did not say WHY. beanies normally combines a straggler's changes into
-  // the compacted file on its own; this banner only appears when it tried and
-  // could not tell which changes were missing. Saying so is the difference
-  // between "beanies gave up on me" and "beanies refused to guess with my data".
   'podLineage.bannerMessage': {
-    en: 'Your family file was compacted on another device. beanies could not work out which changes on this device never reached it, so it has not guessed. Carrying on takes the family file, and those changes are let go. You can save a copy first to read, though it cannot be added back in.',
+    en: 'Changes made on this device could not be merged with it. Loading the family file may remove them. If anything is missing afterwards, please add it again. Sorry for the inconvenience.',
     beanie:
-      'your family file was compacted on another device. beanies could not work out which changes on this device never reached it, so it has not guessed. carrying on takes the family file, and those changes are let go. you can save a copy first to read, though it cannot be added back in.',
+      'changes made on this device could not be merged with it. loading the family file may remove them. if anything is missing afterwards, please add it again. sorry for the inconvenience.',
   },
-  // NOT "Export my changes", which read like a rescue. An export of this device's
-  // copy cannot be merged back into the family file afterwards — the confirm has
-  // always admitted that — so the honest offer is a copy to READ.
-  'podLineage.bannerCta': { en: 'Save a copy to read', beanie: 'save a copy to read' },
   'podLineage.conflictTitle': {
     en: 'Your family file needs a hand',
     beanie: 'your family file needs a hand',
   },
-  // "Use the family file" read as one option among equals, when it is the only
-  // way forward. "Carry on with" names it as the way forward instead. Shared with
-  // `LocalDocUnreadableBanner`, where it reads the same way.
+  // The one button on the lineage banner, and the confirm label on
+  // `LocalDocUnreadableBanner`'s dialog.
   'podLineage.useFileCta': {
-    en: 'Carry on with the family file',
-    beanie: 'carry on with the family file',
+    en: 'Load Family File',
+    beanie: 'load family file',
   },
   'podLineage.useFileBusy': { en: 'Opening…', beanie: 'opening…' },
   'podLineage.useFileDone': {
     en: 'This device is now on the family file.',
     beanie: 'this device is now on the family file.',
   },
-  'podLineage.useFileConfirmTitle': {
-    en: 'Carry on with the family file?',
-    beanie: 'carry on with the family file?',
-  },
-  // greg's wording, 2026-09-09. It leads with the attempt — "We tried, but we
-  // could not merge" — because the thing a user needs first is that beanies did
-  // not simply give up on their data, and that framing is what makes the rest of
-  // the dialog read as a consequence rather than a choice they are being blamed
-  // for.
-  'podLineage.useFileConfirmMessage': {
-    en: 'We tried, but we could not merge the data on this device with your family file. Data on this device will be replaced with the contents of your family file - please confirm to continue. If you prefer, you can take a backup of your local device data first.',
-    beanie:
-      'we tried, but we could not merge the data on this device with your family file. data on this device will be replaced with the contents of your family file - please confirm to continue. if you prefer, you can take a backup of your local device data first.',
-  },
-  'podLineage.useFileConfirmAction': {
-    en: 'Carry on with the family file',
-    beanie: 'carry on with the family file',
-  },
   'podLineage.useFileFailed': {
     en: 'beanies could not finish opening the family file. Check your connection and try again.',
     beanie:
       'beanies could not finish opening the family file. check your connection and try again.',
   },
+  // The sync-bar and toast body for the same state: names the loss, same rule as the banner.
   'podLineage.unsyncedInline': {
-    en: 'Your family file was compacted on another device, and beanies could not work out which changes on this device never reached it. Carrying on takes the family file and lets those changes go.',
+    en: 'Your family file was updated on another device, and changes made on this device could not be merged with it. Loading the family file may remove them.',
     beanie:
-      'your family file was compacted on another device, and beanies could not work out which changes on this device never reached it. carrying on takes the family file and lets those changes go.',
+      'your family file was updated on another device, and changes made on this device could not be merged with it. loading the family file may remove them.',
   },
   'podLineage.conflictInline': {
     en: 'Two devices compacted your family file at the same time. beanies cannot safely pick between them. Please contact support@beanies.family before making more changes.',
@@ -5344,9 +5314,9 @@ const STRING_DEFS = {
   // thing the user most needs: nothing has been replaced, their work is still
   // here. The two exits are named in order of likelihood.
   'podLocalUnreadable.inline': {
-    en: 'beanies.family could not open this device\'s own copy of your family data, so it has not been replaced with the family file. Anything you have not saved yet is still here. This usually means beanies.family is open in another tab or window. Close the others and reload this page. If the message stays, choose "Carry on with the family file" below (changes made only on this device will be let go), or export your data from Settings and contact support@beanies.family.',
+    en: 'beanies.family could not open this device\'s own copy of your family data, so it has not been replaced with the family file. Anything you have not saved yet is still here. This usually means beanies.family is open in another tab or window. Close the others and reload this page. If the message stays, choose "Load Family File" below (changes made only on this device will be let go), or export your data from Settings and contact support@beanies.family.',
     beanie:
-      'beanies.family could not open this device\'s own copy of your family data, so it has not been replaced with the family file. anything you have not saved yet is still here. this usually means beanies.family is open in another tab or window. close the others and reload this page. if the message stays, choose "carry on with the family file" below (changes made only on this device will be let go), or export your data from settings and contact support@beanies.family.',
+      'beanies.family could not open this device\'s own copy of your family data, so it has not been replaced with the family file. anything you have not saved yet is still here. this usually means beanies.family is open in another tab or window. close the others and reload this page. if the message stays, choose "load family file" below (changes made only on this device will be let go), or export your data from settings and contact support@beanies.family.',
   },
   // The banner heading for the above. Short — the sentence does the work.
   'podLocalUnreadable.title': {
@@ -5366,7 +5336,7 @@ const STRING_DEFS = {
       "beanies.family will load your family file and let go of this device's own copy. because that copy could not be opened, there is no way to tell whether it held anything that was never saved. everything already saved to your family file is safe. if you would rather not risk it, close any other beanies.family tabs and reload this page first.",
   },
   // ⚠️ THE OVERLAY VARIANT, and it names ONLY actions that exist before the app
-  // shell is up. The inline copy points at "Use the family file" and Settings;
+  // shell is up. The inline copy points at "Load Family File" and Settings;
   // neither is on the sign-in or resume screen, so repeating it there would put
   // instructions on screen for buttons the user cannot see.
   // ⚠️ AN OLD FILE, NOT A NEW ONE. Its sibling `podNewerVersion.inline` tells the

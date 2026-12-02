@@ -33,6 +33,7 @@ import LivePill from '@/components/travel/LivePill.vue';
 import LocationLine from '@/components/common/LocationLine.vue';
 import MemberChip from '@/components/ui/MemberChip.vue';
 import PhotoThumbnail from '@/components/media/PhotoThumbnail.vue';
+import ContactText from '@/components/ui/ContactText.vue';
 import ExpandableText from '@/components/ui/ExpandableText.vue';
 import BeanieDatePicker from '@/components/ui/BeanieDatePicker.vue';
 import BeanieTimePicker from '@/components/ui/BeanieTimePicker.vue';
@@ -287,6 +288,14 @@ async function copy(value: string): Promise<void> {
           class="font-outfit dark:text-ink min-w-0 text-sm font-medium text-gray-900"
         >
           <FlightTrackLink :label="String(row.value ?? '')" :href="trackUrl" />
+        </span>
+
+        <!-- Accommodation contact phone: tappable tel: link -->
+        <span
+          v-else-if="row.field === 'contactPhone'"
+          class="font-outfit dark:text-ink min-w-0 text-sm font-medium text-gray-900"
+        >
+          <ContactText :text="String(row.value ?? '')" kind="phone" />
         </span>
 
         <!-- Text / prose field — display-only with expand-to-read-more;

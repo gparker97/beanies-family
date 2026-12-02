@@ -91,6 +91,15 @@ describe('TimelineSegmentCard', () => {
     expect(w.findAll('.thumb')).toHaveLength(1);
   });
 
+  it('an accommodation contact phone is a tappable tel: link', () => {
+    const w = mountCard({
+      kind: 'accommodation',
+      detailRows: [{ label: 'segmentRow.phone', value: '+65 6123 4567', field: 'contactPhone' }],
+    } as Partial<TimelineItem>);
+    const a = w.get('a[href^="tel:"]');
+    expect(a.attributes('href')).toBe('tel:+6561234567');
+  });
+
   it('shows no attachment strip when there are no documents', () => {
     expect(mountCard({ photoIds: [] }).findAll('.thumb')).toHaveLength(0);
   });

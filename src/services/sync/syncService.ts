@@ -2221,7 +2221,7 @@ async function fetchAndMergeRemoteOnce(opts: FetchMergeOptions): Promise<FetchMe
   // ⚠️ NEVER `user-file` HERE. This is the unattended poll/pre-save path, and
   // `user-file` never blocks — it makes `adopt` (wholesale replacement of the
   // local document) unconditional. The one decision that earns it is a human
-  // pressing "Use the family file" and confirming the loss, and that travels as
+  // pressing "Load Family File" having been shown the loss, and that travels as
   // a PARAMETER on the call it belongs to, not as module state a later,
   // unattended read could pick up. It used to be a one-shot flag: a recovery
   // that failed before reaching a terminus left it armed, and the next ordinary

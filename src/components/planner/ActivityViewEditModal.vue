@@ -40,6 +40,7 @@ import { reportSessionActionFailed } from '@/utils/actionFailure';
 import { rescheduleDelta } from '@/utils/calendar/rescheduleDelta';
 import { BaseButton } from '@/components/ui';
 import BeanieFormModal from '@/components/ui/BeanieFormModal.vue';
+import ContactText from '@/components/ui/ContactText.vue';
 import InlineEditField from '@/components/ui/InlineEditField.vue';
 import FormFieldGroup from '@/components/ui/FormFieldGroup.vue';
 import FamilyChipPicker from '@/components/ui/FamilyChipPicker.vue';
@@ -1532,7 +1533,7 @@ async function confirmReschedule() {
             >
               <template #view>
                 <span class="dark:text-ink-soft text-sm text-[var(--color-text)]">
-                  {{ activity.instructorContact }}
+                  <ContactText :text="activity.instructorContact" />
                 </span>
               </template>
               <template #edit>

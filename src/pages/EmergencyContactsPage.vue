@@ -8,6 +8,7 @@
 import { computed, ref } from 'vue';
 import BackLink from '@/components/common/BackLink.vue';
 import LocationLine from '@/components/common/LocationLine.vue';
+import ContactText from '@/components/ui/ContactText.vue';
 import AddEntityButton from '@/components/ui/AddEntityButton.vue';
 import EmptyState from '@/components/pod/shared/EmptyState.vue';
 import EmergencyContactFormModal from '@/components/pod/EmergencyContactFormModal.vue';
@@ -16,6 +17,7 @@ import { useQuickAddIntent } from '@/composables/useQuickAddIntent';
 import { useEmergencyContactsStore } from '@/stores/emergencyContactsStore';
 import { usePermissions } from '@/composables/usePermissions';
 import { CATEGORY_EMOJI, CATEGORY_ORDER } from '@/constants/emergencyContacts';
+import { phoneFieldHref, emailFieldHref } from '@/utils/contactLinks';
 import type { EmergencyContact, EmergencyContactCategory } from '@/types/models';
 
 const { t } = useTranslation();
@@ -85,18 +87,6 @@ function openEdit(c: EmergencyContact): void {
 function closeModal(): void {
   modalOpen.value = false;
   editing.value = null;
-}
-
-function callFor(c: EmergencyContact, e: Event): void {
-  // Stop propagation so the call/email action buttons don't also open
-  // the edit modal (the full row is a click target).
-  e.stopPropagation();
-  if (c.phone) window.location.href = `tel:${c.phone.replace(/[^\d+]/g, '')}`;
-}
-
-function emailFor(c: EmergencyContact, e: Event): void {
-  e.stopPropagation();
-  if (c.email) window.location.href = `mailto:${c.email}`;
 }
 </script>
 
@@ -233,8 +223,8 @@ function emailFor(c: EmergencyContact, e: Event): void {
                 v-if="c.phone || c.email || c.address"
                 class="font-inter text-secondary-500/60 dark:text-ink-soft mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs"
               >
-                <span v-if="c.phone">📞 {{ c.phone }}</span>
-                <span v-if="c.email">✉️ {{ c.email }}</span>
+                <span v-if="c.phone">📞 <ContactText :text="c.phone" kind="phone" /></span>
+                <span v-if="c.email">✉️ <ContactText :text="c.email" kind="email" /></span>
                 <LocationLine
                   v-if="c.address"
                   variant="compact"
@@ -253,20 +243,20 @@ function emailFor(c: EmergencyContact, e: Event): void {
             </div>
             <div class="flex flex-shrink-0 gap-1">
               <a
-                v-if="c.phone"
-                :href="`tel:${c.phone.replace(/[^\d+]/g, '')}`"
+                v-if="c.phone && phoneFieldHref(c.phone)"
+                :href="phoneFieldHref(c.phone)!"
                 class="text-primary-500 dark:text-accent-lift hover:bg-primary-500/10 flex h-9 w-9 items-center justify-center rounded-xl transition-colors"
                 :title="t('contacts.action.call')"
-                @click="(e: Event) => callFor(c, e)"
+                @click.stop
               >
                 📞
               </a>
               <a
-                v-if="c.email"
-                :href="`mailto:${c.email}`"
+                v-if="c.email && emailFieldHref(c.email)"
+                :href="emailFieldHref(c.email)!"
                 class="text-primary-500 dark:text-accent-lift hover:bg-primary-500/10 flex h-9 w-9 items-center justify-center rounded-xl transition-colors"
                 :title="t('contacts.action.email')"
-                @click="(e: Event) => emailFor(c, e)"
+                @click.stop
               >
                 ✉️
               </a>

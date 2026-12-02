@@ -7,6 +7,10 @@ import {
   NoDocumentLoadedError,
   isRpcResponse,
   isWorkerSignal,
+  formatRebaseUnavailable,
+  REBASE_UNAVAILABLE_REASONS,
+  COMMITTED_BASELINE_STATES,
+  SOURCE_BASELINE_STATES,
 } from '../protocol';
 import { PodLineageError, lineageBlockError } from '@/services/sync/podLineage';
 import {
@@ -57,6 +61,36 @@ describe('protocol — error transport', () => {
     // block for any future consumer that checks it that way.
     expect('rebaseUnavailable' in rebuilt).toBe(false);
     expect((rebuilt as PodLineageError).verdict).toBe('adopt-remote');
+  });
+
+  it('carries the unavailable detail across, and never mints it when absent', () => {
+    const detail = formatRebaseUnavailable('unprovable-shift', 'missing', 'usable');
+    const rebuilt = reconstructError(
+      serializeError(
+        lineageBlockError('adopt-remote', { rebaseUnavailable: true, unavailableDetail: detail })
+      )
+    ) as PodLineageError;
+    expect(rebuilt.unavailableDetail).toBe(detail);
+
+    const plain = reconstructError(serializeError(lineageBlockError('adopt-remote')));
+    expect('unavailableDetail' in plain).toBe(false);
+  });
+
+  it('formats every rebase-unavailable combination in one shape, under the 200-character cap', () => {
+    for (const reason of REBASE_UNAVAILABLE_REASONS) {
+      for (const committed of COMMITTED_BASELINE_STATES) {
+        for (const source of SOURCE_BASELINE_STATES) {
+          const detail = formatRebaseUnavailable(reason, committed, source);
+          expect(detail).toBe(`reason=${reason},committed=${committed},source=${source}`);
+          expect(detail.length).toBeLessThan(200);
+          // The cache was ahead (the level-only mode came from it): one trailing flag.
+          const ahead = formatRebaseUnavailable(reason, committed, source, true);
+          expect(ahead).toBe(`${detail},cache=ahead`);
+          expect(ahead.length).toBeLessThan(200);
+          expect(formatRebaseUnavailable(reason, committed, source, false)).toBe(detail);
+        }
+      }
+    }
   });
 
   it('round-trips PayloadTooLargeError as its OWN class, never as corruption', () => {

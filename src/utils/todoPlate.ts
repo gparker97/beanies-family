@@ -93,6 +93,12 @@ export type ShowKind = 'todo' | 'list';
 /**
  * When a one-off with a due date and no stored rule shows: a to-do right away, a list on its
  * due date (greg, 2026-11-13). Repeating subjects of both kinds default to the due date.
+ *
+ * DECIDED, do not reopen (greg, 2026-12-02): the to-do default stays "right away", and the
+ * daily briefing keeps listing every showing to-do, "Coming up" rows included. "Show from" is
+ * the control for when a to-do reaches the briefing, set per to-do, because the right lead
+ * depends on the to-do. Considered and declined: defaulting to the due date or a day or two
+ * before it, and a briefing-only filter that hides default-rule to-dos.
  */
 export const ONE_OFF_DEFAULT: Readonly<Record<ShowKind, 'now' | 'due'>> = Object.freeze({
   todo: 'now',

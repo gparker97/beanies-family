@@ -2517,21 +2517,16 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'settings.compactSection': '压缩你的家庭文件',
   'settings.compactSectionDesc':
     'beanies 会记录家庭文件的每一次改动。时间一长，这些记录会让文件越来越大、打开越来越慢，在旧手机和平板上尤其明显。压缩会清除这些记录，你添加的所有内容都会保留。',
-  'podLineage.bannerTitle': '这里有些更改从未保存',
+  'podLineage.bannerTitle': '你的家庭文件已在另一台设备上更新',
   'podLineage.bannerMessage':
-    '你的家庭文件已在另一台设备上压缩。beanies 无法判断此设备上哪些更改没有同步过去，所以不会随意猜测。继续将以家庭文件为准，这些更改会被放弃。你可以先保存一份副本查看，但它无法再合并回去。',
-  'podLineage.bannerCta': '保存副本以便查看',
+    '此设备上所做的更改无法合并到家庭文件中。加载家庭文件可能会移除这些更改。如果之后发现有内容缺失，请重新添加。很抱歉给你带来不便。',
   'podLineage.conflictTitle': '你的家庭文件需要处理一下',
-  'podLineage.useFileCta': '继续使用家庭文件',
+  'podLineage.useFileCta': '加载家庭文件',
   'podLineage.useFileBusy': '正在打开…',
   'podLineage.useFileDone': '此设备现在使用的是家庭文件。',
-  'podLineage.useFileConfirmTitle': '继续使用家庭文件？',
-  'podLineage.useFileConfirmMessage':
-    '我们尝试过了，但无法把此设备上的数据和你的家庭文件合并。此设备上的数据将被家庭文件的内容替换，请确认后继续。如果需要，你可以先备份此设备上的本地数据。',
-  'podLineage.useFileConfirmAction': '继续使用家庭文件',
   'podLineage.useFileFailed': 'beanies 没能打开家庭文件。请检查网络连接后重试。',
   'podLineage.unsyncedInline':
-    '你的家庭文件已在另一台设备上压缩，beanies 无法判断此设备上哪些更改没有同步过去。继续将以家庭文件为准，这些更改会被放弃。',
+    '你的家庭文件已在另一台设备上更新，此设备上所做的更改无法合并到其中。加载家庭文件可能会移除这些更改。',
   'podLineage.conflictInline':
     '两台设备同时压缩了你的家庭文件，beanies 无法安全地二选一。在继续修改之前，请联系 support@beanies.family。',
   'podMerge.failedInline':
@@ -2539,7 +2534,7 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'podUnreadable.inline':
     'beanies 这次没能读取你的家庭文件。可能是另一台设备正在保存，也可能是用更新版本的 beanies 写入的。没有做任何改动。请稍后重试；如果这条提示一直出现，请在此设备上更新 beanies。',
   'podLocalUnreadable.inline':
-    'beanies.family 无法打开此设备上的家庭数据副本，所以没有用家庭文件替换它。你尚未保存的内容都还在。这通常是因为 beanies.family 在另一个标签页或窗口中打开着。请关闭其他页面，然后刷新此页面。如果提示仍然存在，请选择下方的“继续使用家庭文件”（仅在此设备上做的更改会被放弃），或在“设置”中导出数据并联系 support@beanies.family。',
+    'beanies.family 无法打开此设备上的家庭数据副本，所以没有用家庭文件替换它。你尚未保存的内容都还在。这通常是因为 beanies.family 在另一个标签页或窗口中打开着。请关闭其他页面，然后刷新此页面。如果提示仍然存在，请选择下方的“加载家庭文件”（仅在此设备上做的更改会被放弃），或在“设置”中导出数据并联系 support@beanies.family。',
   'podLocalUnreadable.title': '无法打开此设备上的副本',
   'podLocalUnreadable.useFileConfirmTitle': '改用家庭文件？',
   'podLocalUnreadable.useFileConfirmMessage':

@@ -19,7 +19,27 @@ import { PodLineageError } from '@/services/sync/podLineage';
 // An ESM namespace property is not configurable, so `vi.spyOn(Automerge, …)`
 // throws. Mock the module and drive it through a hook — the same shape
 // `compactDoc.test.ts` uses for the same reason.
-const changeHook = vi.hoisted(() => ({ throws: null as Error | null }));
+const changeHook = vi.hoisted(() => ({
+  throws: null as Error | null,
+  // `diff` is the rebase composer's scan (`touchedBetween`), so this throws inside the compose.
+  diffThrows: null as Error | null,
+  // `applyChanges` is how `migrateDoc` adds a missing collection, so this throws in the migrate.
+  applyChangesThrows: null as Error | null,
+  // A cache write encrypts first: while set, every encryption waits on it (a wedged persist).
+  encryptGate: null as Promise<void> | null,
+  onEncrypt: null as ((plaintext: unknown) => void) | null,
+}));
+vi.mock('@/services/crypto/familyKeyService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/crypto/familyKeyService')>();
+  return {
+    ...actual,
+    encryptPayload: async (...args: Parameters<typeof actual.encryptPayload>) => {
+      changeHook.onEncrypt?.(args[1]);
+      if (changeHook.encryptGate) await changeHook.encryptGate;
+      return actual.encryptPayload(...args);
+    },
+  };
+});
 vi.mock('@automerge/automerge', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@automerge/automerge')>();
   return {
@@ -27,6 +47,14 @@ vi.mock('@automerge/automerge', async (importOriginal) => {
     change: (...args: unknown[]) => {
       if (changeHook.throws) throw changeHook.throws;
       return (actual.change as (...a: unknown[]) => unknown)(...args);
+    },
+    diff: (...args: unknown[]) => {
+      if (changeHook.diffThrows) throw changeHook.diffThrows;
+      return (actual.diff as (...a: unknown[]) => unknown)(...args);
+    },
+    applyChanges: (...args: unknown[]) => {
+      if (changeHook.applyChangesThrows) throw changeHook.applyChangesThrows;
+      return (actual.applyChanges as (...a: unknown[]) => unknown)(...args);
     },
   };
 });
@@ -40,7 +68,9 @@ const {
   materializeCollection,
   nextLineage,
   docLineage,
+  __setCompactionSourceRebaseForTesting,
 } = await import('../docOps');
+const cache = await import('../cache');
 const { setCounterWrites, counterStats, foldDoc, foldIndex, LEDGER_WINDOW } =
   await import('../counterFields');
 const { seeded } = await import('./twoDevices');
@@ -107,6 +137,8 @@ async function envelopeFor(doc: Automerge.Doc<Doc>, key: CryptoKey) {
 let key: CryptoKey;
 beforeEach(async () => {
   changeHook.throws = null;
+  changeHook.diffThrows = null;
+  changeHook.applyChangesThrows = null;
   key = await generateFamilyKey();
   ap.reset();
   ap.configure({ pushChunk() {}, perf() {}, cachePersistFailed() {}, cacheReleased() {} });
@@ -318,6 +350,8 @@ describe('every failure loses no more than the block did', () => {
     return { peer, remote: compact(shared), baselineHeads };
   }
 
+  // `compact` stamps no `fromHeads` here (a legacy stamp), so no second baseline exists either
+  // (Testing Plan 2f: a target without `fromHeads` blocks exactly as before).
   it('blocks, keeping the document, when the baseline is unknown', async () => {
     const { peer, remote } = await peerAndRemote();
     ap.loadSnapshot(Automerge.save(peer));
@@ -328,7 +362,9 @@ describe('every failure loses no more than the block did', () => {
         kind: 'baseline',
         heads: null, // "we cannot prove what Drive held"
       })
-    ).rejects.toBeInstanceOf(PodLineageError);
+    ).rejects.toMatchObject({
+      unavailableDetail: 'reason=no-usable-baseline,committed=missing,source=absent',
+    });
 
     // ⚠️ UNTOUCHED. The peer's work is still here, which is the entire promise.
     expect(ap.getHeads().heads).toEqual(before);
@@ -346,7 +382,9 @@ describe('every failure loses no more than the block did', () => {
         kind: 'baseline',
         heads: ['0'.repeat(64)], // a hash this history never saw
       })
-    ).rejects.toBeInstanceOf(PodLineageError);
+    ).rejects.toMatchObject({
+      unavailableDetail: 'reason=no-usable-baseline,committed=not-in-history,source=absent',
+    });
 
     expect(ap.getHeads().heads).toEqual(before);
   });
@@ -372,6 +410,56 @@ describe('every failure loses no more than the block did', () => {
     expect(ap.getHeads().heads).toEqual(before);
     const out = Automerge.toJS(Automerge.load(ap.exportSnapshot().binary)) as { todos: Coll };
     expect(out.todos.mine?.title).toBe('offline work');
+  });
+});
+
+describe('a field both sides deleted is agreement, not a conflict', () => {
+  it('nothing is emitted or counted for it', () => {
+    let origin = base();
+    origin = Automerge.change(origin, (d) => {
+      (d.todos as Coll).t = { id: 't', title: 'x', dueDate: '2026-12-01' };
+    });
+    const clear = (doc: Automerge.Doc<Doc>) =>
+      Automerge.change(doc, (d) => {
+        delete (d.todos as Coll).t!.dueDate;
+      });
+    const peer = clear(Automerge.load<Doc>(Automerge.save(origin)));
+    const target = clear(compact(origin));
+    expect(buildRebaseOps(peer, Automerge.getHeads(origin), target)).toMatchObject({
+      op: null,
+      conflicts: 0,
+    });
+  });
+
+  /** A transaction carrying `fields`, both sides then clearing `cleared`, composed. */
+  function bothCleared(fields: Record<string, unknown>, cleared: string[]) {
+    let origin = base();
+    origin = Automerge.change(origin, (d) => {
+      d.transactions = { T: { id: 'T', accountId: 'A', amount: 10, ...fields } };
+    });
+    const clear = (doc: Automerge.Doc<Doc>) =>
+      Automerge.change(doc, (d) => {
+        for (const k of cleared) delete (d.transactions as Coll).T![k];
+      });
+    const peer = clear(Automerge.load<Doc>(Automerge.save(origin)));
+    return buildRebaseOpsRaw(
+      peer as never,
+      Automerge.getHeads(origin),
+      clear(compact(origin)) as never
+    );
+  }
+
+  it("EXCEPT a transaction's money field (goalId, toAccountId) both sides cleared: still refused, as at HEAD", () => {
+    // Each side's clear moved its own Counter effect (a goal allocation, a transfer leg), so
+    // replaying would land both. The agreement skip must not turn this refusal into a replay.
+    const built = bothCleared({ goalId: 'g', toAccountId: 'B' }, ['goalId', 'toAccountId']);
+    expect(built).toMatchObject({ op: null, blockedBy: 'transactions', conflicts: 2 });
+  });
+
+  it('a non-money transaction field (category) both sides cleared does not block', () => {
+    const built = bothCleared({ category: 'food' }, ['category']);
+    expect(built).toMatchObject({ op: null, conflicts: 0 });
+    expect(built?.blockedBy).toBeUndefined();
   });
 });
 
@@ -843,6 +931,7 @@ describe('the composer cannot corrupt the lineage it lands on', () => {
       counterCarries: 0,
       rebaseMode: 'ledger+baseline',
       fresh: false,
+      shifted: 0,
     });
   });
 });
@@ -952,18 +1041,12 @@ describe('a restore is a lineage event', () => {
 });
 
 describe('the rollback route must never dead-end', () => {
-  it('adopts a legacy remote when the rebase cannot compose, instead of throwing', async () => {
-    // ⚠️ THIS THREW `RangeError: Attempting to change an outdated document` and
-    // rejected the whole merge. `rebaseOntoRemote` migrated `remote` itself; on a
-    // remote that predates a collection that migrate emits a real
-    // `Automerge.change`, marking the handle outdated. When `buildRebaseOps` then
-    // answered `null` (here: an EMPTY baseline, which means "unknown", not "the
-    // beginning of time"), the wholesale-install branch migrated the SAME handle
-    // again and threw. `doSave` classified it as a blocker and refused, so a human
-    // who had just hand-picked their pre-compaction .beanpod had no way forward —
-    // on the one path the policy calls "the only exit there is".
-    //
-    // The migrate is now memoised per merge, so both sites share one call.
+  it('adopts a legacy remote when the rebase cannot run, instead of throwing', async () => {
+    // An EMPTY baseline means "unknown", not "the beginning of time", and this legacy remote
+    // carries no `fromHeads`, so no baseline is usable and the rebase never migrates: the
+    // wholesale install below is the only migrate. The memo that keeps a refused compose from
+    // migrating the same handle twice (`RangeError: Attempting to change an outdated document`)
+    // is pinned by "2q" below, where the compose does run first.
     ap.loadSnapshot(Automerge.save(base()));
     // A compacted remote MISSING collections, so `migrateDoc` genuinely changes it.
     const remote = Automerge.from<Doc>({ todos: {}, podLineage: { id: 'L-NEW', seq: 1 } });
@@ -979,6 +1062,41 @@ describe('the rollback route must never dead-end', () => {
     const doc = Automerge.toJS(Automerge.load(ap.exportSnapshot().binary)) as Doc;
     expect(doc.podLineage).toEqual({ id: 'L-NEW', seq: 1 });
     expect(doc.accounts).toEqual({});
+  });
+
+  it('2q: a compose that MIGRATED and then refused still adopts, with exactly one migrate', async () => {
+    // The memo, on the path where it matters: a usable baseline, so the rebase migrates the
+    // target before composing; the compose refuses (a transaction both sides moved); the
+    // `user-file` fallback installs the SAME migrated handle. A second `migrateDoc` on the
+    // outdated handle would throw `RangeError: Attempting to change an outdated document`.
+    const TX = { id: 'T', accountId: 'A', amount: 10, type: 'expense' };
+    const origin = Automerge.change(base(), (d) => {
+      d.transactions = { T: TX };
+    });
+    const peer = Automerge.change(Automerge.clone(origin), (d) => {
+      (d.transactions as Coll).T!.amount = 20;
+    });
+    // A compacted remote MISSING collections, so `migrateDoc` genuinely changes it.
+    const remote = Automerge.from<Doc>({
+      transactions: { T: { ...TX, amount: 30 } },
+      podLineage: { id: 'L-NEW', seq: 1 },
+    });
+
+    ap.loadSnapshot(Automerge.save(peer));
+    const res = await ap.mergeRemoteEnvelope(await envelopeFor(remote, key), 'fam', {
+      kind: 'user-file',
+      heads: Automerge.getHeads(origin),
+    });
+
+    expect(res).toMatchObject({
+      action: 'adopted',
+      rebaseUnavailable: true,
+      rebaseUnavailableDetail: expect.stringContaining('reason=transactions'),
+    });
+    const doc = Automerge.toJS(Automerge.load(ap.exportSnapshot().binary)) as Doc;
+    expect(doc.podLineage).toEqual({ id: 'L-NEW', seq: 1 });
+    expect(doc.todos).toEqual({}); // migrated
+    expect((doc.transactions as Coll).T!.amount).toBe(30);
   });
 });
 
@@ -1102,6 +1220,7 @@ describe('Counter adjustments ride the fold ledger, not the baseline (#117 Phase
       counterCarries: 0,
       rebaseMode: 'ledger+baseline',
       fresh: false,
+      shifted: 0,
     });
 
     // And only the growth since the fold, once the peer adjusts again on its own key.
@@ -1606,7 +1725,7 @@ describe('Counter adjustments ride the fold ledger, not the baseline (#117 Phase
       expect(far.count).toBe(1);
     });
 
-    it('the merge takes the rebase-unavailable path with conflictKind ledger-window', async () => {
+    it('the merge takes the rebase-unavailable path with reason ledger-window', async () => {
       const origin = shared();
       const baseline = Automerge.getHeads(origin);
       const remote = at(origin, LEDGER_WINDOW + 1);
@@ -1626,7 +1745,9 @@ describe('Counter adjustments ride the fold ledger, not the baseline (#117 Phase
           'fam',
           { kind: 'baseline', heads: baseline }
         )
-      ).rejects.toMatchObject({ conflictKind: 'ledger-window' });
+      ).rejects.toMatchObject({
+        unavailableDetail: expect.stringContaining('reason=ledger-window'),
+      });
 
       // A human's file choice still never dead-ends: it adopts, and says why.
       writeLive();
@@ -1638,7 +1759,7 @@ describe('Counter adjustments ride the fold ledger, not the baseline (#117 Phase
       expect(res).toMatchObject({
         action: 'adopted',
         rebaseUnavailable: true,
-        rebaseConflictKind: 'ledger-window',
+        rebaseUnavailableDetail: expect.stringContaining('reason=ledger-window'),
       });
     });
   });
@@ -1761,6 +1882,634 @@ describe('Counter adjustments ride the fold ledger, not the baseline (#117 Phase
         counterRebase: expect.objectContaining({ carries: 0 }),
       });
       expect(balanceOf(out)).toBe(479.75);
+    });
+
+    // ─── 2026-12-02: the compaction source (`podLineage.fromHeads`) as a second baseline ───
+    describe('the compaction source stands in for an unusable committed baseline', () => {
+      type Basis = Parameters<typeof ap.mergeRemoteEnvelope>[2];
+      const todo = (id: string, title: string): Op => ({
+        op: 'set',
+        collection: 'todos',
+        id,
+        entity: { id, title },
+      });
+      const retitle = (id: string, title: string): Op => ({
+        op: 'patch',
+        collection: 'todos',
+        id,
+        patch: { title },
+      });
+      const todosOf = (doc: FDoc) =>
+        (Automerge.toJS(doc) as unknown as { todos: Record<string, { title: string }> }).todos;
+      const current = () => Automerge.load(ap.exportSnapshot().binary) as FDoc;
+      const baselineOf = (heads: string[] | null): Basis => ({ kind: 'baseline', heads });
+
+      async function mergeAs(peer: FDoc, remote: FDoc, basis: Basis) {
+        ap.loadSnapshot(Automerge.save(peer));
+        const res = await ap.mergeRemoteEnvelope(
+          await envelopeFor(remote as unknown as Automerge.Doc<Doc>, key),
+          'fam',
+          basis
+        );
+        return { res, out: current() };
+      }
+
+      /** Merge expecting the block: the document must be untouched. Answers the detail.
+       *  `arm` runs after the device document is loaded, just before the merge. */
+      async function blockedDetail(
+        peer: FDoc,
+        remote: FDoc,
+        heads: string[] | null = null,
+        arm?: () => void
+      ) {
+        ap.loadSnapshot(Automerge.save(peer));
+        const envelope = await envelopeFor(remote as unknown as Automerge.Doc<Doc>, key);
+        const before = ap.getHeads().heads;
+        arm?.();
+        const err = await ap
+          .mergeRemoteEnvelope(envelope, 'fam', baselineOf(heads))
+          .catch((e: unknown) => e);
+        changeHook.throws = null;
+        changeHook.diffThrows = null;
+        changeHook.applyChangesThrows = null;
+        expect(err).toBeInstanceOf(PodLineageError);
+        expect(err).toMatchObject({ rebaseUnavailable: true });
+        expect(ap.getHeads().heads).toEqual(before);
+        return (err as PodLineageError).unavailableDetail ?? '';
+      }
+
+      /** Shared work: a todo kept, one to delete, one both sides retitle, and account A. */
+      const workOrigin = () =>
+        apply(shared(), todo('keep', 'shared'), todo('doomed', 'bye'), todo('both', 'shared'));
+      /** The device's offline session on top of `base`: an add, an edit, a delete and a clash. */
+      const offline = (base: FDoc) =>
+        apply(
+          Automerge.clone(base),
+          todo('added', 'made offline'),
+          retitle('keep', 'edited offline'),
+          { op: 'delete', collection: 'todos', id: 'doomed' },
+          retitle('both', 'device')
+        );
+      /** The family file after compacting `base`, edited afterwards. */
+      const familyAfter = (base: FDoc) =>
+        apply(compactForReal(base), todo('theirs', 'after compacting'), retitle('both', 'family'));
+
+      it('2a: no committed baseline, level with the source: takes the target, replays nothing', async () => {
+        // The `hydrateFromEnvelope` case: heads are always null there, and this used to block
+        // on every compacted file although the device had nothing unsaved.
+        const origin = shared();
+        const remote = compactForReal(origin);
+        const { res, out } = await mergeAs(origin, remote, baselineOf(null));
+        expect(res).toMatchObject({
+          action: 'rebased',
+          replayed: 0,
+          conflicts: 0,
+          rebaseBaseline: 'compaction-source',
+          dirty: false,
+        });
+        // The migrated target, exactly (it lacks no collection, so the migrate is a no-op).
+        expect(Automerge.getHeads(out)).toEqual(Automerge.getHeads(remote));
+        expect(Automerge.toJS(out)).toEqual(Automerge.toJS(remote));
+      });
+
+      it("2b: no committed baseline: an add, an edit and a delete cross, the family's later edits stay, a clash keeps the target's", async () => {
+        const origin = workOrigin();
+        const { res, out } = await mergeAs(offline(origin), familyAfter(origin), baselineOf(null));
+        expect(res).toMatchObject({
+          action: 'rebased',
+          conflicts: 1,
+          rebaseBaseline: 'compaction-source',
+          dirty: true,
+        });
+        const todos = todosOf(out);
+        expect(todos.added?.title).toBe('made offline');
+        expect(todos.keep?.title).toBe('edited offline');
+        expect(todos.doomed).toBeUndefined();
+        expect(todos.theirs?.title).toBe('after compacting');
+        expect(todos.both?.title).toBe('family'); // both sides wrote it: the saved value stays
+      });
+
+      it('2c: from the source and from a committed baseline equal to it, the replay is identical', async () => {
+        const origin = workOrigin();
+        const peer = apply(offline(origin), inc(-3.33));
+        const remote = familyAfter(origin);
+        const viaCommitted = await mergeAs(peer, remote, baselineOf(Automerge.getHeads(origin)));
+        const viaSource = await mergeAs(peer, remote, baselineOf(null));
+        expect(viaCommitted.res.rebaseBaseline).toBe('committed');
+        expect(viaSource.res.rebaseBaseline).toBe('compaction-source');
+        expect(viaSource.res.replayed).toBe(viaCommitted.res.replayed);
+        expect(viaSource.res.conflicts).toBe(viaCommitted.res.conflicts);
+        expect(Automerge.toJS(viaSource.out)).toEqual(Automerge.toJS(viaCommitted.out));
+        expect(balanceOf(viaSource.out)).toBe(96.67);
+      });
+
+      it("2d: a committed baseline OLDER than the source (a third peer's change merged, then offline): the device's own work ends the same", async () => {
+        const origin = workOrigin();
+        const third = apply(Automerge.clone(origin), todo('third', 'from a third device'));
+        // The device merged the third peer's change, but its committed baseline predates it.
+        const merged = Automerge.merge(Automerge.clone(origin), Automerge.clone(third));
+        const peer = offline(merged);
+        const remote = familyAfter(merged); // the compactor held the third change too
+        const viaOld = await mergeAs(peer, remote, baselineOf(Automerge.getHeads(origin)));
+        const viaSource = await mergeAs(peer, remote, baselineOf(null));
+        expect(viaOld.res.rebaseBaseline).toBe('committed');
+        expect(viaSource.res.rebaseBaseline).toBe('compaction-source');
+        for (const out of [viaOld.out, viaSource.out]) {
+          expect(todosOf(out)).toMatchObject({
+            added: { title: 'made offline' },
+            keep: { title: 'edited offline' },
+            third: { title: 'from a third device' },
+            theirs: { title: 'after compacting' },
+          });
+          expect(todosOf(out).doomed).toBeUndefined();
+        }
+        expect(todosOf(viaSource.out)).toEqual(todosOf(viaOld.out));
+      });
+
+      it('2i: a Counter carry from the source lands exactly once, a folded adjustment never again, and a second replay changes nothing', async () => {
+        const origin = shared();
+        const synced = apply(Automerge.clone(origin), inc(-1.11)); // reached Drive: folded
+        const remote = apply(compactForReal(synced), inc(-2.22)); // the family, after compacting
+        const peer = apply(synced, inc(-3.33)); // unsynced
+
+        const first = await mergeAs(peer, remote, baselineOf(null));
+        expect(first.res).toMatchObject({
+          action: 'rebased',
+          rebaseBaseline: 'compaction-source',
+          counterRebase: { carries: 1, superseded: 0, mode: 'ledger', fresh: true },
+        });
+        expect(balanceOf(first.out)).toBe(93.34);
+
+        // The same device document again, against the file the first replay published.
+        const again = await mergeAs(peer, first.out, baselineOf(null));
+        expect(again.res).toMatchObject({ action: 'rebased', replayed: 0 });
+        expect(balanceOf(again.out)).toBe(93.34);
+      });
+
+      it('2e: a device missing ONE of the source heads blocks (source=not-in-history), untouched', async () => {
+        const origin = shared();
+        const x = apply(Automerge.clone(origin), todo('x', 'x'));
+        const y = apply(Automerge.clone(origin), todo('y', 'y'));
+        const compactor = Automerge.merge(Automerge.clone(x), Automerge.clone(y)); // two heads
+        const remote = compactForReal(compactor);
+        expect(docLineage(remote)?.fromHeads).toHaveLength(2);
+        const peer = apply(Automerge.clone(x), todo('mine', 'offline')); // holds x, never y
+
+        const detail = await blockedDetail(peer, remote, null);
+        expect(detail).toContain('reason=no-usable-baseline');
+        expect(detail).toContain('source=not-in-history');
+        expect(todosOf(current()).mine?.title).toBe('offline');
+      });
+
+      it('2g: a compaction built on a restore, and a bare restore stamp, both read restore-generation', async () => {
+        const origin = withLineage(apply(shared(), todo('keep', 'k')), { id: 'L-1', seq: 1 });
+        const peer = apply(Automerge.clone(origin), todo('mine', 'offline'));
+        const onRestore = withLineage(compactForReal(origin), {
+          id: 'L-3',
+          seq: 3,
+          restoreSeq: 2,
+          fromHeads: Automerge.getHeads(origin), // held, but the restore rule comes first
+        });
+        const detail = await blockedDetail(peer, onRestore, null);
+        expect(detail).toContain('source=restore-generation');
+
+        const bare = withLineage(compactForReal(origin), { id: 'L-R', seq: 2, restoreSeq: 2 });
+        expect(await blockedDetail(peer, bare, null)).toContain('source=restore-generation');
+      });
+
+      it('2h: a target two generations ahead blocks (its source is the previous compaction)', async () => {
+        const origin = shared();
+        const gen2 = compactForReal(compactForReal(origin));
+        const peer = apply(Automerge.clone(origin), todo('mine', 'offline'));
+        const detail = await blockedDetail(peer, gen2, null);
+        expect(detail).toContain('reason=no-usable-baseline');
+        expect(detail).toContain('source=not-in-history');
+      });
+
+      it('2j: a money-field transaction conflict still refuses the whole replay (transactions)', async () => {
+        const TX = {
+          id: 'T',
+          accountId: 'A',
+          amount: 10,
+          description: 'groceries',
+          type: 'expense',
+        };
+        const origin = apply(shared(), {
+          op: 'set',
+          collection: 'transactions',
+          id: 'T',
+          entity: TX,
+        });
+        const amount = (n: number): Op => ({
+          op: 'patch',
+          collection: 'transactions',
+          id: 'T',
+          patch: { amount: n },
+        });
+        const peer = apply(Automerge.clone(origin), amount(20), inc(-10));
+        const remote = apply(compactForReal(origin), amount(30));
+        const detail = await blockedDetail(peer, remote, null);
+        expect(detail).toBe('reason=transactions,committed=missing,source=usable');
+        expect(balanceOf(current())).toBe(90);
+      });
+
+      it('2k: a user-file choice with no committed baseline holding the source rebases, not a wholesale adopt', async () => {
+        const origin = shared();
+        const peer = apply(Automerge.clone(origin), todo('mine', 'offline'));
+        const { res, out } = await mergeAs(peer, compactForReal(origin), {
+          kind: 'user-file',
+          heads: null,
+        });
+        expect(res).toMatchObject({ action: 'rebased', rebaseBaseline: 'compaction-source' });
+        expect(res.rebaseUnavailable).toBeUndefined();
+        expect(todosOf(out).mine?.title).toBe('offline');
+      });
+
+      describe('2l: a throw at any stage blocks with its reason, the document untouched', () => {
+        const origin = () => shared();
+        const peerOf = (o: FDoc) => apply(Automerge.clone(o), todo('mine', 'offline'));
+
+        it('the migrate', async () => {
+          const o = origin();
+          // A remote missing collections (so the migrate writes), stamped with a held source.
+          const remote = Automerge.from({
+            todos: {},
+            podLineage: { id: 'L-NEW', seq: 1, fromHeads: Automerge.getHeads(o) },
+          }) as unknown as FDoc;
+          const detail = await blockedDetail(peerOf(o), remote, null, () => {
+            changeHook.applyChangesThrows = new Error('migrate exploded');
+          });
+          expect(detail).toContain('reason=migrate-threw');
+        });
+
+        it('the compose', async () => {
+          const o = origin();
+          const detail = await blockedDetail(peerOf(o), compactForReal(o), null, () => {
+            changeHook.diffThrows = new Error('scan exploded');
+          });
+          expect(detail).toContain('reason=compose-threw');
+        });
+
+        it('the apply', async () => {
+          const o = origin();
+          const detail = await blockedDetail(peerOf(o), compactForReal(o), null, () => {
+            changeHook.throws = new Error('replay exploded');
+          });
+          expect(detail).toContain('reason=apply-threw');
+          expect(todosOf(current()).mine?.title).toBe('offline');
+        });
+      });
+
+      it('residual: 2p, a regressed replay from the source brings back a transaction the family deleted, WITHOUT its balance effect', async () => {
+        // ⚠️ ACCEPTED AND PINNED (plan "Residual"). No committed baseline, a first replay that
+        // created a transaction (and its -10), the family deleting it (and reversing the -10),
+        // then the device's cache regressing to its old document. The `set` returns; the -10
+        // carry is skipped as already held, so the transaction is back with no money moved. A
+        // change that fixes or worsens this must update this test on purpose.
+        const origin = shared();
+        const peer = apply(
+          Automerge.clone(origin),
+          { op: 'set', collection: 'transactions', id: 'T', entity: { id: 'T', amount: 10 } },
+          inc(-10)
+        );
+        const first = await mergeAs(peer, compactForReal(origin), baselineOf(null));
+        expect(first.res).toMatchObject({ action: 'rebased', rebaseBaseline: 'compaction-source' });
+        expect(balanceOf(first.out)).toBe(90);
+
+        const familyDeleted = apply(
+          Automerge.clone(first.out),
+          { op: 'delete', collection: 'transactions', id: 'T' },
+          inc(10)
+        );
+        expect(balanceOf(familyDeleted)).toBe(100);
+
+        const again = await mergeAs(peer, familyDeleted, baselineOf(null));
+        expect(again.res).toMatchObject({ action: 'rebased', rebaseBaseline: 'compaction-source' });
+        const txs = (Automerge.toJS(again.out) as unknown as { transactions: Coll }).transactions;
+        expect(txs.T).toBeDefined(); // the transaction is back...
+        expect(balanceOf(again.out)).toBe(100); // ...without its balance effect
+      });
+
+      /** Close and delete the 'fam' cache a test opened. */
+      async function dropCache() {
+        changeHook.encryptGate = null;
+        changeHook.onEncrypt = null;
+        await ap.reset({ clearing: true });
+        cache.__resetCacheForTesting();
+        await cache.clearCache('fam');
+      }
+
+      describe('2r: a replay from the source persists the cache before the merge resolves', () => {
+        afterEach(dropCache);
+
+        /** The device's document on disk, then the merge; answers the cached lineage after. */
+        async function cachedLineageAfter(peer: FDoc, remote: FDoc, heads: string[] | null) {
+          ap.loadSnapshot(Automerge.save(peer));
+          await ap.openCache('fam');
+          await ap.flush(); // the old document is what the cache holds
+          const res = await ap.mergeRemoteEnvelope(
+            await envelopeFor(remote as unknown as Automerge.Doc<Doc>, key),
+            'fam',
+            baselineOf(heads)
+          );
+          const cached = await cache.loadCachedDoc(key, 'fam');
+          return { res, lineage: cached ? docLineage(cached.doc) : undefined };
+        }
+
+        it('from the compaction source: persisted at once', async () => {
+          const origin = shared();
+          const remote = compactForReal(origin);
+          const peer = apply(Automerge.clone(origin), todo('mine', 'offline'));
+          const { res, lineage } = await cachedLineageAfter(peer, remote, null);
+          expect(res.rebaseBaseline).toBe('compaction-source');
+          expect(res).not.toHaveProperty('rebasePersistPending');
+          expect(lineage?.id).toBe(docLineage(remote)?.id);
+        });
+
+        it('from the committed baseline: still on the debounce', async () => {
+          const origin = shared();
+          const remote = compactForReal(origin);
+          const peer = apply(Automerge.clone(origin), todo('mine', 'offline'));
+          const { res, lineage } = await cachedLineageAfter(
+            peer,
+            remote,
+            Automerge.getHeads(origin)
+          );
+          expect(res.rebaseBaseline).toBe('committed');
+          expect(lineage).toBeNull(); // the cache still holds the pre-compaction document
+        });
+
+        it('a persist that never settles: the merge resolves after the bound, the projection first', async () => {
+          const origin = shared();
+          const remote = compactForReal(origin);
+          const peer = apply(Automerge.clone(origin), todo('mine', 'offline'));
+          const events: string[] = [];
+          ap.configure({
+            pushChunk(_delta, final) {
+              if (final) events.push('projection');
+            },
+            perf() {},
+            cachePersistFailed() {},
+            cacheReleased() {},
+          });
+          ap.loadSnapshot(Automerge.save(peer));
+          await ap.openCache('fam');
+          await ap.flush();
+          const envelope = await envelopeFor(remote as unknown as Automerge.Doc<Doc>, key);
+          events.length = 0;
+          let release = (): void => {};
+          changeHook.encryptGate = new Promise<void>((r) => {
+            release = r;
+          });
+          // The document base is an Automerge save; the projection snapshot is JSON (`{`).
+          changeHook.onEncrypt = (plaintext) =>
+            events.push((plaintext as Uint8Array)[0] === 0x7b ? 'persist-snapshot' : 'persist-doc');
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+          const realTurn = () => new Promise((r) => setImmediate(r));
+          try {
+            let settled = false;
+            const merge = ap
+              .mergeRemoteEnvelope(envelope, 'fam', baselineOf(null))
+              .finally(() => (settled = true));
+            // Real I/O (decrypt, IndexedDB) only, no fake time: the document persist starts and
+            // wedges, and the bound's timer is already armed.
+            for (let i = 0; i < 200 && !events.includes('persist-doc'); i++) await realTurn();
+            expect(events).toEqual(['projection', 'persist-doc']); // projection first
+            await vi.advanceTimersByTimeAsync(4_999);
+            for (let i = 0; i < 20; i++) await realTurn();
+            expect(settled).toBe(false); // not before the bound
+            await vi.advanceTimersByTimeAsync(1);
+            for (let i = 0; i < 20 && !settled; i++) await realTurn();
+            expect(settled).toBe(true);
+            expect(await merge).toMatchObject({
+              action: 'rebased',
+              rebaseBaseline: 'compaction-source',
+              rebasePersistPending: true,
+            });
+          } finally {
+            vi.useRealTimers();
+            changeHook.encryptGate = null;
+            release();
+          }
+        });
+      });
+
+      describe('a cache another tab already moved on (cacheAhead): level-only', () => {
+        afterEach(dropCache);
+
+        /**
+         * The two-tab sequence, in one realm: this tab's pre-compaction document is on disk;
+         * ANOTHER tab rebased the same work and wrote its document as the new base; this tab's
+         * next `initAndLoadCache` finds the cache ahead, keeps its live document, sets the
+         * lineage fence and clears the baseline row. Its merge then arrives with heads unknown.
+         */
+        async function mergeFromBehindTab(peer: FDoc, otherTab: FDoc, familyFile: FDoc) {
+          await ap.reset();
+          ap.configure({ pushChunk() {}, perf() {}, cachePersistFailed() {}, cacheReleased() {} });
+          await ap.setKey(key);
+          ap.loadSnapshot(Automerge.save(peer));
+          await ap.openCache('fam');
+          await ap.flush();
+          await cache.persistDocBinary(key, Automerge.save(otherTab), { supersede: true });
+          const open = await ap.initAndLoadCache('fam');
+          expect(open).toMatchObject({
+            loaded: true,
+            remoteBaseline: null,
+            replay: { lineageDirection: 'cache-newer' },
+          });
+          const envelope = await envelopeFor(familyFile as unknown as Automerge.Doc<Doc>, key);
+          const before = ap.getHeads().heads;
+          const outcome = await ap
+            .mergeRemoteEnvelope(envelope, 'fam', baselineOf(null))
+            .catch((e: unknown) => e);
+          return { outcome, before };
+        }
+
+        it('with the unsaved work already in the family file: takes it, replays nothing', async () => {
+          const origin = shared();
+          const peer = apply(Automerge.clone(origin), todo('mine', 'offline'));
+          const otherTab = (await mergeAs(peer, compactForReal(origin), baselineOf(null))).out;
+          const { outcome } = await mergeFromBehindTab(peer, otherTab, otherTab);
+          expect(outcome).toMatchObject({
+            action: 'rebased',
+            replayed: 0,
+            rebaseBaseline: 'compaction-source',
+            rebaseBaselineMode: 'level-only',
+          });
+        });
+
+        it('with a transaction that work created since deleted by the family: BLOCKS, untouched', async () => {
+          // Without the fence this is "residual: 2p": the deleted transaction comes back.
+          const origin = shared();
+          const peer = apply(
+            Automerge.clone(origin),
+            { op: 'set', collection: 'transactions', id: 'T', entity: { id: 'T', amount: 10 } },
+            inc(-10)
+          );
+          const otherTab = (await mergeAs(peer, compactForReal(origin), baselineOf(null))).out;
+          const familyFile = apply(
+            Automerge.clone(otherTab),
+            { op: 'delete', collection: 'transactions', id: 'T' },
+            inc(10)
+          );
+          const { outcome, before } = await mergeFromBehindTab(peer, otherTab, familyFile);
+          expect(outcome).toBeInstanceOf(PodLineageError);
+          expect((outcome as PodLineageError).unavailableDetail).toBe(
+            'reason=document-behind-baseline,committed=missing,source=usable,cache=ahead'
+          );
+          expect(ap.getHeads().heads).toEqual(before);
+          expect(balanceOf(current())).toBe(90); // the device's own document
+        });
+      });
+
+      it('2s: with the switch off, 2a blocks and still reports the usable source', async () => {
+        const origin = shared();
+        __setCompactionSourceRebaseForTesting(false);
+        try {
+          const detail = await blockedDetail(origin, compactForReal(origin), null);
+          expect(detail).toBe('reason=no-usable-baseline,committed=missing,source=usable');
+        } finally {
+          __setCompactionSourceRebaseForTesting(null);
+        }
+      });
+
+      describe('the double-replay fences', () => {
+        /** Account A at 100; -20 reached Drive and the compaction folded it (target abs 80). */
+        const folded = () => {
+          const origin = shared();
+          const synced = apply(Automerge.clone(origin), inc(-20));
+          return { synced, remote: compactForReal(synced) };
+        };
+
+        it('2m: a regressed device (committed baseline not in its history) never replays twice', async () => {
+          const { synced, remote } = folded();
+          const peer = apply(Automerge.clone(synced), setBalanceTo(500, 80), todo('mine', 'x'));
+          // The first replay, from the committed baseline: the absolute crosses as a shift.
+          const first = await mergeAs(peer, remote, baselineOf(Automerge.getHeads(synced)));
+          expect(first.res).toMatchObject({ action: 'rebased', rebaseBaseline: 'committed' });
+          expect(balanceOf(first.out)).toBe(500);
+
+          // The cache regressed to `peer` while the baseline row moved to the rebased heads.
+          // A second shift would read 920; it must block instead.
+          const detail = await blockedDetail(peer, first.out, Automerge.getHeads(first.out));
+          expect(detail).toContain('reason=document-behind-baseline');
+          expect(detail).toContain('committed=not-in-history');
+          expect(balanceOf(current())).toBe(500); // the device's own document, untouched
+        });
+
+        it('a regressed device whose replay cleared an optional field is level: takes the file', async () => {
+          const origin = apply(shared(), {
+            op: 'set',
+            collection: 'todos',
+            id: 't',
+            entity: { id: 't', title: 'x', dueDate: '2026-12-01' },
+          });
+          const peer = apply(Automerge.clone(origin), {
+            op: 'patch',
+            collection: 'todos',
+            id: 't',
+            patch: {},
+            deleteKeys: ['dueDate'],
+          });
+          const first = await mergeAs(
+            peer,
+            compactForReal(origin),
+            baselineOf(Automerge.getHeads(origin))
+          );
+          expect(todosOf(first.out).t).not.toHaveProperty('dueDate');
+          // Both sides now lack `dueDate`: agreement, so the regressed compose is level.
+          const again = await mergeAs(peer, first.out, baselineOf(Automerge.getHeads(first.out)));
+          expect(again.res).toMatchObject({
+            action: 'rebased',
+            replayed: 0,
+            conflicts: 0,
+            rebaseBaselineMode: 'level-only',
+          });
+        });
+
+        it('2n: a regressed device whose replay was creates, field sets and an increment is provably level: takes the file', async () => {
+          const origin = apply(shared(), todo('keep', 'shared'));
+          const remote = compactForReal(origin);
+          const peer = apply(
+            Automerge.clone(origin),
+            todo('added', 'offline'),
+            retitle('keep', 'edited'),
+            inc(-5)
+          );
+          const first = await mergeAs(peer, remote, baselineOf(Automerge.getHeads(origin)));
+          expect(first.res).toMatchObject({ action: 'rebased', rebaseBaseline: 'committed' });
+          expect(balanceOf(first.out)).toBe(95);
+
+          const again = await mergeAs(peer, first.out, baselineOf(Automerge.getHeads(first.out)));
+          expect(again.res).toMatchObject({
+            action: 'rebased',
+            replayed: 0,
+            conflicts: 0,
+            rebaseBaseline: 'compaction-source',
+          });
+          expect(Automerge.getHeads(again.out)).toEqual(Automerge.getHeads(first.out));
+          expect(balanceOf(again.out)).toBe(95);
+          expect(todosOf(again.out)).toMatchObject({
+            added: { title: 'offline' },
+            keep: { title: 'edited' },
+          });
+        });
+
+        it('2o: with no committed baseline an absolute set on a Counter field refuses (unprovable-shift); with one it still shifts', async () => {
+          const { synced, remote } = folded();
+          const peer = apply(Automerge.clone(synced), setBalanceTo(500, 80));
+
+          const detail = await blockedDetail(peer, remote, null);
+          expect(detail).toContain('reason=unprovable-shift');
+          expect(detail).toContain('committed=missing');
+          expect(detail).toContain('source=usable');
+          expect(balanceOf(current())).toBe(500);
+
+          // Unchanged behaviour with a committed baseline: the set crosses as a shift.
+          const { res, out } = await mergeAs(peer, remote, baselineOf(Automerge.getHeads(synced)));
+          expect(res).toMatchObject({ action: 'rebased', rebaseBaseline: 'committed' });
+          expect(balanceOf(out)).toBe(500);
+        });
+
+        it('2o: the same for the NESTED assets.loan.outstandingBalance', async () => {
+          type Loan = { loan: { outstandingBalance: number } };
+          const loanOf = (doc: FDoc) =>
+            (
+              materializeCollection(doc, 'assets', foldIndex(doc)).find(
+                ([k]) => k === 'ast'
+              )![1] as Loan
+            ).loan.outstandingBalance;
+          const origin = apply(shared(), {
+            op: 'set',
+            collection: 'assets',
+            id: 'ast',
+            entity: {
+              id: 'ast',
+              loan: { hasLoan: true, outstandingBalance: 100, interestRate: 0 },
+            },
+          });
+          const synced = apply(Automerge.clone(origin), {
+            op: 'named',
+            name: 'applyLoanPayment',
+            args: { loanId: 'ast', paymentAmount: 30, isRecurring: false },
+          });
+          const remote = compactForReal(synced); // the payment folded: target abs 70
+          expect(loanOf(remote)).toBe(70);
+          // The device sets the balance to 500 (raw abs 530 beside its -30 Counter).
+          const peer = Automerge.change(Automerge.clone(synced), (d) => {
+            (d.assets as unknown as Record<string, Loan>).ast!.loan.outstandingBalance = 530;
+          });
+          expect(loanOf(peer)).toBe(500);
+
+          const detail = await blockedDetail(peer, remote, null);
+          expect(detail).toContain('reason=unprovable-shift');
+          expect(loanOf(current())).toBe(500);
+
+          const { res, out } = await mergeAs(peer, remote, baselineOf(Automerge.getHeads(synced)));
+          expect(res).toMatchObject({ action: 'rebased', rebaseBaseline: 'committed' });
+          expect(loanOf(out)).toBe(500);
+        });
+      });
     });
   });
 });

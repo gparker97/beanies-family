@@ -672,7 +672,7 @@ async function handleAutoLoadSubmit() {
         // which since this change includes `LocalDocUnreadableError`. The old
         // fallback wrote `t(result.error.inlineMessageKey)` into `formError`,
         // i.e. the sync-bar copy, onto a screen with no sync bar: for the new
-        // blocker that would have printed "choose Use the family file below"
+        // blocker that would have printed "choose Load Family File below"
         // beside a button that is not there.
         //
         // `surfaceBlockerFatal` resolves the OVERLAY copy through a table that

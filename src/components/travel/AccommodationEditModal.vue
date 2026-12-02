@@ -292,7 +292,11 @@ async function handleSave() {
       <!-- Contact phone + Link -->
       <div class="grid grid-cols-2 gap-3">
         <FormFieldGroup :label="t('vacation.field.contactPhone')">
-          <BaseInput v-model="contactPhone" :placeholder="t('vacation.field.contactPhone')" />
+          <BaseInput
+            v-model="contactPhone"
+            type="tel"
+            :placeholder="t('vacation.field.contactPhone')"
+          />
         </FormFieldGroup>
         <FormFieldGroup :label="t('vacation.field.link')">
           <div class="flex items-center gap-2">

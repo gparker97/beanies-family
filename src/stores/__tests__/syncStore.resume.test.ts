@@ -703,6 +703,22 @@ describe('syncStore — open-cycle gates on the merge path', () => {
     outcome: { dirty: boolean; changed: boolean },
     opts: { pending?: boolean } = {}
   ) {
+    const { syncStore, syncService } = await openThenArmBackgroundRead(opts);
+    vi.mocked(docClient.mergeRemoteEnvelope).mockResolvedValueOnce({
+      action: 'merged' as const,
+      heads: [],
+      remoteHeads: [],
+      ...outcome,
+    });
+
+    await syncStore.backgroundSyncFromFile();
+    // Now meaningful: exactly the merge this call made, not the setup's.
+    expect(docClient.mergeRemoteEnvelope).toHaveBeenCalledTimes(1);
+    return { syncStore, syncService };
+  }
+
+  /** Unlock a family key through `completeAutoLoad`, then arm the background read. */
+  async function openThenArmBackgroundRead(opts: { pending?: boolean } = {}) {
     const syncStore = useSyncStore();
     vi.mocked(mockedTryUnwrapFamilyKey).mockResolvedValueOnce({
       familyKey: {} as CryptoKey,
@@ -740,16 +756,6 @@ describe('syncStore — open-cycle gates on the merge path', () => {
     // branch and the assertions below would pass vacuously.
     vi.mocked(syncService.load).mockResolvedValue(envelopeJsonFor('fam-resume-1', 'LaFleur'));
     vi.mocked(syncService.getProviderType).mockReturnValue('google_drive');
-    vi.mocked(docClient.mergeRemoteEnvelope).mockResolvedValueOnce({
-      action: 'merged' as const,
-      heads: [],
-      remoteHeads: [],
-      ...outcome,
-    });
-
-    await syncStore.backgroundSyncFromFile();
-    // Now meaningful: exactly the merge this call made, not the setup's.
-    expect(docClient.mergeRemoteEnvelope).toHaveBeenCalledTimes(1);
     return { syncStore, syncService };
   }
 
@@ -931,6 +937,69 @@ describe('syncStore — open-cycle gates on the merge path', () => {
     await syncStore.backgroundSyncFromFile();
     expect(docClient.mergeRemoteEnvelope).toHaveBeenCalled();
     expect(syncService.triggerDebouncedSave).toHaveBeenCalled();
+  });
+
+  describe('hydrateFromEnvelope: a rebase is now reachable here (2026-12-02)', () => {
+    /**
+     * Reach `hydrateFromEnvelope`: the background read's own merge fails with a plain error,
+     * so `loadFromFile` stages the file and answers `needsPassword`, and the background sync
+     * hydrates it with the key it already holds (heads always null on this path).
+     */
+    async function hydrateWith(dirty: boolean) {
+      const { syncStore, syncService } = await openThenArmBackgroundRead();
+      vi.mocked(syncService.setFamilyKey).mockClear();
+      let cancelsAtHydrate = -1;
+      vi.mocked(docClient.mergeRemoteEnvelope)
+        .mockRejectedValueOnce(new Error('decrypt failed with the current key'))
+        .mockImplementationOnce(async () => {
+          cancelsAtHydrate = vi.mocked(syncService.cancelPendingSave).mock.calls.length;
+          return {
+            action: 'rebased' as const,
+            heads: ['h2'],
+            remoteHeads: ['h1'],
+            dirty,
+            changed: true,
+            replayed: dirty ? 1 : 0,
+            conflicts: 0,
+            rebaseBaseline: 'compaction-source' as const,
+          };
+        });
+
+      await syncStore.backgroundSyncFromFile();
+
+      expect(docClient.mergeRemoteEnvelope).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(docClient.mergeRemoteEnvelope).mock.calls[1]![2]).toEqual({
+        kind: 'baseline',
+        heads: null,
+      });
+      return { syncStore, syncService, cancelsAtHydrate };
+    }
+
+    it('adopts the envelope, reloads the stores, logs the hydrate terminus and publishes the replay', async () => {
+      const { syncStore, syncService, cancelsAtHydrate } = await hydrateWith(true);
+      expect(syncService.setFamilyKey).toHaveBeenCalled(); // the remote envelope, adopted
+      expect(syncStore.pendingEncryptedFile).toBeNull();
+      // `reloadAllStores` opens with `cancelPendingSave()`: it ran AFTER the hydrate merge.
+      expect(vi.mocked(syncService.cancelPendingSave).mock.calls.length).toBeGreaterThan(
+        cancelsAtHydrate
+      );
+      expect(docClient.logMergeTerminus).toHaveBeenCalledWith(
+        'hydrate terminus',
+        expect.objectContaining({ action: 'rebased', rebaseBaseline: 'compaction-source' }),
+        'fam-resume-1'
+      );
+      expect(syncService.triggerDebouncedSave).toHaveBeenCalled();
+    });
+
+    it('publishes nothing when the rebase left nothing to push (dirty:false)', async () => {
+      const { syncService } = await hydrateWith(false);
+      expect(docClient.logMergeTerminus).toHaveBeenCalledWith(
+        'hydrate terminus',
+        expect.objectContaining({ action: 'rebased' }),
+        'fam-resume-1'
+      );
+      expect(syncService.triggerDebouncedSave).not.toHaveBeenCalled();
+    });
   });
 });
 

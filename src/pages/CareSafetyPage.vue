@@ -9,6 +9,7 @@
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import StatStrip from '@/components/pod/shared/StatStrip.vue';
+import ContactText from '@/components/ui/ContactText.vue';
 import EmptyState from '@/components/pod/shared/EmptyState.vue';
 import SectionAddButton from '@/components/pod/shared/SectionAddButton.vue';
 import { useTranslation } from '@/composables/useTranslation';
@@ -279,7 +280,7 @@ function openMedication(m: Medication): void {
               {{ c.name }}
             </h3>
             <p v-if="c.phone" class="font-inter text-secondary-500/70 dark:text-ink-soft text-xs">
-              📞 {{ c.phone }}
+              📞 <ContactText :text="c.phone" kind="phone" />
             </p>
           </div>
         </li>

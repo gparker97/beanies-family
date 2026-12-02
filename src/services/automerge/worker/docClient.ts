@@ -55,6 +55,7 @@ import {
   DocWorkerError,
   WorkerCrashError,
   FENCE_GIVE_UP_MERGES,
+  REBASE_DETAIL_UNKNOWN,
   type RpcRequest,
   type RpcResponse,
   type WorkerSignal,
@@ -2151,7 +2152,7 @@ export async function mergeRemoteEnvelope(
     // resolved side would leave the COMMON case dark. Rethrown untouched — this
     // observes, it does not handle.
     if (err instanceof PodLineageError && err.rebaseUnavailable) {
-      noteRebaseUnavailable(familyId, 'blocked', err.conflictKind);
+      noteRebaseUnavailable(familyId, 'blocked', err.unavailableDetail);
     }
     // C1: a compaction refused to publish over peer edits made on the old lineage after it.
     // Its own event, so "compaction blocked by a moved remote" is countable apart from the
@@ -2210,7 +2211,7 @@ export async function mergeRemoteEnvelope(
         opts
       );
       if (res.rebaseUnavailable)
-        noteRebaseUnavailable(familyId, res.action, res.rebaseConflictKind);
+        noteRebaseUnavailable(familyId, res.action, res.rebaseUnavailableDetail);
       noteRemovedMembersCarried(res, familyId);
       noteFenceDepsAfterMerge(res, familyId);
       noteDocInstalled();
@@ -2219,7 +2220,10 @@ export async function mergeRemoteEnvelope(
     }
     throw err;
   }
-  if (res.rebaseUnavailable) noteRebaseUnavailable(familyId, res.action, res.rebaseConflictKind);
+  if (res.rebaseUnavailable) {
+    noteRebaseUnavailable(familyId, res.action, res.rebaseUnavailableDetail);
+  }
+  if (res.rebasePersistPending) noteRebasePersistPending(familyId);
   noteRemovedMembersCarried(res, familyId);
   noteFenceDepsAfterMerge(res, familyId);
   // The worker installed a document for this family, so whatever we knew about
@@ -2236,7 +2240,7 @@ export async function mergeRemoteEnvelope(
  * What a merge terminus needs to report. A DELIBERATELY LOOSER view of
  * `MergeOutcome` (`protocol.ts`), which is the source of truth for the shape.
  *
- * ⚠️ EXACTLY THESE SIX KEYS, all but `action` optional. Callers pass fresh object
+ * ⚠️ EXACTLY THESE KEYS, all but `action` optional. Callers pass fresh object
  * literals (see `docClient.test.ts`), so widening the `Pick` to `heads`/`dirty`/
  * `changed`/`remoteHeads` would break them — and the terminus genuinely does not need them.
  * `carried`/`carryFailed` are excluded for a second reason: the carry is reported
@@ -2252,6 +2256,8 @@ export type MergeTerminusOutcome = Pick<
   | 'counterStats'
   | 'counterRebase'
   | 'docStats'
+  | 'rebaseBaseline'
+  | 'rebaseBaselineMode'
 >;
 
 /**
@@ -2336,8 +2342,22 @@ export function logMergeTerminus(
         : {}),
       ...(familyId ? { family_id: familyId } : {}),
       ...(parts.length > 0 ? { detail: parts.join(',') } : {}),
+      // Which baseline a rebase used, on its own key: `detail` is already past its cap.
+      ...(outcome.action === 'rebased' ? { kind: rebaseBaselineKind(outcome) } : {}),
     },
   });
+}
+
+/** The rebased terminus's `kind`: never a fabricated default when the worker did not say.
+ *  `baseline-src-level` is a level-only take (nothing replayed, a replay may already have run). */
+function rebaseBaselineKind(
+  outcome: MergeTerminusOutcome
+): 'baseline-own' | 'baseline-src' | 'baseline-src-level' | 'baseline-unknown' {
+  if (outcome.rebaseBaseline === 'committed') return 'baseline-own';
+  if (outcome.rebaseBaseline === 'compaction-source') {
+    return outcome.rebaseBaselineMode === 'level-only' ? 'baseline-src-level' : 'baseline-src';
+  }
+  return 'baseline-unknown';
 }
 
 /**
@@ -2358,11 +2378,11 @@ function noteRebaseUnavailable(
   familyId: string | null,
   outcome: string,
   /**
-   * What the composer refused over (a `RebaseBlock`: `'transactions'` or `'ledger-window'`),
-   * when it said. Typed `string` because the blocked path reads it off a deserialised
-   * `PodLineageError`, whose field is a plain string; the value is always a `RebaseBlock`.
+   * Why the rebase did not run and what each baseline looked like, exactly as the worker's
+   * `formatRebaseUnavailable` wrote it (`reason=…,committed=…,source=…`). Logged as given, or
+   * `REBASE_DETAIL_UNKNOWN` when absent, never omitted.
    */
-  conflictKind?: string
+  detail?: string
 ): void {
   logEvent({
     level: 'warn',
@@ -2371,7 +2391,26 @@ function noteRebaseUnavailable(
     context: {
       action: 'rebase-unavailable',
       error_code: outcome,
-      ...(conflictKind ? { detail: `conflict_kind=${conflictKind}` } : {}),
+      detail: detail ?? REBASE_DETAIL_UNKNOWN,
+      ...(familyId ? { family_id: familyId } : {}),
+    },
+  });
+}
+
+/**
+ * A compaction-source rebase installed, but its immediate (bounded) cache persist had not settled
+ * when the bound ran out. It keeps running; until it lands, a force-kill can still leave the
+ * cache on the pre-rebase document. The re-open is fenced to level-only only when the committed
+ * baseline is not in that document's history or the cache is ahead; with a missing baseline it
+ * is an `idempotent-replay`, the accepted residual.
+ */
+function noteRebasePersistPending(familyId: string | null): void {
+  logEvent({
+    level: 'warn',
+    surface: 'pod-rebase',
+    message: 'rebase persist did not settle',
+    context: {
+      action: 'rebase-persist-pending',
       ...(familyId ? { family_id: familyId } : {}),
     },
   });
