@@ -4,7 +4,7 @@
 // Entries marked `retired: true` have left the upstream dataset (closed, or the
 // code reassigned) and are kept ONLY so an already-saved trip still resolves —
 // they are excluded from the picker. See scripts/updateAirports.mjs.
-// Last regenerated: 2026-11-01.
+// Last regenerated: 2026-12-01.
 // Re-run via `npm run update-airports`.
 
 export interface AirportInfo {
@@ -320,7 +320,7 @@ export const AIRPORTS: AirportInfo[] = [
   { code: 'BDS', name: 'Brindisi Airport', city: 'Brindisi', country: 'IT' },
   { code: 'BDT', name: 'Gbadolite Airport', city: 'Gbadolite', country: 'CD' },
   { code: 'BDU', name: 'Bardufoss', city: 'Målselv', country: 'NO' },
-  { code: 'BEB', name: 'Benbecula', city: 'Balivanich', country: 'GB' },
+  { code: 'BEB', name: 'Benbecula', city: 'Balivanich, Eilean Siar', country: 'GB' },
   { code: 'BED', name: 'Laurence G Hanscom Field', city: 'Bedford', country: 'US' },
   { code: 'BEF', name: 'Bluefields Airport', city: 'Bluefields', country: 'NI' },
   { code: 'BEG', name: 'Belgrade Nikola Tesla', city: 'Belgrade', country: 'RS' },
@@ -394,7 +394,13 @@ export const AIRPORTS: AirportInfo[] = [
   { code: 'BIS', name: 'Bismarck Municipal', city: 'Bismarck', country: 'US' },
   { code: 'BJA', name: 'Soummam–Abane Ramdane', city: 'Béjaïa', country: 'DZ' },
   { code: 'BJB', name: 'Bojnord Airport', city: 'Bojnord', country: 'IR' },
-  { code: 'BJC', name: 'Rocky Mountain Metropolitan', city: 'Denver', country: 'US' },
+  {
+    code: 'BJC',
+    name: 'Rocky Mountain Metropolitan',
+    city: 'Denver',
+    country: 'US',
+    retired: true,
+  },
   { code: 'BJF', name: 'Båtsfjord Airport', city: 'Båtsfjord', country: 'NO' },
   { code: 'BJL', name: 'Banjul International', city: 'Banjul', country: 'GM' },
   { code: 'BJM', name: 'Bujumbura Melchior Ndadaye', city: 'Bujumbura', country: 'BI' },
@@ -503,7 +509,7 @@ export const AIRPORTS: AirportInfo[] = [
   { code: 'BRN', name: 'Bern Airport', city: 'Bern', country: 'CH' },
   { code: 'BRO', name: 'Brownsville South Padre Island', city: 'Brownsville', country: 'US' },
   { code: 'BRQ', name: 'Brno-Tuřany', city: 'Brno', country: 'CZ' },
-  { code: 'BRR', name: 'Barra', city: 'Eoligarry', country: 'GB' },
+  { code: 'BRR', name: 'Barra', city: 'Eoligarry, Eilean Siar', country: 'GB' },
   { code: 'BRS', name: 'Bristol Airport', city: 'Bristol', country: 'GB' },
   { code: 'BRU', name: 'Brussels', city: 'Zaventem', country: 'BE' },
   { code: 'BRW', name: 'Wiley Post Will Rogers Memorial', city: 'Utqiaġvik', country: 'US' },
@@ -714,12 +720,7 @@ export const AIRPORTS: AirportInfo[] = [
   },
   { code: 'CJB', name: 'Coimbatore International', city: 'Coimbatore', country: 'IN' },
   { code: 'CJC', name: 'El Loa', city: 'Calama', country: 'CL' },
-  {
-    code: 'CJJ',
-    name: 'Cheongju International Airport/Cheongju Air Base (K-59/G-513)',
-    city: 'Cheongju',
-    country: 'KR',
-  },
+  { code: 'CJJ', name: 'Cheongju International', city: 'Cheongju', country: 'KR' },
   { code: 'CJL', name: 'Chitral Airport', city: 'Chitral', country: 'PK' },
   { code: 'CJM', name: 'Chumphon Airport', city: 'Chumphon', country: 'TH' },
   { code: 'CJN', name: 'Nusawiru', city: 'Cijulang', country: 'ID' },
@@ -785,7 +786,7 @@ export const AIRPORTS: AirportInfo[] = [
     city: 'Cordoba',
     country: 'AR',
   },
-  { code: 'COS', name: 'City of Colorado Springs', city: 'Colorado Springs', country: 'US' },
+  { code: 'COS', name: 'Colorado Springs Airport', city: 'Colorado Springs', country: 'US' },
   { code: 'COU', name: 'Columbia Regional', city: 'Columbia', country: 'US' },
   { code: 'COV', name: 'Çukurova', city: 'Tarsus', country: 'TR' },
   {
@@ -951,7 +952,7 @@ export const AIRPORTS: AirportInfo[] = [
   { code: 'DHM', name: 'Kangra Airport', city: 'Kangra', country: 'IN' },
   { code: 'DHN', name: 'Dothan Regional', city: 'Dothan', country: 'US' },
   { code: 'DHX', name: 'Dhoho', city: 'Kediri', country: 'ID' },
-  { code: 'DIA', name: 'Doha International', city: 'Doha', country: 'QA' },
+  { code: 'DIA', name: 'Doha International', city: 'Doha', country: 'QA', retired: true },
   { code: 'DIB', name: 'Dibrugarh Airport', city: 'Dibrugarh', country: 'IN' },
   { code: 'DIE', name: 'Arrachart', city: 'Antisiranana', country: 'MG' },
   { code: 'DIG', name: 'Diqing Shangri-La', city: 'Diqing', country: 'CN' },
@@ -1533,7 +1534,7 @@ export const AIRPORTS: AirportInfo[] = [
     city: 'Heraklion',
     country: 'GR',
   },
-  { code: 'HET', name: 'Hohhot Baita', city: 'Hohhot', country: 'CN' },
+  { code: 'HET', name: 'Hohhot Shengle', city: 'Hohhot', country: 'CN' },
   { code: 'HFA', name: 'Uri Michaeli Haifa', city: 'Haifa', country: 'IL' },
   { code: 'HFE', name: 'Hefei Xinqiao', city: 'Hefei', country: 'CN' },
   { code: 'HFN', name: 'Hornafjörður', city: 'Höfn', country: 'IS' },
@@ -2216,7 +2217,7 @@ export const AIRPORTS: AirportInfo[] = [
   { code: 'KZO', name: 'Korkyt Ata', city: 'Kyzylorda', country: 'KZ' },
   { code: 'KZR', name: 'Zafer', city: 'Altıntaş', country: 'TR' },
   { code: 'KZS', name: 'Kastelorizo', city: 'Kastelorizo Island', country: 'GR' },
-  { code: 'LAD', name: 'Quatro de Fevereiro', city: 'Luanda', country: 'AO' },
+  { code: 'LAD', name: 'Quatro de Fevereiro', city: 'Luanda', country: 'AO', retired: true },
   { code: 'LAE', name: 'Nadzab Tomodachi', city: 'Lae', country: 'PG' },
   { code: 'LAF', name: 'Purdue University', city: 'West Lafayette', country: 'US' },
   { code: 'LAJ', name: 'Lages Airport', city: 'Lages', country: 'BR' },
@@ -2865,7 +2866,7 @@ export const AIRPORTS: AirportInfo[] = [
   { code: 'NPT', name: 'Newport State', city: 'Newport', country: 'US' },
   { code: 'NQN', name: 'Presidente Perón', city: 'Neuquén', country: 'AR' },
   { code: 'NQU', name: 'Reyes Murillo', city: 'Nuquí', country: 'CO' },
-  { code: 'NQY', name: 'Cornwall Airport Newquay', city: 'Newquay', country: 'GB' },
+  { code: 'NQY', name: 'Cornwall Airport Newquay', city: 'Newquay, Cornwall', country: 'GB' },
   { code: 'NQZ', name: 'Nursultan Nazarbayev', city: 'Astana', country: 'KZ' },
   { code: 'NRA', name: 'Narrandera Airport', city: 'Narrandera', country: 'AU' },
   { code: 'NRD', name: 'Norderney Airport', city: 'Norderney', country: 'DE' },
@@ -2984,6 +2985,7 @@ export const AIRPORTS: AirportInfo[] = [
   { code: 'ONQ', name: 'Zonguldak Çaycuma', city: 'Zonguldak', country: 'TR' },
   { code: 'ONT', name: 'Ontario International', city: 'Ontario', country: 'US' },
   { code: 'ONX', name: 'Enrique Adolfo Jimenez', city: 'Colón', country: 'PA' },
+  { code: 'OOD', name: 'Gudai Darri Mine Airport', city: 'Gudai Darri Mine', country: 'AU' },
   { code: 'OOK', name: 'Toksook Bay Airport', city: 'Toksook Bay', country: 'US' },
   { code: 'OOL', name: 'Gold Coast Airport', city: 'Gold Coast', country: 'AU' },
   { code: 'OOM', name: 'Cooma Snowy Mountains', city: 'Cooma', country: 'AU' },
@@ -3293,7 +3295,7 @@ export const AIRPORTS: AirportInfo[] = [
   { code: 'PUG', name: 'Port Augusta', city: 'Port Augusta Airport', country: 'AU' },
   { code: 'PUJ', name: 'Punta Cana International', city: 'Punta Cana', country: 'DO' },
   { code: 'PUQ', name: 'President Carlos Ibáñez', city: 'Punta Arenas', country: 'CL' },
-  { code: 'PUR', name: 'Puerto Rico', city: 'Puerto Rico/Manuripi', country: 'BO' },
+  { code: 'PUR', name: 'Puerto Rico', city: 'Puerto Rico/Manuripi', country: 'BO', retired: true },
   { code: 'PUS', name: 'Gimhae', city: 'Busan', country: 'KR' },
   { code: 'PUU', name: 'Tres De Mayo', city: 'Puerto Asís', country: 'CO' },
   { code: 'PUW', name: 'Pullman-Moscow', city: 'Pullman', country: 'US' },
@@ -4830,7 +4832,7 @@ export const AIRPORTS: AirportInfo[] = [
   { code: 'YYC', name: 'Calgary International', city: 'Calgary', country: 'CA' },
   { code: 'YYD', name: 'Smithers Airport', city: 'Smithers', country: 'CA' },
   { code: 'YYE', name: 'Fort Nelson Airport', city: 'Fort Nelson', country: 'CA' },
-  { code: 'YYF', name: 'Penticton Airport', city: 'Penticton', country: 'CA' },
+  { code: 'YYF', name: 'Penticton Regional', city: 'Penticton', country: 'CA' },
   { code: 'YYG', name: 'Charlottetown Airport', city: 'Charlottetown', country: 'CA' },
   { code: 'YYH', name: 'Taloyoak Airport', city: 'Taloyoak', country: 'CA' },
   { code: 'YYJ', name: 'Victoria International', city: 'Victoria', country: 'CA' },
@@ -4907,4 +4909,5 @@ export const AIRPORTS: AirportInfo[] = [
   { code: 'ZWL', name: 'Wollaston Lake Airport', city: 'Wollaston Lake', country: 'CA' },
   { code: 'ZYI', name: 'Zunyi Xinzhou', city: 'Zunyi', country: 'CN' },
   { code: 'ZYL', name: 'Osmany', city: 'Sylhet', country: 'BD' },
+  { code: 'ZZH', name: 'Zaozhuang Yiyun', city: 'Zaozhuang', country: 'CN' },
 ];
