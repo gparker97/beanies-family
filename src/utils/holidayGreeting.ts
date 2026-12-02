@@ -90,7 +90,9 @@ const FALLBACK_EMOJI = '🗓️';
 function findMatch(
   holiday: HolidayOccurrence
 ): (typeof HOLIDAY_GREETING_TABLE)[number] | undefined {
-  const name = holiday.name?.toLowerCase().trim();
+  // The dataset's names use a typographic apostrophe since date-holidays 3.39
+  // ("Mother’s Day"); the table matches on the plain one.
+  const name = holiday.name?.toLowerCase().replace(/[‘’]/g, "'").trim();
   if (!name) return undefined;
   return HOLIDAY_GREETING_TABLE.find((row) => row.matches.some((m) => name.includes(m)));
 }

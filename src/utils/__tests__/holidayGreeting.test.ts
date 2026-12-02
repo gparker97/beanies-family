@@ -62,6 +62,12 @@ describe('getHolidayGreeting', () => {
     expect(getHolidayGreeting(makeHoliday("Mother's Day"), tEcho)).toBe(
       'nook.holiday.greeting.mothersDay'
     );
+    expect(getHolidayGreeting(makeHoliday('Mother’s Day'), tEcho)).toBe(
+      'nook.holiday.greeting.mothersDay'
+    );
+    expect(getHolidayGreeting(makeHoliday('Father’s Day'), tEcho)).toBe(
+      'nook.holiday.greeting.fathersDay'
+    );
     expect(getHolidayGreeting(makeHoliday('Mothers Day'), tEcho)).toBe(
       'nook.holiday.greeting.mothersDay'
     );
