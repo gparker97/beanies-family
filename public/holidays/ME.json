@@ -2,12 +2,12 @@
   "meta": {
     "country": "ME",
     "name": "Montenegro",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "hr",
     "types": [
       "public"
@@ -16,13 +16,13 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nova godina"
     },
     {
       "date": "2025-01-02",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nova godina"
     },
@@ -42,7 +42,7 @@
       "date": "2025-01-08",
       "name": "Boxing Day",
       "type": "public",
-      "name_local": "Svetog Stjepana"
+      "name_local": "Sveti Stjepan"
     },
     {
       "date": "2025-03-30",
@@ -130,7 +130,7 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Svi sveti"
     },
@@ -154,13 +154,13 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nova godina"
     },
     {
       "date": "2026-01-02",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nova godina"
     },
@@ -180,7 +180,7 @@
       "date": "2026-01-08",
       "name": "Boxing Day",
       "type": "public",
-      "name_local": "Svetog Stjepana"
+      "name_local": "Sveti Stjepan"
     },
     {
       "date": "2026-03-20",
@@ -274,7 +274,7 @@
     },
     {
       "date": "2026-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Svi sveti"
     },
@@ -298,13 +298,13 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nova godina"
     },
     {
       "date": "2027-01-02",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nova godina"
     },
@@ -324,7 +324,7 @@
       "date": "2027-01-08",
       "name": "Boxing Day",
       "type": "public",
-      "name_local": "Svetog Stjepana"
+      "name_local": "Sveti Stjepan"
     },
     {
       "date": "2027-03-09",
@@ -424,7 +424,7 @@
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Svi sveti"
     },
@@ -448,19 +448,19 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nova godina"
     },
     {
       "date": "2028-01-02",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nova godina"
     },
     {
       "date": "2028-01-03",
-      "name": "New Year's Day (substitute day)",
+      "name": "New Year’s Day (substitute day)",
       "type": "public",
       "name_local": "Nova godina"
     },
@@ -480,7 +480,7 @@
       "date": "2028-01-08",
       "name": "Boxing Day",
       "type": "public",
-      "name_local": "Svetog Stjepana"
+      "name_local": "Sveti Stjepan"
     },
     {
       "date": "2028-02-26",
@@ -568,7 +568,7 @@
     },
     {
       "date": "2028-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Svi sveti"
     },
@@ -592,13 +592,13 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nova godina"
     },
     {
       "date": "2029-01-02",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nova godina"
     },
@@ -618,7 +618,7 @@
       "date": "2029-01-08",
       "name": "Boxing Day",
       "type": "public",
-      "name_local": "Svetog Stjepana"
+      "name_local": "Sveti Stjepan"
     },
     {
       "date": "2029-02-14",
@@ -712,7 +712,7 @@
     },
     {
       "date": "2029-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Svi sveti"
     },

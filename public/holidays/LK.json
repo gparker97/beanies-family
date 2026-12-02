@@ -2,12 +2,12 @@
   "meta": {
     "country": "LK",
     "name": "Sri Lanka",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "si",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "නව වසර"
     },
@@ -124,7 +124,7 @@
     },
     {
       "date": "2025-08-26",
-      "name": "Milad-Un-Nabi (Holy Prophet's Birthday)",
+      "name": "Milad-Un-Nabi (Holy Prophet’s Birthday)",
       "type": "public",
       "name_local": "මිලාද්-උන්-නබි (නබි නායකතුමාගේ උපන් දිනය)"
     },
@@ -172,7 +172,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "නව වසර"
     },
@@ -280,7 +280,7 @@
     },
     {
       "date": "2026-08-26",
-      "name": "Milad-Un-Nabi (Holy Prophet's Birthday)",
+      "name": "Milad-Un-Nabi (Holy Prophet’s Birthday)",
       "type": "public",
       "name_local": "මිලාද්-උන්-නබි (නබි නායකතුමාගේ උපන් දිනය)"
     },
@@ -328,7 +328,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "නව වසර"
     },
@@ -436,7 +436,7 @@
     },
     {
       "date": "2027-08-26",
-      "name": "Milad-Un-Nabi (Holy Prophet's Birthday)",
+      "name": "Milad-Un-Nabi (Holy Prophet’s Birthday)",
       "type": "public",
       "name_local": "මිලාද්-උන්-නබි (නබි නායකතුමාගේ උපන් දිනය)"
     },
@@ -484,7 +484,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "නව වසර"
     },
@@ -592,7 +592,7 @@
     },
     {
       "date": "2028-08-26",
-      "name": "Milad-Un-Nabi (Holy Prophet's Birthday)",
+      "name": "Milad-Un-Nabi (Holy Prophet’s Birthday)",
       "type": "public",
       "name_local": "මිලාද්-උන්-නබි (නබි නායකතුමාගේ උපන් දිනය)"
     },
@@ -640,7 +640,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "නව වසර"
     },
@@ -748,7 +748,7 @@
     },
     {
       "date": "2029-08-26",
-      "name": "Milad-Un-Nabi (Holy Prophet's Birthday)",
+      "name": "Milad-Un-Nabi (Holy Prophet’s Birthday)",
       "type": "public",
       "name_local": "මිලාද්-උන්-නබි (නබි නායකතුමාගේ උපන් දිනය)"
     },

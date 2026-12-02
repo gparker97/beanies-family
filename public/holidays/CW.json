@@ -2,12 +2,12 @@
   "meta": {
     "country": "CW",
     "name": "Curacao",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "nl",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -82,13 +82,13 @@
     },
     {
       "date": "2025-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Oudejaarsavond"
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -154,13 +154,13 @@
     },
     {
       "date": "2026-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Oudejaarsavond"
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -226,13 +226,13 @@
     },
     {
       "date": "2027-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Oudejaarsavond"
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -298,13 +298,13 @@
     },
     {
       "date": "2028-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Oudejaarsavond"
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nieuwjaar"
     },
@@ -370,7 +370,7 @@
     },
     {
       "date": "2029-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Oudejaarsavond"
     }

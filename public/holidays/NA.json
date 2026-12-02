@@ -2,12 +2,12 @@
   "meta": {
     "country": "NA",
     "name": "Namibia",
-    "generatedAt": "2026-07-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -66,12 +66,12 @@
     },
     {
       "date": "2025-08-26",
-      "name": "Heroes' Day",
+      "name": "Heroes Day",
       "type": "public"
     },
     {
       "date": "2025-12-10",
-      "name": "Human Rights Day",
+      "name": "Day of the Namibian Women and International Human Rights Day",
       "type": "public"
     },
     {
@@ -86,7 +86,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -126,12 +126,12 @@
     },
     {
       "date": "2026-08-26",
-      "name": "Heroes' Day",
+      "name": "Heroes Day",
       "type": "public"
     },
     {
       "date": "2026-12-10",
-      "name": "Human Rights Day",
+      "name": "Day of the Namibian Women and International Human Rights Day",
       "type": "public"
     },
     {
@@ -146,7 +146,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -191,12 +191,12 @@
     },
     {
       "date": "2027-08-26",
-      "name": "Heroes' Day",
+      "name": "Heroes Day",
       "type": "public"
     },
     {
       "date": "2027-12-10",
-      "name": "Human Rights Day",
+      "name": "Day of the Namibian Women and International Human Rights Day",
       "type": "public"
     },
     {
@@ -216,7 +216,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -256,12 +256,12 @@
     },
     {
       "date": "2028-08-26",
-      "name": "Heroes' Day",
+      "name": "Heroes Day",
       "type": "public"
     },
     {
       "date": "2028-12-10",
-      "name": "Human Rights Day",
+      "name": "Day of the Namibian Women and International Human Rights Day",
       "type": "public"
     },
     {
@@ -281,7 +281,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -321,7 +321,7 @@
     },
     {
       "date": "2029-08-26",
-      "name": "Heroes' Day",
+      "name": "Heroes Day",
       "type": "public"
     },
     {
@@ -331,7 +331,7 @@
     },
     {
       "date": "2029-12-10",
-      "name": "Human Rights Day",
+      "name": "Day of the Namibian Women and International Human Rights Day",
       "type": "public"
     },
     {

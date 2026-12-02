@@ -2,12 +2,12 @@
   "meta": {
     "country": "MY",
     "name": "Malaysia",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "ms",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Hari Tahun Baru"
     },
@@ -63,7 +63,7 @@
     },
     {
       "date": "2025-06-02",
-      "name": "Yang di-Pertuan Agong's Birthday",
+      "name": "Yang di-Pertuan Agong’s Birthday",
       "type": "public",
       "name_local": "Hari Keputeraan Yang di-Pertuan Agong"
     },
@@ -116,7 +116,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Hari Tahun Baru"
     },
@@ -169,7 +169,7 @@
     },
     {
       "date": "2026-06-01",
-      "name": "Yang di-Pertuan Agong's Birthday",
+      "name": "Yang di-Pertuan Agong’s Birthday",
       "type": "public",
       "name_local": "Hari Keputeraan Yang di-Pertuan Agong"
     },
@@ -215,7 +215,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Hari Tahun Baru"
     },
@@ -275,7 +275,7 @@
     },
     {
       "date": "2027-06-07",
-      "name": "Yang di-Pertuan Agong's Birthday",
+      "name": "Yang di-Pertuan Agong’s Birthday",
       "type": "public",
       "name_local": "Hari Keputeraan Yang di-Pertuan Agong"
     },
@@ -310,7 +310,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Hari Tahun Baru"
     },
@@ -364,7 +364,7 @@
     },
     {
       "date": "2028-06-05",
-      "name": "Yang di-Pertuan Agong's Birthday",
+      "name": "Yang di-Pertuan Agong’s Birthday",
       "type": "public",
       "name_local": "Hari Keputeraan Yang di-Pertuan Agong"
     },
@@ -399,7 +399,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Hari Tahun Baru"
     },
@@ -453,7 +453,7 @@
     },
     {
       "date": "2029-06-04",
-      "name": "Yang di-Pertuan Agong's Birthday",
+      "name": "Yang di-Pertuan Agong’s Birthday",
       "type": "public",
       "name_local": "Hari Keputeraan Yang di-Pertuan Agong"
     },

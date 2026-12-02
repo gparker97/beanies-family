@@ -2,12 +2,12 @@
   "meta": {
     "country": "EC",
     "name": "Ecuador",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "es",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
@@ -63,14 +63,14 @@
       "name_local": "Día del Primer Grito de Independencia de Quito"
     },
     {
-      "date": "2025-09-10",
+      "date": "2025-10-09",
       "name": "Independence of Guayaquil",
       "type": "public",
       "name_local": "Independencia de Guayaquil"
     },
     {
       "date": "2025-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Día de los Difuntos"
     },
@@ -88,7 +88,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
@@ -135,14 +135,14 @@
       "name_local": "Día del Primer Grito de Independencia de Quito"
     },
     {
-      "date": "2026-09-10",
+      "date": "2026-10-09",
       "name": "Independence of Guayaquil",
       "type": "public",
       "name_local": "Independencia de Guayaquil"
     },
     {
       "date": "2026-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Día de los Difuntos"
     },
@@ -160,7 +160,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
@@ -207,14 +207,14 @@
       "name_local": "Día del Primer Grito de Independencia de Quito"
     },
     {
-      "date": "2027-09-10",
+      "date": "2027-10-09",
       "name": "Independence of Guayaquil",
       "type": "public",
       "name_local": "Independencia de Guayaquil"
     },
     {
       "date": "2027-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Día de los Difuntos"
     },
@@ -232,7 +232,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
@@ -279,14 +279,14 @@
       "name_local": "Día del Primer Grito de Independencia de Quito"
     },
     {
-      "date": "2028-09-10",
+      "date": "2028-10-09",
       "name": "Independence of Guayaquil",
       "type": "public",
       "name_local": "Independencia de Guayaquil"
     },
     {
       "date": "2028-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Día de los Difuntos"
     },
@@ -304,7 +304,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Año Nuevo"
     },
@@ -351,14 +351,14 @@
       "name_local": "Día del Primer Grito de Independencia de Quito"
     },
     {
-      "date": "2029-09-10",
+      "date": "2029-10-09",
       "name": "Independence of Guayaquil",
       "type": "public",
       "name_local": "Independencia de Guayaquil"
     },
     {
       "date": "2029-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Día de los Difuntos"
     },

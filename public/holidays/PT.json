@@ -2,12 +2,12 @@
   "meta": {
     "country": "PT",
     "name": "Portugal",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "pt",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ano Novo"
     },
@@ -69,7 +69,7 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Todos os santos"
     },
@@ -92,7 +92,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ano Novo"
     },
@@ -145,7 +145,7 @@
     },
     {
       "date": "2026-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Todos os santos"
     },
@@ -168,7 +168,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ano Novo"
     },
@@ -221,7 +221,7 @@
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Todos os santos"
     },
@@ -244,7 +244,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ano Novo"
     },
@@ -297,7 +297,7 @@
     },
     {
       "date": "2028-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Todos os santos"
     },
@@ -320,7 +320,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ano Novo"
     },
@@ -373,7 +373,7 @@
     },
     {
       "date": "2029-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Todos os santos"
     },

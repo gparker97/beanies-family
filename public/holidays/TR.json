@@ -2,12 +2,12 @@
   "meta": {
     "country": "TR",
     "name": "Turkey",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "tr",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Yılbaşı"
     },
@@ -28,7 +28,7 @@
     },
     {
       "date": "2025-04-23",
-      "name": "National Sovereignty and Children's Day",
+      "name": "National Sovereignty and Children’s Day",
       "type": "public",
       "name_local": "Ulusal Egemenlik ve Çocuk Bayramı"
     },
@@ -70,7 +70,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Yılbaşı"
     },
@@ -82,7 +82,7 @@
     },
     {
       "date": "2026-04-23",
-      "name": "National Sovereignty and Children's Day",
+      "name": "National Sovereignty and Children’s Day",
       "type": "public",
       "name_local": "Ulusal Egemenlik ve Çocuk Bayramı"
     },
@@ -124,7 +124,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Yılbaşı"
     },
@@ -136,7 +136,7 @@
     },
     {
       "date": "2027-04-23",
-      "name": "National Sovereignty and Children's Day",
+      "name": "National Sovereignty and Children’s Day",
       "type": "public",
       "name_local": "Ulusal Egemenlik ve Çocuk Bayramı"
     },
@@ -178,7 +178,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Yılbaşı"
     },
@@ -190,7 +190,7 @@
     },
     {
       "date": "2028-04-23",
-      "name": "National Sovereignty and Children's Day",
+      "name": "National Sovereignty and Children’s Day",
       "type": "public",
       "name_local": "Ulusal Egemenlik ve Çocuk Bayramı"
     },
@@ -232,7 +232,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Yılbaşı"
     },
@@ -244,7 +244,7 @@
     },
     {
       "date": "2029-04-23",
-      "name": "National Sovereignty and Children's Day",
+      "name": "National Sovereignty and Children’s Day",
       "type": "public",
       "name_local": "Ulusal Egemenlik ve Çocuk Bayramı"
     },

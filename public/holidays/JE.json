@@ -2,12 +2,12 @@
   "meta": {
     "country": "JE",
     "name": "Jersey",
-    "generatedAt": "2026-06-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -41,7 +41,7 @@
     },
     {
       "date": "2025-05-26",
-      "name": "Spring bank holiday",
+      "name": "Spring Bank Holiday",
       "type": "public"
     },
     {
@@ -61,7 +61,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -86,7 +86,7 @@
     },
     {
       "date": "2026-05-25",
-      "name": "Spring bank holiday",
+      "name": "Spring Bank Holiday",
       "type": "public"
     },
     {
@@ -111,7 +111,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -136,7 +136,7 @@
     },
     {
       "date": "2027-05-31",
-      "name": "Spring bank holiday",
+      "name": "Spring Bank Holiday",
       "type": "public"
     },
     {
@@ -166,12 +166,12 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
       "date": "2028-01-03",
-      "name": "New Year's Day (substitute day)",
+      "name": "New Year’s Day (substitute day)",
       "type": "public"
     },
     {
@@ -196,7 +196,7 @@
     },
     {
       "date": "2028-05-29",
-      "name": "Spring bank holiday",
+      "name": "Spring Bank Holiday",
       "type": "public"
     },
     {
@@ -216,7 +216,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -241,7 +241,7 @@
     },
     {
       "date": "2029-05-28",
-      "name": "Spring bank holiday",
+      "name": "Spring Bank Holiday",
       "type": "public"
     },
     {

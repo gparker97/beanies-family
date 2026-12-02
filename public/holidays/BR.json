@@ -2,12 +2,12 @@
   "meta": {
     "country": "BR",
     "name": "Brazil",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "pt",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ano Novo"
     },
@@ -28,7 +28,7 @@
     },
     {
       "date": "2025-04-21",
-      "name": "Tiradentes' Day",
+      "name": "Tiradentes’ Day",
       "type": "public",
       "name_local": "Dia de Tiradentes"
     },
@@ -52,7 +52,7 @@
     },
     {
       "date": "2025-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Dia de Finados"
     },
@@ -76,7 +76,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ano Novo"
     },
@@ -88,7 +88,7 @@
     },
     {
       "date": "2026-04-21",
-      "name": "Tiradentes' Day",
+      "name": "Tiradentes’ Day",
       "type": "public",
       "name_local": "Dia de Tiradentes"
     },
@@ -124,7 +124,7 @@
     },
     {
       "date": "2026-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Dia de Finados"
     },
@@ -148,7 +148,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ano Novo"
     },
@@ -160,7 +160,7 @@
     },
     {
       "date": "2027-04-21",
-      "name": "Tiradentes' Day",
+      "name": "Tiradentes’ Day",
       "type": "public",
       "name_local": "Dia de Tiradentes"
     },
@@ -184,7 +184,7 @@
     },
     {
       "date": "2027-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Dia de Finados"
     },
@@ -208,7 +208,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ano Novo"
     },
@@ -220,7 +220,7 @@
     },
     {
       "date": "2028-04-21",
-      "name": "Tiradentes' Day",
+      "name": "Tiradentes’ Day",
       "type": "public",
       "name_local": "Dia de Tiradentes"
     },
@@ -256,7 +256,7 @@
     },
     {
       "date": "2028-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Dia de Finados"
     },
@@ -280,7 +280,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ano Novo"
     },
@@ -292,7 +292,7 @@
     },
     {
       "date": "2029-04-21",
-      "name": "Tiradentes' Day",
+      "name": "Tiradentes’ Day",
       "type": "public",
       "name_local": "Dia de Tiradentes"
     },
@@ -316,7 +316,7 @@
     },
     {
       "date": "2029-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Dia de Finados"
     },

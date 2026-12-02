@@ -2,12 +2,12 @@
   "meta": {
     "country": "TC",
     "name": "Turks and Caicos Islands",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -36,12 +36,12 @@
     },
     {
       "date": "2025-05-26",
-      "name": "National Heroes' Day",
+      "name": "National Heroes’ Day",
       "type": "public"
     },
     {
       "date": "2025-06-09",
-      "name": "Queen's Birthday",
+      "name": "Queen’s Birthday",
       "type": "public"
     },
     {
@@ -76,7 +76,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -96,12 +96,12 @@
     },
     {
       "date": "2026-05-25",
-      "name": "National Heroes' Day",
+      "name": "National Heroes’ Day",
       "type": "public"
     },
     {
       "date": "2026-06-15",
-      "name": "Queen's Birthday",
+      "name": "Queen’s Birthday",
       "type": "public"
     },
     {
@@ -141,7 +141,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -161,12 +161,12 @@
     },
     {
       "date": "2027-05-31",
-      "name": "National Heroes' Day",
+      "name": "National Heroes’ Day",
       "type": "public"
     },
     {
       "date": "2027-06-14",
-      "name": "Queen's Birthday",
+      "name": "Queen’s Birthday",
       "type": "public"
     },
     {
@@ -211,12 +211,12 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
       "date": "2028-01-03",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -236,12 +236,12 @@
     },
     {
       "date": "2028-05-29",
-      "name": "National Heroes' Day",
+      "name": "National Heroes’ Day",
       "type": "public"
     },
     {
       "date": "2028-06-12",
-      "name": "Queen's Birthday",
+      "name": "Queen’s Birthday",
       "type": "public"
     },
     {
@@ -276,7 +276,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -296,12 +296,12 @@
     },
     {
       "date": "2029-05-28",
-      "name": "National Heroes' Day",
+      "name": "National Heroes’ Day",
       "type": "public"
     },
     {
       "date": "2029-06-11",
-      "name": "Queen's Birthday",
+      "name": "Queen’s Birthday",
       "type": "public"
     },
     {

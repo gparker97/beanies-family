@@ -2,12 +2,12 @@
   "meta": {
     "country": "AL",
     "name": "Albania",
-    "generatedAt": "2026-11-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "sq",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Viti i Ri"
     },
@@ -34,13 +34,13 @@
     },
     {
       "date": "2025-03-22",
-      "name": "Sultan Nevruz's Day",
+      "name": "Sultan Nevruz’s Day",
       "type": "public",
       "name_local": "Dita e Sulltan Nevruzit"
     },
     {
       "date": "2025-03-24",
-      "name": "Sultan Nevruz's Day (substitute day)",
+      "name": "Sultan Nevruz’s Day (substitute day)",
       "type": "public",
       "name_local": "Dita e Sulltan Nevruzit"
     },
@@ -130,7 +130,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Viti i Ri"
     },
@@ -160,13 +160,13 @@
     },
     {
       "date": "2026-03-22",
-      "name": "Sultan Nevruz's Day",
+      "name": "Sultan Nevruz’s Day",
       "type": "public",
       "name_local": "Dita e Sulltan Nevruzit"
     },
     {
       "date": "2026-03-23",
-      "name": "Sultan Nevruz's Day (substitute day)",
+      "name": "Sultan Nevruz’s Day (substitute day)",
       "type": "public",
       "name_local": "Dita e Sulltan Nevruzit"
     },
@@ -250,7 +250,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Viti i Ri"
     },
@@ -286,7 +286,7 @@
     },
     {
       "date": "2027-03-22",
-      "name": "Sultan Nevruz's Day",
+      "name": "Sultan Nevruz’s Day",
       "type": "public",
       "name_local": "Dita e Sulltan Nevruzit"
     },
@@ -376,7 +376,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Viti i Ri"
     },
@@ -388,7 +388,7 @@
     },
     {
       "date": "2028-01-03",
-      "name": "New Year's Day (substitute day)",
+      "name": "New Year’s Day (substitute day)",
       "type": "public",
       "name_local": "Viti i Ri"
     },
@@ -412,7 +412,7 @@
     },
     {
       "date": "2028-03-22",
-      "name": "Sultan Nevruz's Day",
+      "name": "Sultan Nevruz’s Day",
       "type": "public",
       "name_local": "Dita e Sulltan Nevruzit"
     },
@@ -484,7 +484,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Viti i Ri"
     },
@@ -508,7 +508,7 @@
     },
     {
       "date": "2029-03-22",
-      "name": "Sultan Nevruz's Day",
+      "name": "Sultan Nevruz’s Day",
       "type": "public",
       "name_local": "Dita e Sulltan Nevruzit"
     },

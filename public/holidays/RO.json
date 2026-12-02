@@ -2,12 +2,12 @@
   "meta": {
     "country": "RO",
     "name": "Romania",
-    "generatedAt": "2026-11-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "ro",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Anul nou"
     },
@@ -64,7 +64,7 @@
     },
     {
       "date": "2025-06-01",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "Ziua Copilului"
     },
@@ -88,7 +88,7 @@
     },
     {
       "date": "2025-11-30",
-      "name": "St Andrew's Day",
+      "name": "St Andrew’s Day",
       "type": "public",
       "name_local": "Sfântul Andrei"
     },
@@ -112,7 +112,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Anul nou"
     },
@@ -166,7 +166,7 @@
     },
     {
       "date": "2026-06-01",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "Ziua Copilului"
     },
@@ -184,7 +184,7 @@
     },
     {
       "date": "2026-11-30",
-      "name": "St Andrew's Day",
+      "name": "St Andrew’s Day",
       "type": "public",
       "name_local": "Sfântul Andrei"
     },
@@ -208,7 +208,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Anul nou"
     },
@@ -256,7 +256,7 @@
     },
     {
       "date": "2027-06-01",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "Ziua Copilului"
     },
@@ -280,7 +280,7 @@
     },
     {
       "date": "2027-11-30",
-      "name": "St Andrew's Day",
+      "name": "St Andrew’s Day",
       "type": "public",
       "name_local": "Sfântul Andrei"
     },
@@ -304,7 +304,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Anul nou"
     },
@@ -352,7 +352,7 @@
     },
     {
       "date": "2028-06-01",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "Ziua Copilului"
     },
@@ -376,7 +376,7 @@
     },
     {
       "date": "2028-11-30",
-      "name": "St Andrew's Day",
+      "name": "St Andrew’s Day",
       "type": "public",
       "name_local": "Sfântul Andrei"
     },
@@ -400,7 +400,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Anul nou"
     },
@@ -460,7 +460,7 @@
     },
     {
       "date": "2029-06-01",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "Ziua Copilului"
     },
@@ -472,7 +472,7 @@
     },
     {
       "date": "2029-11-30",
-      "name": "St Andrew's Day",
+      "name": "St Andrew’s Day",
       "type": "public",
       "name_local": "Sfântul Andrei"
     },

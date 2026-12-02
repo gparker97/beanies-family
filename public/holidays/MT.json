@@ -2,12 +2,12 @@
   "meta": {
     "country": "MT",
     "name": "Malta",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "mt",
     "types": [
       "public"
@@ -16,13 +16,13 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "L-Ewwel tas-Sena"
     },
     {
       "date": "2025-02-10",
-      "name": "Feast of Saint Paul's Shipwreck in Malta",
+      "name": "Feast of Saint Paul’s Shipwreck in Malta",
       "type": "public",
       "name_local": "Nawfraġju ta' San Pawl"
     },
@@ -100,13 +100,13 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "L-Ewwel tas-Sena"
     },
     {
       "date": "2026-02-10",
-      "name": "Feast of Saint Paul's Shipwreck in Malta",
+      "name": "Feast of Saint Paul’s Shipwreck in Malta",
       "type": "public",
       "name_local": "Nawfraġju ta' San Pawl"
     },
@@ -184,13 +184,13 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "L-Ewwel tas-Sena"
     },
     {
       "date": "2027-02-10",
-      "name": "Feast of Saint Paul's Shipwreck in Malta",
+      "name": "Feast of Saint Paul’s Shipwreck in Malta",
       "type": "public",
       "name_local": "Nawfraġju ta' San Pawl"
     },
@@ -268,13 +268,13 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "L-Ewwel tas-Sena"
     },
     {
       "date": "2028-02-10",
-      "name": "Feast of Saint Paul's Shipwreck in Malta",
+      "name": "Feast of Saint Paul’s Shipwreck in Malta",
       "type": "public",
       "name_local": "Nawfraġju ta' San Pawl"
     },
@@ -352,13 +352,13 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "L-Ewwel tas-Sena"
     },
     {
       "date": "2029-02-10",
-      "name": "Feast of Saint Paul's Shipwreck in Malta",
+      "name": "Feast of Saint Paul’s Shipwreck in Malta",
       "type": "public",
       "name_local": "Nawfraġju ta' San Pawl"
     },

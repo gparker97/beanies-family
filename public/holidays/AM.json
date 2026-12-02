@@ -2,12 +2,12 @@
   "meta": {
     "country": "AM",
     "name": "Armenia",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "hy",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ամանոր"
     },
@@ -40,13 +40,13 @@
     },
     {
       "date": "2025-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Կանանց տոն"
     },
     {
       "date": "2025-04-24",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public",
       "name_local": "Ցեղասպանության զոհերի հիշատակի օր"
     },
@@ -82,13 +82,13 @@
     },
     {
       "date": "2025-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Նոր տարվա գիշեր"
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ամանոր"
     },
@@ -112,13 +112,13 @@
     },
     {
       "date": "2026-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Կանանց տոն"
     },
     {
       "date": "2026-04-24",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public",
       "name_local": "Ցեղասպանության զոհերի հիշատակի օր"
     },
@@ -154,13 +154,13 @@
     },
     {
       "date": "2026-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Նոր տարվա գիշեր"
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ամանոր"
     },
@@ -184,13 +184,13 @@
     },
     {
       "date": "2027-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Կանանց տոն"
     },
     {
       "date": "2027-04-24",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public",
       "name_local": "Ցեղասպանության զոհերի հիշատակի օր"
     },
@@ -226,13 +226,13 @@
     },
     {
       "date": "2027-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Նոր տարվա գիշեր"
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ամանոր"
     },
@@ -256,13 +256,13 @@
     },
     {
       "date": "2028-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Կանանց տոն"
     },
     {
       "date": "2028-04-24",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public",
       "name_local": "Ցեղասպանության զոհերի հիշատակի օր"
     },
@@ -298,13 +298,13 @@
     },
     {
       "date": "2028-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Նոր տարվա գիշեր"
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Ամանոր"
     },
@@ -328,13 +328,13 @@
     },
     {
       "date": "2029-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Կանանց տոն"
     },
     {
       "date": "2029-04-24",
-      "name": "Mother's Day",
+      "name": "Mother’s Day",
       "type": "public",
       "name_local": "Ցեղասպանության զոհերի հիշատակի օր"
     },
@@ -370,7 +370,7 @@
     },
     {
       "date": "2029-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public",
       "name_local": "Նոր տարվա գիշեր"
     }

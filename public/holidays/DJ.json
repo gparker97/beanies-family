@@ -2,12 +2,12 @@
   "meta": {
     "country": "DJ",
     "name": "Djibouti",
-    "generatedAt": "2026-09-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "fr",
     "types": [
       "public"
@@ -16,13 +16,13 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
     {
       "date": "2025-01-27",
-      "name": "Laylat al-Mi'raj",
+      "name": "Laylat al-Miʿraj",
       "type": "public",
       "name_local": "الإسراء والمعراج"
     },
@@ -76,13 +76,13 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
     {
       "date": "2026-01-16",
-      "name": "Laylat al-Mi'raj",
+      "name": "Laylat al-Miʿraj",
       "type": "public",
       "name_local": "الإسراء والمعراج"
     },
@@ -136,13 +136,13 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
     {
       "date": "2027-01-05",
-      "name": "Laylat al-Mi'raj",
+      "name": "Laylat al-Miʿraj",
       "type": "public",
       "name_local": "الإسراء والمعراج"
     },
@@ -196,13 +196,13 @@
     },
     {
       "date": "2027-12-25",
-      "name": "Laylat al-Mi'raj",
+      "name": "Laylat al-Miʿraj",
       "type": "public",
       "name_local": "الإسراء والمعراج"
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
@@ -250,7 +250,7 @@
     },
     {
       "date": "2028-12-14",
-      "name": "Laylat al-Mi'raj",
+      "name": "Laylat al-Miʿraj",
       "type": "public",
       "name_local": "الإسراء والمعراج"
     },
@@ -262,7 +262,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Nouvel An"
     },
@@ -310,7 +310,7 @@
     },
     {
       "date": "2029-12-03",
-      "name": "Laylat al-Mi'raj",
+      "name": "Laylat al-Miʿraj",
       "type": "public",
       "name_local": "الإسراء والمعراج"
     },

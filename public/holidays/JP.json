@@ -2,12 +2,12 @@
   "meta": {
     "country": "JP",
     "name": "Japan",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "jp",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "元日"
     },
@@ -34,13 +34,13 @@
     },
     {
       "date": "2025-02-23",
-      "name": "Emperor's Birthday",
+      "name": "Emperor’s Birthday",
       "type": "public",
       "name_local": "天皇誕生日"
     },
     {
       "date": "2025-02-24",
-      "name": "Emperor's Birthday (substitute day)",
+      "name": "Emperor’s Birthday (substitute day)",
       "type": "public",
       "name_local": "天皇誕生日"
     },
@@ -70,7 +70,7 @@
     },
     {
       "date": "2025-05-05",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "こどもの日"
     },
@@ -130,7 +130,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "元日"
     },
@@ -148,7 +148,7 @@
     },
     {
       "date": "2026-02-23",
-      "name": "Emperor's Birthday",
+      "name": "Emperor’s Birthday",
       "type": "public",
       "name_local": "天皇誕生日"
     },
@@ -178,7 +178,7 @@
     },
     {
       "date": "2026-05-05",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "こどもの日"
     },
@@ -208,7 +208,7 @@
     },
     {
       "date": "2026-09-22",
-      "name": "Citizens' Holiday",
+      "name": "Citizens’ Holiday",
       "type": "public",
       "name_local": "国民の休日"
     },
@@ -238,7 +238,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "元日"
     },
@@ -256,7 +256,7 @@
     },
     {
       "date": "2027-02-23",
-      "name": "Emperor's Birthday",
+      "name": "Emperor’s Birthday",
       "type": "public",
       "name_local": "天皇誕生日"
     },
@@ -292,7 +292,7 @@
     },
     {
       "date": "2027-05-05",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "こどもの日"
     },
@@ -340,7 +340,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "元日"
     },
@@ -358,7 +358,7 @@
     },
     {
       "date": "2028-02-23",
-      "name": "Emperor's Birthday",
+      "name": "Emperor’s Birthday",
       "type": "public",
       "name_local": "天皇誕生日"
     },
@@ -388,7 +388,7 @@
     },
     {
       "date": "2028-05-05",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "こどもの日"
     },
@@ -436,7 +436,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "元日"
     },
@@ -460,7 +460,7 @@
     },
     {
       "date": "2029-02-23",
-      "name": "Emperor's Birthday",
+      "name": "Emperor’s Birthday",
       "type": "public",
       "name_local": "天皇誕生日"
     },
@@ -496,7 +496,7 @@
     },
     {
       "date": "2029-05-05",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "こどもの日"
     },

@@ -2,12 +2,12 @@
   "meta": {
     "country": "TH",
     "name": "Thailand",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -56,7 +56,7 @@
     },
     {
       "date": "2025-06-03",
-      "name": "Queen Suthida's Birthday",
+      "name": "Queen Suthida’s Birthday",
       "type": "public"
     },
     {
@@ -71,12 +71,12 @@
     },
     {
       "date": "2025-07-28",
-      "name": "King's Birthday",
+      "name": "King’s Birthday",
       "type": "public"
     },
     {
       "date": "2025-08-12",
-      "name": "The Queen Mother's Birthday",
+      "name": "The Queen Mother’s Birthday",
       "type": "public"
     },
     {
@@ -91,7 +91,7 @@
     },
     {
       "date": "2025-12-05",
-      "name": "King Bhumibol Adulyadej's Birthday",
+      "name": "King Bhumibol Adulyadej’s Birthday",
       "type": "public"
     },
     {
@@ -101,12 +101,12 @@
     },
     {
       "date": "2025-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public"
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -146,12 +146,12 @@
     },
     {
       "date": "2026-06-03",
-      "name": "Queen Suthida's Birthday",
+      "name": "Queen Suthida’s Birthday",
       "type": "public"
     },
     {
       "date": "2026-07-28",
-      "name": "King's Birthday",
+      "name": "King’s Birthday",
       "type": "public"
     },
     {
@@ -166,7 +166,7 @@
     },
     {
       "date": "2026-08-12",
-      "name": "The Queen Mother's Birthday",
+      "name": "The Queen Mother’s Birthday",
       "type": "public"
     },
     {
@@ -181,7 +181,7 @@
     },
     {
       "date": "2026-12-05",
-      "name": "King Bhumibol Adulyadej's Birthday",
+      "name": "King Bhumibol Adulyadej’s Birthday",
       "type": "public"
     },
     {
@@ -191,12 +191,12 @@
     },
     {
       "date": "2026-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public"
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -226,17 +226,17 @@
     },
     {
       "date": "2027-06-03",
-      "name": "Queen Suthida's Birthday",
+      "name": "Queen Suthida’s Birthday",
       "type": "public"
     },
     {
       "date": "2027-07-28",
-      "name": "King's Birthday",
+      "name": "King’s Birthday",
       "type": "public"
     },
     {
       "date": "2027-08-12",
-      "name": "The Queen Mother's Birthday",
+      "name": "The Queen Mother’s Birthday",
       "type": "public"
     },
     {
@@ -251,7 +251,7 @@
     },
     {
       "date": "2027-12-05",
-      "name": "King Bhumibol Adulyadej's Birthday",
+      "name": "King Bhumibol Adulyadej’s Birthday",
       "type": "public"
     },
     {
@@ -261,12 +261,12 @@
     },
     {
       "date": "2027-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public"
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -296,17 +296,17 @@
     },
     {
       "date": "2028-06-03",
-      "name": "Queen Suthida's Birthday",
+      "name": "Queen Suthida’s Birthday",
       "type": "public"
     },
     {
       "date": "2028-07-28",
-      "name": "King's Birthday",
+      "name": "King’s Birthday",
       "type": "public"
     },
     {
       "date": "2028-08-12",
-      "name": "The Queen Mother's Birthday",
+      "name": "The Queen Mother’s Birthday",
       "type": "public"
     },
     {
@@ -321,7 +321,7 @@
     },
     {
       "date": "2028-12-05",
-      "name": "King Bhumibol Adulyadej's Birthday",
+      "name": "King Bhumibol Adulyadej’s Birthday",
       "type": "public"
     },
     {
@@ -331,12 +331,12 @@
     },
     {
       "date": "2028-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public"
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -366,17 +366,17 @@
     },
     {
       "date": "2029-06-03",
-      "name": "Queen Suthida's Birthday",
+      "name": "Queen Suthida’s Birthday",
       "type": "public"
     },
     {
       "date": "2029-07-28",
-      "name": "King's Birthday",
+      "name": "King’s Birthday",
       "type": "public"
     },
     {
       "date": "2029-08-12",
-      "name": "The Queen Mother's Birthday",
+      "name": "The Queen Mother’s Birthday",
       "type": "public"
     },
     {
@@ -391,7 +391,7 @@
     },
     {
       "date": "2029-12-05",
-      "name": "King Bhumibol Adulyadej's Birthday",
+      "name": "King Bhumibol Adulyadej’s Birthday",
       "type": "public"
     },
     {
@@ -401,7 +401,7 @@
     },
     {
       "date": "2029-12-31",
-      "name": "New Year's Eve",
+      "name": "New Year’s Eve",
       "type": "public"
     }
   ]

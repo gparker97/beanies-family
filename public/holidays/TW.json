@@ -2,12 +2,12 @@
   "meta": {
     "country": "TW",
     "name": "Taiwan",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "zh",
     "types": [
       "public"
@@ -22,7 +22,7 @@
     },
     {
       "date": "2025-01-28",
-      "name": "Chinese New Year's Eve",
+      "name": "Chinese New Year’s Eve",
       "type": "public",
       "name_local": "農曆除夕"
     },
@@ -64,7 +64,7 @@
     },
     {
       "date": "2025-04-04",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "兒童節"
     },
@@ -100,7 +100,7 @@
     },
     {
       "date": "2026-02-16",
-      "name": "Chinese New Year's Eve",
+      "name": "Chinese New Year’s Eve",
       "type": "public",
       "name_local": "農曆除夕"
     },
@@ -142,7 +142,7 @@
     },
     {
       "date": "2026-04-04",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "兒童節"
     },
@@ -184,7 +184,7 @@
     },
     {
       "date": "2027-02-05",
-      "name": "Chinese New Year's Eve",
+      "name": "Chinese New Year’s Eve",
       "type": "public",
       "name_local": "農曆除夕"
     },
@@ -232,13 +232,13 @@
     },
     {
       "date": "2027-04-04",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "兒童節"
     },
     {
       "date": "2027-04-05",
-      "name": "Children's Day (substitute day)",
+      "name": "Children’s Day (substitute day)",
       "type": "public",
       "name_local": "兒童節"
     },
@@ -286,7 +286,7 @@
     },
     {
       "date": "2028-01-25",
-      "name": "Chinese New Year's Eve",
+      "name": "Chinese New Year’s Eve",
       "type": "public",
       "name_local": "農曆除夕"
     },
@@ -328,7 +328,7 @@
     },
     {
       "date": "2028-04-04",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "兒童節"
     },
@@ -370,7 +370,7 @@
     },
     {
       "date": "2029-02-12",
-      "name": "Chinese New Year's Eve",
+      "name": "Chinese New Year’s Eve",
       "type": "public",
       "name_local": "農曆除夕"
     },
@@ -412,7 +412,7 @@
     },
     {
       "date": "2029-04-04",
-      "name": "Children's Day",
+      "name": "Children’s Day",
       "type": "public",
       "name_local": "兒童節"
     },

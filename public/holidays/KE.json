@@ -2,12 +2,12 @@
   "meta": {
     "country": "KE",
     "name": "Kenya",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "sw",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Mwaka mpya"
     },
@@ -69,8 +69,9 @@
     },
     {
       "date": "2025-10-10",
-      "name": "Moi Day",
-      "type": "public"
+      "name": "Mazingira Day",
+      "type": "public",
+      "name_local": "Siku ya Mazingira"
     },
     {
       "date": "2025-10-20",
@@ -97,7 +98,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Mwaka mpya"
     },
@@ -144,8 +145,9 @@
     },
     {
       "date": "2026-10-10",
-      "name": "Moi Day",
-      "type": "public"
+      "name": "Mazingira Day",
+      "type": "public",
+      "name_local": "Siku ya Mazingira"
     },
     {
       "date": "2026-10-20",
@@ -172,7 +174,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Mwaka mpya"
     },
@@ -219,14 +221,15 @@
     },
     {
       "date": "2027-10-10",
-      "name": "Moi Day",
-      "type": "public"
+      "name": "Mazingira Day",
+      "type": "public",
+      "name_local": "Siku ya Mazingira"
     },
     {
       "date": "2027-10-11",
-      "name": "Moi Day (substitute day)",
+      "name": "Mazingira Day (substitute day)",
       "type": "public",
-      "name_local": "Moi Day"
+      "name_local": "Siku ya Mazingira"
     },
     {
       "date": "2027-10-20",
@@ -265,7 +268,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Mwaka mpya"
     },
@@ -312,8 +315,9 @@
     },
     {
       "date": "2028-10-10",
-      "name": "Moi Day",
-      "type": "public"
+      "name": "Mazingira Day",
+      "type": "public",
+      "name_local": "Siku ya Mazingira"
     },
     {
       "date": "2028-10-20",
@@ -340,7 +344,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Mwaka mpya"
     },
@@ -387,8 +391,9 @@
     },
     {
       "date": "2029-10-10",
-      "name": "Moi Day",
-      "type": "public"
+      "name": "Mazingira Day",
+      "type": "public",
+      "name_local": "Siku ya Mazingira"
     },
     {
       "date": "2029-10-20",

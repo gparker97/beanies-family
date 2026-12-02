@@ -2,12 +2,12 @@
   "meta": {
     "country": "LY",
     "name": "Libya",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "ar",
     "types": [
       "public"
@@ -58,7 +58,7 @@
     },
     {
       "date": "2025-09-16",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "يوم الشهداء"
     },
@@ -118,7 +118,7 @@
     },
     {
       "date": "2026-09-16",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "يوم الشهداء"
     },
@@ -178,7 +178,7 @@
     },
     {
       "date": "2027-09-16",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "يوم الشهداء"
     },
@@ -238,7 +238,7 @@
     },
     {
       "date": "2028-09-16",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "يوم الشهداء"
     },
@@ -298,7 +298,7 @@
     },
     {
       "date": "2029-09-16",
-      "name": "Martyrs' Day",
+      "name": "Martyrs’ Day",
       "type": "public",
       "name_local": "يوم الشهداء"
     },

@@ -2,12 +2,12 @@
   "meta": {
     "country": "BJ",
     "name": "Benin",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "fr",
     "types": [
       "public"
@@ -16,20 +16,27 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
-      "name_local": "Nouvel An"
+      "name_local": "Fête du Nouvel An"
+    },
+    {
+      "date": "2025-01-09",
+      "name": "Vodoun Festival",
+      "type": "public",
+      "name_local": "Fête annuelle des religions traditionnelles"
     },
     {
       "date": "2025-01-10",
-      "name": "Fête du Vodoun",
-      "type": "public"
+      "name": "Vodoun Festival",
+      "type": "public",
+      "name_local": "Fête annuelle des religions traditionnelles"
     },
     {
       "date": "2025-03-30",
       "name": "End of Ramadan (Eid al-Fitr)",
       "type": "public",
-      "name_local": "Fête de fin du Ramadan"
+      "name_local": "Jour du Ramadan"
     },
     {
       "date": "2025-04-21",
@@ -41,19 +48,19 @@
       "date": "2025-05-01",
       "name": "Labour Day",
       "type": "public",
-      "name_local": "Fête du travail"
+      "name_local": "Fête du Travail"
     },
     {
       "date": "2025-05-29",
       "name": "Ascension Day",
       "type": "public",
-      "name_local": "Ascension"
+      "name_local": "Jour de l’Ascension"
     },
     {
       "date": "2025-06-06",
       "name": "Feast of the Sacrifice (Eid al-Adha)",
       "type": "public",
-      "name_local": "Fête du mouton"
+      "name_local": "Jour de la Tabaski"
     },
     {
       "date": "2025-06-09",
@@ -63,7 +70,7 @@
     },
     {
       "date": "2025-08-01",
-      "name": "Independence Day",
+      "name": "National Day",
       "type": "public",
       "name_local": "Fête Nationale"
     },
@@ -71,42 +78,49 @@
       "date": "2025-08-15",
       "name": "Assumption",
       "type": "public",
-      "name_local": "Assomption"
+      "name_local": "Jour de l’Assomption"
     },
     {
       "date": "2025-09-04",
       "name": "Birthday of Muhammad (Mawlid)",
       "type": "public",
-      "name_local": "Mawlid"
+      "name_local": "Journée Maouloud"
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
-      "name_local": "Toussaint"
+      "name_local": "Jour de la Toussaint"
     },
     {
       "date": "2025-12-25",
       "name": "Christmas Day",
       "type": "public",
-      "name_local": "Noël"
+      "name_local": "Jour de la Noël"
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
-      "name_local": "Nouvel An"
+      "name_local": "Fête du Nouvel An"
     },
     {
-      "date": "2026-01-10",
-      "name": "Fête du Vodoun",
-      "type": "public"
+      "date": "2026-01-08",
+      "name": "Vodoun Festival",
+      "type": "public",
+      "name_local": "Fête annuelle des religions traditionnelles"
+    },
+    {
+      "date": "2026-01-09",
+      "name": "Vodoun Festival",
+      "type": "public",
+      "name_local": "Fête annuelle des religions traditionnelles"
     },
     {
       "date": "2026-03-20",
       "name": "End of Ramadan (Eid al-Fitr)",
       "type": "public",
-      "name_local": "Fête de fin du Ramadan"
+      "name_local": "Jour du Ramadan"
     },
     {
       "date": "2026-04-06",
@@ -118,13 +132,13 @@
       "date": "2026-05-01",
       "name": "Labour Day",
       "type": "public",
-      "name_local": "Fête du travail"
+      "name_local": "Fête du Travail"
     },
     {
       "date": "2026-05-14",
       "name": "Ascension Day",
       "type": "public",
-      "name_local": "Ascension"
+      "name_local": "Jour de l’Ascension"
     },
     {
       "date": "2026-05-25",
@@ -136,11 +150,11 @@
       "date": "2026-05-27",
       "name": "Feast of the Sacrifice (Eid al-Adha)",
       "type": "public",
-      "name_local": "Fête du mouton"
+      "name_local": "Jour de la Tabaski"
     },
     {
       "date": "2026-08-01",
-      "name": "Independence Day",
+      "name": "National Day",
       "type": "public",
       "name_local": "Fête Nationale"
     },
@@ -148,42 +162,49 @@
       "date": "2026-08-15",
       "name": "Assumption",
       "type": "public",
-      "name_local": "Assomption"
+      "name_local": "Jour de l’Assomption"
     },
     {
       "date": "2026-08-25",
       "name": "Birthday of Muhammad (Mawlid)",
       "type": "public",
-      "name_local": "Mawlid"
+      "name_local": "Journée Maouloud"
     },
     {
       "date": "2026-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
-      "name_local": "Toussaint"
+      "name_local": "Jour de la Toussaint"
     },
     {
       "date": "2026-12-25",
       "name": "Christmas Day",
       "type": "public",
-      "name_local": "Noël"
+      "name_local": "Jour de la Noël"
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
-      "name_local": "Nouvel An"
+      "name_local": "Fête du Nouvel An"
     },
     {
-      "date": "2027-01-10",
-      "name": "Fête du Vodoun",
-      "type": "public"
+      "date": "2027-01-07",
+      "name": "Vodoun Festival",
+      "type": "public",
+      "name_local": "Fête annuelle des religions traditionnelles"
+    },
+    {
+      "date": "2027-01-08",
+      "name": "Vodoun Festival",
+      "type": "public",
+      "name_local": "Fête annuelle des religions traditionnelles"
     },
     {
       "date": "2027-03-09",
       "name": "End of Ramadan (Eid al-Fitr)",
       "type": "public",
-      "name_local": "Fête de fin du Ramadan"
+      "name_local": "Jour du Ramadan"
     },
     {
       "date": "2027-03-29",
@@ -195,19 +216,19 @@
       "date": "2027-05-01",
       "name": "Labour Day",
       "type": "public",
-      "name_local": "Fête du travail"
+      "name_local": "Fête du Travail"
     },
     {
       "date": "2027-05-06",
       "name": "Ascension Day",
       "type": "public",
-      "name_local": "Ascension"
+      "name_local": "Jour de l’Ascension"
     },
     {
       "date": "2027-05-16",
       "name": "Feast of the Sacrifice (Eid al-Adha)",
       "type": "public",
-      "name_local": "Fête du mouton"
+      "name_local": "Jour de la Tabaski"
     },
     {
       "date": "2027-05-17",
@@ -217,7 +238,7 @@
     },
     {
       "date": "2027-08-01",
-      "name": "Independence Day",
+      "name": "National Day",
       "type": "public",
       "name_local": "Fête Nationale"
     },
@@ -225,42 +246,49 @@
       "date": "2027-08-14",
       "name": "Birthday of Muhammad (Mawlid)",
       "type": "public",
-      "name_local": "Mawlid"
+      "name_local": "Journée Maouloud"
     },
     {
       "date": "2027-08-15",
       "name": "Assumption",
       "type": "public",
-      "name_local": "Assomption"
+      "name_local": "Jour de l’Assomption"
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
-      "name_local": "Toussaint"
+      "name_local": "Jour de la Toussaint"
     },
     {
       "date": "2027-12-25",
       "name": "Christmas Day",
       "type": "public",
-      "name_local": "Noël"
+      "name_local": "Jour de la Noël"
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
-      "name_local": "Nouvel An"
+      "name_local": "Fête du Nouvel An"
     },
     {
-      "date": "2028-01-10",
-      "name": "Fête du Vodoun",
-      "type": "public"
+      "date": "2028-01-13",
+      "name": "Vodoun Festival",
+      "type": "public",
+      "name_local": "Fête annuelle des religions traditionnelles"
+    },
+    {
+      "date": "2028-01-14",
+      "name": "Vodoun Festival",
+      "type": "public",
+      "name_local": "Fête annuelle des religions traditionnelles"
     },
     {
       "date": "2028-02-26",
       "name": "End of Ramadan (Eid al-Fitr)",
       "type": "public",
-      "name_local": "Fête de fin du Ramadan"
+      "name_local": "Jour du Ramadan"
     },
     {
       "date": "2028-04-17",
@@ -272,19 +300,19 @@
       "date": "2028-05-01",
       "name": "Labour Day",
       "type": "public",
-      "name_local": "Fête du travail"
+      "name_local": "Fête du Travail"
     },
     {
       "date": "2028-05-05",
       "name": "Feast of the Sacrifice (Eid al-Adha)",
       "type": "public",
-      "name_local": "Fête du mouton"
+      "name_local": "Jour de la Tabaski"
     },
     {
       "date": "2028-05-25",
       "name": "Ascension Day",
       "type": "public",
-      "name_local": "Ascension"
+      "name_local": "Jour de l’Ascension"
     },
     {
       "date": "2028-06-05",
@@ -294,7 +322,7 @@
     },
     {
       "date": "2028-08-01",
-      "name": "Independence Day",
+      "name": "National Day",
       "type": "public",
       "name_local": "Fête Nationale"
     },
@@ -302,42 +330,49 @@
       "date": "2028-08-03",
       "name": "Birthday of Muhammad (Mawlid)",
       "type": "public",
-      "name_local": "Mawlid"
+      "name_local": "Journée Maouloud"
     },
     {
       "date": "2028-08-15",
       "name": "Assumption",
       "type": "public",
-      "name_local": "Assomption"
+      "name_local": "Jour de l’Assomption"
     },
     {
       "date": "2028-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
-      "name_local": "Toussaint"
+      "name_local": "Jour de la Toussaint"
     },
     {
       "date": "2028-12-25",
       "name": "Christmas Day",
       "type": "public",
-      "name_local": "Noël"
+      "name_local": "Jour de la Noël"
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
-      "name_local": "Nouvel An"
+      "name_local": "Fête du Nouvel An"
     },
     {
-      "date": "2029-01-10",
-      "name": "Fête du Vodoun",
-      "type": "public"
+      "date": "2029-01-11",
+      "name": "Vodoun Festival",
+      "type": "public",
+      "name_local": "Fête annuelle des religions traditionnelles"
+    },
+    {
+      "date": "2029-01-12",
+      "name": "Vodoun Festival",
+      "type": "public",
+      "name_local": "Fête annuelle des religions traditionnelles"
     },
     {
       "date": "2029-02-14",
       "name": "End of Ramadan (Eid al-Fitr)",
       "type": "public",
-      "name_local": "Fête de fin du Ramadan"
+      "name_local": "Jour du Ramadan"
     },
     {
       "date": "2029-04-02",
@@ -349,19 +384,19 @@
       "date": "2029-04-24",
       "name": "Feast of the Sacrifice (Eid al-Adha)",
       "type": "public",
-      "name_local": "Fête du mouton"
+      "name_local": "Jour de la Tabaski"
     },
     {
       "date": "2029-05-01",
       "name": "Labour Day",
       "type": "public",
-      "name_local": "Fête du travail"
+      "name_local": "Fête du Travail"
     },
     {
       "date": "2029-05-10",
       "name": "Ascension Day",
       "type": "public",
-      "name_local": "Ascension"
+      "name_local": "Jour de l’Ascension"
     },
     {
       "date": "2029-05-21",
@@ -373,11 +408,11 @@
       "date": "2029-07-24",
       "name": "Birthday of Muhammad (Mawlid)",
       "type": "public",
-      "name_local": "Mawlid"
+      "name_local": "Journée Maouloud"
     },
     {
       "date": "2029-08-01",
-      "name": "Independence Day",
+      "name": "National Day",
       "type": "public",
       "name_local": "Fête Nationale"
     },
@@ -385,19 +420,19 @@
       "date": "2029-08-15",
       "name": "Assumption",
       "type": "public",
-      "name_local": "Assomption"
+      "name_local": "Jour de l’Assomption"
     },
     {
       "date": "2029-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
-      "name_local": "Toussaint"
+      "name_local": "Jour de la Toussaint"
     },
     {
       "date": "2029-12-25",
       "name": "Christmas Day",
       "type": "public",
-      "name_local": "Noël"
+      "name_local": "Jour de la Noël"
     }
   ]
 }

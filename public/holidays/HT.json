@@ -2,12 +2,12 @@
   "meta": {
     "country": "HT",
     "name": "Haiti",
-    "generatedAt": "2026-09-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "fr",
     "types": [
       "public"
@@ -56,7 +56,7 @@
     },
     {
       "date": "2025-05-18",
-      "name": "Flag and Universities' Day",
+      "name": "Flag and Universities’ Day",
       "type": "public",
       "name_local": "Jour du Drapeau et de l'Université"
     },
@@ -86,13 +86,13 @@
     },
     {
       "date": "2025-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
     {
       "date": "2025-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Fête des morts"
     },
@@ -156,7 +156,7 @@
     },
     {
       "date": "2026-05-18",
-      "name": "Flag and Universities' Day",
+      "name": "Flag and Universities’ Day",
       "type": "public",
       "name_local": "Jour du Drapeau et de l'Université"
     },
@@ -180,13 +180,13 @@
     },
     {
       "date": "2026-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
     {
       "date": "2026-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Fête des morts"
     },
@@ -250,7 +250,7 @@
     },
     {
       "date": "2027-05-18",
-      "name": "Flag and Universities' Day",
+      "name": "Flag and Universities’ Day",
       "type": "public",
       "name_local": "Jour du Drapeau et de l'Université"
     },
@@ -274,13 +274,13 @@
     },
     {
       "date": "2027-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
     {
       "date": "2027-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Fête des morts"
     },
@@ -338,7 +338,7 @@
     },
     {
       "date": "2028-05-18",
-      "name": "Flag and Universities' Day",
+      "name": "Flag and Universities’ Day",
       "type": "public",
       "name_local": "Jour du Drapeau et de l'Université"
     },
@@ -368,13 +368,13 @@
     },
     {
       "date": "2028-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
     {
       "date": "2028-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Fête des morts"
     },
@@ -438,7 +438,7 @@
     },
     {
       "date": "2029-05-18",
-      "name": "Flag and Universities' Day",
+      "name": "Flag and Universities’ Day",
       "type": "public",
       "name_local": "Jour du Drapeau et de l'Université"
     },
@@ -462,13 +462,13 @@
     },
     {
       "date": "2029-11-01",
-      "name": "All Saints' Day",
+      "name": "All Saints’ Day",
       "type": "public",
       "name_local": "Toussaint"
     },
     {
       "date": "2029-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public",
       "name_local": "Fête des morts"
     },

@@ -2,12 +2,12 @@
   "meta": {
     "country": "UZ",
     "name": "Uzbekistan",
-    "generatedAt": "2026-11-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "uz",
     "types": [
       "public"
@@ -16,19 +16,19 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Yangi yil bayrami"
     },
     {
       "date": "2025-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Xalqaro xotin-qizlar kuni"
     },
     {
       "date": "2025-03-10",
-      "name": "International Women's Day (substitute day)",
+      "name": "International Women’s Day (substitute day)",
       "type": "public",
       "name_local": "Xalqaro xotin-qizlar kuni"
     },
@@ -82,19 +82,19 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Yangi yil bayrami"
     },
     {
       "date": "2026-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Xalqaro xotin-qizlar kuni"
     },
     {
       "date": "2026-03-09",
-      "name": "International Women's Day (substitute day)",
+      "name": "International Women’s Day (substitute day)",
       "type": "public",
       "name_local": "Xalqaro xotin-qizlar kuni"
     },
@@ -154,13 +154,13 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Yangi yil bayrami"
     },
     {
       "date": "2027-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Xalqaro xotin-qizlar kuni"
     },
@@ -226,13 +226,13 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Yangi yil bayrami"
     },
     {
       "date": "2028-01-03",
-      "name": "New Year's Day (substitute day)",
+      "name": "New Year’s Day (substitute day)",
       "type": "public",
       "name_local": "Yangi yil bayrami"
     },
@@ -250,7 +250,7 @@
     },
     {
       "date": "2028-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Xalqaro xotin-qizlar kuni"
     },
@@ -298,7 +298,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Yangi yil bayrami"
     },
@@ -310,7 +310,7 @@
     },
     {
       "date": "2029-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Xalqaro xotin-qizlar kuni"
     },

@@ -2,12 +2,12 @@
   "meta": {
     "country": "GU",
     "name": "Guam",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "en-us",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -62,7 +62,7 @@
     },
     {
       "date": "2025-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public"
     },
     {
@@ -87,7 +87,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -139,7 +139,7 @@
     },
     {
       "date": "2026-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public"
     },
     {
@@ -164,7 +164,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -222,7 +222,7 @@
     },
     {
       "date": "2027-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public"
     },
     {
@@ -253,13 +253,13 @@
     },
     {
       "date": "2027-12-31",
-      "name": "New Year's Day (substitute day)",
+      "name": "New Year’s Day (substitute day)",
       "type": "public",
-      "name_local": "New Year's Day"
+      "name_local": "New Year’s Day"
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -305,7 +305,7 @@
     },
     {
       "date": "2028-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public"
     },
     {
@@ -330,7 +330,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public"
     },
     {
@@ -376,7 +376,7 @@
     },
     {
       "date": "2029-11-02",
-      "name": "All Souls' Day",
+      "name": "All Souls’ Day",
       "type": "public"
     },
     {

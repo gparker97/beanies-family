@@ -2,12 +2,12 @@
   "meta": {
     "country": "MZ",
     "name": "Mozambique",
-    "generatedAt": "2026-05-12",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "pt",
     "types": [
       "public"
@@ -16,7 +16,7 @@
   "holidays": [
     {
       "date": "2025-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Dia da Fraternidade universal"
     },
@@ -34,7 +34,7 @@
     },
     {
       "date": "2025-05-01",
-      "name": "Workers' Day",
+      "name": "Workers’ Day",
       "type": "public",
       "name_local": "Dia Internacional dos Trabalhadores"
     },
@@ -76,7 +76,7 @@
     },
     {
       "date": "2026-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Dia da Fraternidade universal"
     },
@@ -94,7 +94,7 @@
     },
     {
       "date": "2026-05-01",
-      "name": "Workers' Day",
+      "name": "Workers’ Day",
       "type": "public",
       "name_local": "Dia Internacional dos Trabalhadores"
     },
@@ -136,7 +136,7 @@
     },
     {
       "date": "2027-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Dia da Fraternidade universal"
     },
@@ -154,7 +154,7 @@
     },
     {
       "date": "2027-05-01",
-      "name": "Workers' Day",
+      "name": "Workers’ Day",
       "type": "public",
       "name_local": "Dia Internacional dos Trabalhadores"
     },
@@ -190,7 +190,7 @@
     },
     {
       "date": "2028-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Dia da Fraternidade universal"
     },
@@ -208,7 +208,7 @@
     },
     {
       "date": "2028-05-01",
-      "name": "Workers' Day",
+      "name": "Workers’ Day",
       "type": "public",
       "name_local": "Dia Internacional dos Trabalhadores"
     },
@@ -250,7 +250,7 @@
     },
     {
       "date": "2029-01-01",
-      "name": "New Year's Day",
+      "name": "New Year’s Day",
       "type": "public",
       "name_local": "Dia da Fraternidade universal"
     },
@@ -268,7 +268,7 @@
     },
     {
       "date": "2029-05-01",
-      "name": "Workers' Day",
+      "name": "Workers’ Day",
       "type": "public",
       "name_local": "Dia Internacional dos Trabalhadores"
     },

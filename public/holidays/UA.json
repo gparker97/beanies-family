@@ -2,12 +2,12 @@
   "meta": {
     "country": "UA",
     "name": "Ukraine",
-    "generatedAt": "2026-06-01",
+    "generatedAt": "2026-12-01",
     "yearRange": [
       2025,
       2029
     ],
-    "source": "date-holidays@3.37.0",
+    "source": "date-holidays@3.39.2",
     "primaryLanguage": "uk",
     "types": [
       "public"
@@ -28,13 +28,13 @@
     },
     {
       "date": "2025-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Міжнародний жіночий день"
     },
     {
       "date": "2025-03-10",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Міжнародний жіночий день"
     },
@@ -130,13 +130,13 @@
     },
     {
       "date": "2026-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Міжнародний жіночий день"
     },
     {
       "date": "2026-03-09",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Міжнародний жіночий день"
     },
@@ -238,7 +238,7 @@
     },
     {
       "date": "2027-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Міжнародний жіночий день"
     },
@@ -352,7 +352,7 @@
     },
     {
       "date": "2028-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Міжнародний жіночий день"
     },
@@ -448,7 +448,7 @@
     },
     {
       "date": "2029-03-08",
-      "name": "International Women's Day",
+      "name": "International Women’s Day",
       "type": "public",
       "name_local": "Міжнародний жіночий день"
     },
