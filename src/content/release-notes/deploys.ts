@@ -17,6 +17,62 @@ import type { ReleaseNote } from './index';
 
 export const DEPLOY_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.03',
+    date: '2026-12-03',
+    month: '3 december 2026',
+    spotlight: true,
+    summary: {
+      en: 'Events can now be imported from another calendar app.',
+      beanie: 'events can now be imported from another calendar app.',
+    },
+    features: [
+      {
+        icon: '📥',
+        title: { en: 'Import a calendar file', beanie: 'import a calendar file' },
+        description: {
+          en: 'Events from Apple Calendar, Google Calendar, Outlook and other apps can now be brought in from an exported calendar file (.ics). Everything is shown for review before it is saved, past events included, and an import can be removed later.',
+          beanie:
+            'events from apple calendar, google calendar, outlook and other apps can now be brought in from an exported calendar file (.ics). everything is shown for review before it is saved, past events included, and an import can be removed later.',
+        },
+        tryItRoute: '/settings',
+      },
+      {
+        icon: '🗓️',
+        title: {
+          en: 'One Calendars area in Settings',
+          beanie: 'one calendars area in settings',
+        },
+        description: {
+          en: 'Connecting a calendar and importing events are now in one place, Settings > Calendars. These actions are for family members who can manage the pod.',
+          beanie:
+            'connecting a calendar and importing events are now in one place, settings > calendars. these actions are for family members who can manage the pod.',
+        },
+      },
+      {
+        icon: '🛠️',
+        title: { en: 'Also new', beanie: 'also new' },
+        description: {
+          en: 'Phone numbers and email addresses on contacts can now be tapped to call or write, and the notice about an updated family file is now one short message with one button.',
+          beanie:
+            'phone numbers and email addresses on contacts can now be tapped to call or write, and the notice about an updated family file is now one short message with one button.',
+        },
+      },
+      {
+        icon: '💬',
+        title: { en: 'Join us on Discord', beanie: 'join us on discord' },
+        description: {
+          en: "Get the latest beanies news and tell us what's working (or not) - report any issues or share feedback, and help shape what's next.",
+          beanie:
+            "get the latest beanies news and tell us what's working (or not) - report any issues or share feedback, and help shape what's next.",
+        },
+        cta: {
+          label: { en: 'Join the Discord', beanie: 'join the discord' },
+          href: 'https://beanies.family/discord',
+        },
+      },
+    ],
+  },
+  {
     version: '2026.11.27',
     date: '2026-11-27',
     month: '27 november 2026',
