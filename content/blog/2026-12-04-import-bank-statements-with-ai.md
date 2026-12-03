@@ -25,6 +25,8 @@ A short while ago, one of my awesome early-adopter beanies gave me a job:
 > Regarding duplicates, an easier way could be having AI scan the existing entries against the upload's transactions & having it flag potential duplicates, prompting individual review & approval before posting. Reviewing prior to upload is important for all transactions in my opinion.
 >
 > Let me know if you have any questions or want further details or need clarification on anything I touched on!
+>
+> <cite>awesome early beanie miss.cowboy on [discord](https://beanies.family/discord?utm_source=blog&utm_medium=post&utm_campaign=import-bank-statements-with-ai&utm_content=discord-quote)</cite>
 
 This is actually edited quite heavily to save time for both myself and my beanies, but the actual feedback was longer, more detailed, and just as awesome.
 
