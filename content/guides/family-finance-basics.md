@@ -9,6 +9,7 @@ relatedPosts:
   - welcome-to-the-beanstalk
   - accidentally-built-greatest-family-app
   - activity-finance-linking
+  - import-bank-statements-with-ai
 tags:
   - family-finance
   - budgeting
