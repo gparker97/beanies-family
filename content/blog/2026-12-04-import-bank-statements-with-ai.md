@@ -47,9 +47,9 @@ First, there’s **privacy** - who gets to see your [sensitive finance data](htt
 Here’s my approach:
 
 1. **Full, end-to-end encryption of your data**
-   1. For those who missed the release note, [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=import-bank-statements-with-ai&utm_content=homepage-encryption) now encrypts ALL data sent to our AI provider, end-to-end. This means that even our internal servers can’t see the data you send to AI. Your data is encrypted on your device, and only decrypted once it arrives at the _secure and trusted_ enclave of our [AI provider Tinfoil](https://beanies.family/blog/welcome-our-new-ai-overlords?utm_source=blog&utm_medium=post&utm_campaign=import-bank-statements-with-ai&utm_content=ai-provider).
+   - For those who missed the release note, [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=import-bank-statements-with-ai&utm_content=homepage-encryption) now encrypts ALL data sent to our AI provider, end-to-end. This means that even our internal servers can’t see the data you send to AI. Your data is encrypted on your device, and only decrypted once it arrives at the _secure and trusted_ enclave of our [AI provider Tinfoil](https://beanies.family/blog/welcome-our-new-ai-overlords?utm_source=blog&utm_medium=post&utm_campaign=import-bank-statements-with-ai&utm_content=ai-provider).
 2. **No data is kept**
-   1. Everything you send to AI is destroyed the moment the response is sent back. That’s a [written, legal guarantee](https://beanies.family/blog/welcome-our-new-ai-overlords?utm_source=blog&utm_medium=post&utm_campaign=import-bank-statements-with-ai&utm_content=legal-guarantee) from our _private and secure_ AI provider (another plug just for good measure) Tinfoil.
+   - Everything you send to AI is destroyed the moment the response is sent back. That’s a [written, legal guarantee](https://beanies.family/blog/welcome-our-new-ai-overlords?utm_source=blog&utm_medium=post&utm_campaign=import-bank-statements-with-ai&utm_content=legal-guarantee) from our _private and secure_ AI provider (another plug just for good measure) Tinfoil.
 
 ## how the AI bank statement import works
 
