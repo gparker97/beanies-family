@@ -1679,6 +1679,14 @@ export interface FamilyActivity {
 
   // Vacation link (set when this activity is auto-created as a vacation calendar entry)
   vacationId?: UUID;
+
+  /**
+   * The calendar file import (`CalendarFileImport.id`) that brought this activity in
+   * (plan 2026-12-03). Written only by that import, on masters AND their override
+   * children; never inherited by a split or a child made in the app
+   * (`SPLIT_INVALID_KEYS`). Inert once the import record is gone. Older builds ignore it.
+   */
+  importId?: UUID;
 }
 
 export type CreateFamilyActivityInput = Omit<FamilyActivity, 'id' | 'createdAt' | 'updatedAt'>;
@@ -1900,6 +1908,37 @@ export interface CalendarEventLink {
 
 export type CreateCalendarEventLinkInput = Omit<
   CalendarEventLink,
+  'id' | 'createdAt' | 'updatedAt'
+>;
+
+/** The exporting app of a calendar file, from its PRODID (a fixed enum, safe to log). */
+export type CalendarFileSourceApp = 'google' | 'apple' | 'outlook' | 'timetree' | 'cozi' | 'other';
+
+/**
+ * One import from a calendar file (.ics), so the batch can be listed and removed later
+ * (plan 2026-12-03). Small and write-once: the activities it brought in carry its id as
+ * `FamilyActivity.importId` and are all stamped `createdAt = updatedAt = importedAt`, which
+ * is how removal tells an untouched event from one the family has edited since. The event
+ * count is derived from those activities; no counter is stored.
+ *
+ * Its own collection, written only when a family uses the file import (an older build
+ * rebuilds its projection once when it first appears, ADR-048's accepted trade).
+ */
+export interface CalendarFileImport {
+  id: UUID;
+  /** The chosen file's name, as the device reported it. Shown on the Imported row. */
+  fileName: string;
+  sourceApp: CalendarFileSourceApp;
+  /** The one timestamp every activity of this import was written with. */
+  importedAt: ISODateString;
+  /** The member who ran the import. */
+  importedBy: UUID;
+  createdAt: ISODateString;
+  updatedAt: ISODateString;
+}
+
+export type CreateCalendarFileImportInput = Omit<
+  CalendarFileImport,
   'id' | 'createdAt' | 'updatedAt'
 >;
 export type UpdateCalendarEventLinkInput = Partial<

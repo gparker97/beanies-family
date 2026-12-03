@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-03
+
+### Added
+
+- Events can now be imported from a calendar file (.ics) exported from Apple Calendar, Google Calendar, Outlook and other apps, with a review step before anything is saved. An import can be removed later.
+
+### Changed
+
+- Settings now has one Calendars area for connecting calendars and importing events. Connecting, disconnecting and importing are for members who can manage the pod.
+- Skipped dates of a repeating activity are now grouped under their activity in the Inactive Activities list.
+
 ## 2026-12-02
 
 ### Added

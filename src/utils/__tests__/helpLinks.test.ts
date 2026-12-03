@@ -81,6 +81,16 @@ describe('openHelpArticle', () => {
     );
   });
 
+  it('opens a section of the article and names it in detail', () => {
+    openHelpArticle(HELP_PATHS.importCalendarFile, 'calendar-file-import', 'timetree');
+    expect(mockOpenExternal).toHaveBeenCalledWith(
+      'https://beanies.family/help/features/import-a-calendar-file#timetree'
+    );
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ context: { action: 'help_click', detail: 'timetree' } })
+    );
+  });
+
   it('carries the calling surface, which is how the two links are told apart', () => {
     openHelpArticle(HELP_PATHS.zeroKnowledge, 'who-owns-what-first-deal');
     expect(mockLogEvent).toHaveBeenCalledWith(

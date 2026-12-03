@@ -28,7 +28,7 @@ export function makeCalendarClientStub(overrides: Partial<CalendarClient> = {}):
       return [];
     },
     async listEventsForImport() {
-      return [];
+      return { events: [], truncated: false };
     },
     async listEventsForView() {
       return { events: [], truncated: false };

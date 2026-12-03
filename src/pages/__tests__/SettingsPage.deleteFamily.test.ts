@@ -149,6 +149,13 @@ vi.mock('@/services/google/googleAuth', async (importOriginal) => ({
   isUserCancellation: () => false,
   shouldUseRedirectAuth: () => false,
 }));
+// The Calendars card's summary reads the Google stores, which need a loaded doc.
+vi.mock('@/composables/useCalendarsCardSummary', () => ({
+  useCalendarsCardSummary: () => ({ description: 'calendars' }),
+}));
+vi.mock('@/composables/useCalendarFileImports', () => ({
+  useCalendarFileImports: () => ({ imports: { value: [] } }),
+}));
 vi.mock('@/utils/errorReporter', () => ({ reportError: reportErrorMock }));
 vi.mock('@/services/telemetry/loginFlowEvents', () => ({ emitCacheKept: emitCacheKeptMock }));
 

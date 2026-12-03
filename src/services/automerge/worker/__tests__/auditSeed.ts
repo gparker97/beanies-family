@@ -80,6 +80,8 @@ const SUPPLEMENT: Record<string, Json[]> = {
       payFromAccountId: 'acct-1',
       photoIds: ['photo-1'],
       recurrenceEndDate: D,
+      // Calendar file import (plan 2026-12-03): which import batch brought it in.
+      importId: 'file-import-1',
     },
     {
       id: 'act-supp',
@@ -465,6 +467,18 @@ const SUPPLEMENT: Record<string, Json[]> = {
       inBriefing: false,
       inWidgets: false,
       addedBy: 'm1',
+      createdAt: T,
+      updatedAt: T,
+    },
+  ],
+  // Calendar file import (plan 2026-12-03): one record per imported .ics file.
+  calendarFileImports: [
+    {
+      id: 'file-import-1',
+      fileName: 'family.ics',
+      sourceApp: 'apple',
+      importedAt: T,
+      importedBy: 'm1',
       createdAt: T,
       updatedAt: T,
     },

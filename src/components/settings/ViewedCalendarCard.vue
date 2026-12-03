@@ -24,6 +24,7 @@ import ColorCircleSelector from '@/components/ui/ColorCircleSelector.vue';
 import ToggleRow from '@/components/ui/ToggleRow.vue';
 import { useTranslation } from '@/composables/useTranslation';
 import { fillTemplate } from '@/utils/fillTemplate';
+import { providerMark } from '@/constants/calendarProviders';
 import { VIEW_CALENDAR_PALETTE } from '@/utils/calendar/externalEvents';
 import type { ViewedCalendarSettingsPatch } from '@/stores/calendarViewStore';
 import type { UIStringKey } from '@/services/translation/uiStrings';
@@ -38,11 +39,16 @@ const props = withDefaults(
     /** Per-device health from `calendarViewStore.calendarState`; `null` before the first read. */
     state: ViewCalendarState | null;
     canManage: boolean;
+    /**
+     * Disconnect needs `canManagePod`, except for the member who connected the account
+     * (`connectedBy`). Omitted, it follows `canManage`.
+     */
+    canDisconnect?: boolean;
     canReconnect: boolean;
     /** The action running on this card, if any (its button spins, the others wait). */
     busyAction?: 'reconnect' | 'disconnect' | null;
   }>(),
-  { busyAction: null }
+  { busyAction: null, canDisconnect: undefined }
 );
 
 const emit = defineEmits<{
@@ -60,6 +66,8 @@ const busyLocked = computed(() => props.calendar.accessRole === 'freeBusyReader'
 const detailLevel = computed<ViewedCalendarDetailLevel>(() =>
   busyLocked.value ? 'busy' : props.calendar.detailLevel
 );
+const mayDisconnect = computed(() => props.canDisconnect ?? props.canManage);
+const mark = providerMark('google');
 const controlsDisabled = computed(() => !props.canManage || props.busyAction !== null);
 
 const detailOptions = computed(() => [
@@ -71,7 +79,7 @@ const colorLabelId = useId();
 
 const sharedWith = computed(() =>
   props.accountEmail
-    ? fillTemplate(t('calendarView.card.sharedWith'), { email: props.accountEmail })
+    ? fillTemplate(t('calendars.accountLine.shared'), { account: props.accountEmail })
     : ''
 );
 
@@ -128,7 +136,7 @@ function onColor(value: string): void {
 }
 
 function onDisconnect(): void {
-  if (!props.canManage || props.busyAction !== null) return;
+  if (!mayDisconnect.value || props.busyAction !== null) return;
   emit('disconnect');
 }
 
@@ -143,6 +151,7 @@ function onReconnect(): void {
     v-model:open="open"
     :name="calendar.name"
     :account="sharedWith"
+    :mark="mark"
     :status-label="t(status.key)"
     :status-tone="status.attention ? 'attention' : 'neutral'"
     :dot-color="calendar.color"
@@ -230,7 +239,7 @@ function onReconnect(): void {
       </BaseButton>
     </div>
 
-    <template v-if="canManage" #actions>
+    <template v-if="mayDisconnect" #actions>
       <BaseButton
         variant="outline"
         size="sm"

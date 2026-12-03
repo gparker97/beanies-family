@@ -29,10 +29,14 @@ vi.mock('@/composables/useToast', () => ({ showToast: vi.fn() }));
 vi.mock('@/composables/useConfirm', () => ({ confirm: vi.fn(async () => true) }));
 vi.mock('@/utils/openExternal', () => ({ openExternal: vi.fn() }));
 vi.mock('@/composables/useTranslation', () => ({
-  useTranslation: () => ({ t: (k: string) => k }),
+  useTranslation: () => ({ t: (k: string) => k, currentLanguage: ref('en') }),
 }));
-const flags = vi.hoisted(() => ({ on: new Set<string>() }));
-vi.mock('@/config/flags', () => ({ isFlagEnabled: (name: string) => flags.on.has(name) }));
+// `googleCalendarSync` is on unless a test turns it off (`flags.googleOff`).
+const flags = vi.hoisted(() => ({ on: new Set<string>(), googleOff: false }));
+vi.mock('@/config/flags', () => ({
+  isFlagEnabled: (name: string) =>
+    flags.on.has(name) || (name === 'googleCalendarSync' && !flags.googleOff),
+}));
 vi.mock('@/stores/settingsStore', () => ({
   useSettingsStore: () => ({
     calendarClashNudgeEnabled: false,
@@ -44,6 +48,7 @@ const syncNow = vi.fn();
 const disconnect = vi.fn();
 const CONNECTION = {
   id: 'c1',
+  connectedBy: undefined as string | undefined,
   accountEmail: 'a@b.com',
   status: 'ok',
   destinationCalendarId: 'primary',
@@ -61,8 +66,16 @@ const mockStore = reactive({
 vi.mock('@/stores/calendarSyncStore', () => ({ useCalendarSyncStore: () => mockStore }));
 // The Reconnect button is now offered only to whoever can actually complete the
 // consent (it is account-bound), so the card reads the roster and permissions.
+const members = vi.hoisted(() => ({
+  list: [] as Array<{ id: string; name: string; role: string; canManagePod?: boolean }>,
+}));
 vi.mock('@/stores/familyStore', () => ({
-  useFamilyStore: () => ({ members: [], currentMemberId: 'm1' }),
+  useFamilyStore: () => ({
+    get members() {
+      return members.list;
+    },
+    currentMemberId: 'm1',
+  }),
 }));
 const canManagePod = ref(true);
 vi.mock('@/composables/usePermissions', () => ({
@@ -81,7 +94,7 @@ const VIEWED = {
   inWidgets: false,
 };
 const viewStore = reactive({
-  accounts: [{ id: 'a1', accountEmail: 'a@b.com' }],
+  accounts: [{ id: 'a1', accountEmail: 'a@b.com', connectedBy: undefined as string | undefined }],
   calendars: [] as Array<typeof VIEWED>,
   pendingViewConnect: null as { accountEmail: string | null } | null,
   calendarState: vi.fn((): string | null => 'ok'),
@@ -90,8 +103,19 @@ const viewStore = reactive({
   reconnectViewAccount: vi.fn(async () => ({ status: 'reconnected' })),
 });
 const useCalendarViewStore = vi.fn(() => viewStore);
+const openImport = vi.fn(async () => undefined);
+vi.mock('@/stores/calendarImportStore', () => ({
+  useCalendarImportStore: () => ({ open: openImport }),
+}));
 vi.mock('@/stores/calendarViewStore', () => ({
   useCalendarViewStore: () => useCalendarViewStore(),
+}));
+// The file imports (P4): none unless a test adds one. The Imported group and the
+// drawer's empty-state count both read this list.
+const fileImports = ref<Array<Record<string, unknown>>>([]);
+const fileRecheck = vi.fn(async () => undefined);
+vi.mock('@/composables/useCalendarFileImports', () => ({
+  useCalendarFileImports: () => ({ imports: fileImports, planRemoval: vi.fn(), remove: vi.fn() }),
 }));
 
 // The stores are shared reactive mocks: a drawer left mounted by an earlier test
@@ -103,17 +127,39 @@ function mountDrawer(props: { open: boolean } = { open: true }) {
     props,
     global: {
       stubs: {
-        BeanieFormModal: { template: '<div><slot /></div>' },
+        // Renders the body, then the replaceable footer (the real one swaps its Close
+        // button for the slot).
+        BeanieFormModal: {
+          template:
+            '<div><slot /><div data-testid="footer"><slot name="footer"><button class="close-btn" /></slot></div></div>',
+        },
+        // A pick-one stand-in: options as buttons, the footer slot below them.
+        ChoiceModal: {
+          props: ['open', 'title', 'options'],
+          emits: ['select', 'close'],
+          template: `<div v-if="open" :data-testid="'choice-' + title">
+            <button v-for="o in options" :key="o.id" class="opt" :data-id="o.id" @click="$emit('select', o.id)">{{ o.label }}</button>
+            <slot name="footer" />
+          </div>`,
+        },
         ToggleRow: true,
         CalendarConnectModal: {
           props: ['canAddViewOnly'],
           template: '<div data-testid="connect-modal" :data-view="String(canAddViewOnly)" />',
         },
         ViewedCalendarCard: {
-          props: ['calendar', 'accountEmail', 'state', 'canManage', 'canReconnect', 'open'],
+          props: [
+            'calendar',
+            'accountEmail',
+            'state',
+            'canManage',
+            'canDisconnect',
+            'canReconnect',
+            'open',
+          ],
           emits: ['update', 'disconnect', 'reconnect', 'update:open'],
           template: `<div data-testid="viewed-card" :data-email="accountEmail" :data-state="state"
-            :data-manage="String(canManage)" :data-open="String(open)">
+            :data-manage="String(canManage)" :data-disconnect="String(canDisconnect)" :data-open="String(open)">
             <button class="vc-toggle" @click="$emit('update:open', !open)" />
             <button class="vc-update" @click="$emit('update', { inBriefing: true })" />
             <button class="vc-disconnect" @click="$emit('disconnect')" />
@@ -121,6 +167,17 @@ function mountDrawer(props: { open: boolean } = { open: true }) {
           </div>`,
         },
         CalendarImportModal: true,
+        // Exposes `recheck`, as the real modal does, and stands in for its block's two actions.
+        CalendarFileImportModal: {
+          emits: ['reconnect', 'disconnect', 'update:open'],
+          setup(_: unknown, { expose }: { expose: (e: Record<string, unknown>) => void }) {
+            expose({ recheck: fileRecheck });
+          },
+          template: `<div data-testid="file-modal">
+            <button class="fm-reconnect" @click="$emit('reconnect', 'c1')" />
+            <button class="fm-disconnect" @click="$emit('disconnect', 'c1')" />
+          </div>`,
+        },
         BaseButton: {
           emits: ['click'],
           template: '<button class="bb" @click="$emit(\'click\')"><slot /></button>',
@@ -142,6 +199,13 @@ function isSyncedOpen(wrapper: ReturnType<typeof mountDrawer>, id: string): bool
   );
 }
 
+/** Open a chooser from the footer, then pick one of its options by id. */
+async function pick(wrapper: ReturnType<typeof mountDrawer>, action: string, optionId: string) {
+  await wrapper.get(`[data-testid="${action}"]`).trigger('click');
+  await wrapper.get(`.opt[data-id="${optionId}"]`).trigger('click');
+  await flushPromises();
+}
+
 /** Find a stubbed BaseButton by its slotted i18n-key text. */
 function button(wrapper: ReturnType<typeof mountDrawer>, key: string) {
   return wrapper.findAll('button.bb').find((b) => b.text().includes(key))!;
@@ -149,7 +213,10 @@ function button(wrapper: ReturnType<typeof mountDrawer>, key: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fileImports.value = [];
   flags.on = new Set();
+  flags.googleOff = false;
+  members.list = [];
   canManagePod.value = true;
   viewStore.calendars = [];
   viewStore.pendingViewConnect = null;
@@ -168,7 +235,7 @@ describe('CalendarSyncSettings — connection card and add button', () => {
       'Family'
     );
     expect(wrapper.find('select').exists()).toBe(false);
-    expect(wrapper.text()).toContain('a@b.com');
+    expect(wrapper.text()).toContain('calendars.accountLine');
     expect(mockStore.resolveDestinationName).toHaveBeenCalledTimes(1);
   });
 
@@ -235,21 +302,24 @@ describe('CalendarSyncSettings — connection card and add button', () => {
     );
   });
 
-  it('reads "Connect a Google Calendar" with nothing connected, "Connect Another" otherwise', async () => {
-    mockStore.connections = [];
-    const empty = mountDrawer();
-    expect(button(empty, 'calendarSync.action.connect')).toBeDefined();
-    expect(empty.text()).not.toContain('calendarSync.action.connectAnother');
-
-    mockStore.connections = [{ ...CONNECTION }];
-    const one = mountDrawer();
-    expect(one.text()).toContain('calendarSync.action.connectAnother');
+  it('the two footer actions read the same in every state', () => {
+    for (const connections of [[], [{ ...CONNECTION }]]) {
+      mockStore.connections = connections;
+      const wrapper = mountDrawer();
+      const footer = wrapper.get('[data-testid="calendars-actions"]');
+      expect(footer.get('[data-testid="calendar-sync-connect"]').text()).toBe(
+        'calendars.action.add'
+      );
+      expect(footer.get('[data-testid="calendar-sync-import-events"]').text()).toBe(
+        'calendars.action.import'
+      );
+    }
   });
 
-  it('opens the add step from the button', async () => {
+  it('opens the add step after choosing Google in the type chooser', async () => {
     const wrapper = mountDrawer();
     expect(wrapper.find('[data-testid="connect-modal"]').exists()).toBe(false);
-    await button(wrapper, 'calendarSync.action.connectAnother').trigger('click');
+    await pick(wrapper, 'calendar-sync-connect', 'google');
     expect(wrapper.find('[data-testid="connect-modal"]').exists()).toBe(true);
   });
 
@@ -392,29 +462,30 @@ describe('CalendarSyncSettings — view-only calendars', () => {
     expect(cards[0]!.attributes('data-manage')).toBe('true');
   });
 
-  it('a viewed calendar alone makes the button "Connect Another" and shows the clash toggle', () => {
+  it('a viewed calendar alone is not empty and shows the clash toggle', () => {
     flags.on = new Set(['viewOnlyCalendars', 'calendarClashNudge']);
     mockStore.connections = [];
     viewStore.calendars = [{ ...VIEWED }];
     const wrapper = mountDrawer();
-    expect(wrapper.text()).toContain('calendarSync.action.connectAnother');
+    expect(wrapper.find('[data-testid="calendars-empty"]').exists()).toBe(false);
     expect(wrapper.find('toggle-row-stub').exists()).toBe(true);
     expect(wrapper.find('[data-testid="calendar-sync-group-synced"]').exists()).toBe(false);
   });
 
-  it('with nothing connected the button reads "Connect a Google Calendar" and no clash toggle', () => {
+  it('with nothing connected the empty state shows and there is no clash toggle', () => {
     flags.on = new Set(['viewOnlyCalendars', 'calendarClashNudge']);
     mockStore.connections = [];
     const wrapper = mountDrawer();
-    expect(button(wrapper, 'calendarSync.action.connect')).toBeDefined();
-    expect(wrapper.text()).not.toContain('calendarSync.action.connectAnother');
+    expect(wrapper.get('[data-testid="calendars-empty"]').text()).toContain(
+      'calendars.empty.title'
+    );
     expect(wrapper.find('toggle-row-stub').exists()).toBe(false);
   });
 
   it('offers View only in the add step to managers only', async () => {
     flags.on = new Set(['viewOnlyCalendars']);
     const wrapper = mountDrawer();
-    await button(wrapper, 'calendarSync.action.connectAnother').trigger('click');
+    await pick(wrapper, 'calendar-sync-connect', 'google');
     expect(wrapper.get('[data-testid="connect-modal"]').attributes('data-view')).toBe('true');
 
     canManagePod.value = false;
@@ -670,5 +741,214 @@ describe('CalendarSyncSettings — action row, All Calendars and the push-only l
     const wrapper = mountDrawer();
     expect(wrapper.find('[data-testid="calendar-sync-group-synced"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="calendar-sync-push-only"]').exists()).toBe(false);
+  });
+});
+
+describe('CalendarSyncSettings — the Calendars area', () => {
+  it('keeps every existing test id', () => {
+    flags.on = new Set(['viewOnlyCalendars', 'calendarClashNudge']);
+    viewStore.calendars = [{ ...VIEWED }];
+    const wrapper = mountDrawer();
+    for (const id of [
+      'calendar-sync-group-synced',
+      'calendar-sync-push-only',
+      'calendar-sync-group-view',
+      'calendar-sync-group-all',
+      'calendar-sync-connect',
+      'synced-calendar-c1',
+      'synced-calendar-sync',
+      'synced-calendar-import',
+      'synced-calendar-disconnect',
+      'viewed-card',
+    ]) {
+      expect(wrapper.find(`[data-testid="${id}"]`).exists(), id).toBe(true);
+    }
+  });
+
+  describe('empty state', () => {
+    it('shows the invitation, no groups, and still offers both actions', () => {
+      mockStore.connections = [];
+      const wrapper = mountDrawer();
+      expect(wrapper.get('[data-testid="calendars-empty"]').text()).toContain(
+        'calendars.empty.body'
+      );
+      expect(wrapper.find('[data-testid="calendar-sync-group-synced"]').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('calendarSync.intro');
+      expect(wrapper.find('[data-testid="calendar-sync-connect"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="calendar-sync-import-events"]').exists()).toBe(true);
+    });
+
+    it('is not shown once a calendar is connected (the intro takes its place)', () => {
+      const wrapper = mountDrawer();
+      expect(wrapper.find('[data-testid="calendars-empty"]').exists()).toBe(false);
+      expect(wrapper.text()).toContain('calendarSync.intro');
+    });
+
+    it('a file import alone is not empty, and its group is shown', () => {
+      mockStore.connections = [];
+      fileImports.value = [
+        {
+          id: 'imp1',
+          fileName: 'family.ics',
+          importedAt: '2026-12-03T10:00:00.000Z',
+          importedBy: 'm1',
+          eventCount: 3,
+          importerName: null,
+        },
+      ];
+      const wrapper = mountDrawer();
+      expect(wrapper.find('[data-testid="calendars-empty"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="calendars-group-imported"]').exists()).toBe(true);
+    });
+  });
+
+  describe('footer actions', () => {
+    it('Import events > From a calendar file asks for the file import', async () => {
+      const wrapper = mountDrawer();
+      await pick(wrapper, 'calendar-sync-import-events', 'file');
+      expect((wrapper.vm as unknown as { fileImportOpen: boolean }).fileImportOpen).toBe(true);
+    });
+
+    it("the file import's block runs this drawer's Reconnect and Disconnect, then re-checks", async () => {
+      mockStore.reconnect.mockResolvedValue({ status: 'connected' });
+      disconnect.mockResolvedValue(true);
+      const wrapper = mountDrawer();
+      await pick(wrapper, 'calendar-sync-import-events', 'file');
+      await wrapper.get('.fm-reconnect').trigger('click');
+      await flushPromises();
+      expect(mockStore.reconnect).toHaveBeenCalledWith('c1');
+      expect(fileRecheck).toHaveBeenCalledTimes(1);
+
+      await wrapper.get('.fm-disconnect').trigger('click');
+      await flushPromises();
+      expect(confirm).toHaveBeenCalled();
+      expect(disconnect).toHaveBeenCalledWith('c1');
+      expect(fileRecheck).toHaveBeenCalledTimes(2);
+    });
+
+    it('Import events lists a row per connected Google calendar and opens that import', async () => {
+      mockStore.connections = [
+        { ...CONNECTION, destinationCalendarName: 'Family' },
+        { ...CONNECTION, id: 'c2', destinationCalendarName: 'Kids' },
+      ];
+      const wrapper = mountDrawer();
+      await wrapper.get('[data-testid="calendar-sync-import-events"]').trigger('click');
+      const ids = wrapper.findAll('.opt').map((o) => o.attributes('data-id'));
+      expect(ids).toEqual(['file', 'remote:c1', 'remote:c2']);
+
+      await wrapper.get('.opt[data-id="remote:c2"]').trigger('click');
+      await flushPromises();
+      expect(openImport).toHaveBeenCalledWith('c2');
+      expect(wrapper.find('calendar-import-modal-stub').exists()).toBe(true);
+    });
+
+    it('with no Google calendar the Google row says connect first and starts the connect path', async () => {
+      mockStore.connections = [];
+      const wrapper = mountDrawer();
+      await wrapper.get('[data-testid="calendar-sync-import-events"]').trigger('click');
+      expect(wrapper.findAll('.opt').map((o) => o.attributes('data-id'))).toEqual([
+        'file',
+        'connect-first',
+      ]);
+      await wrapper.get('.opt[data-id="connect-first"]').trigger('click');
+      expect(wrapper.find('[data-testid="connect-modal"]').exists()).toBe(true);
+    });
+
+    it('the type chooser offers the file import for other apps', async () => {
+      const wrapper = mountDrawer();
+      await wrapper.get('[data-testid="calendar-sync-connect"]').trigger('click');
+      await wrapper.get('[data-testid="calendars-add-chooser-file"]').trigger('click');
+      expect((wrapper.vm as unknown as { fileImportOpen: boolean }).fileImportOpen).toBe(true);
+    });
+  });
+
+  describe('googleCalendarSync flag off', () => {
+    beforeEach(() => {
+      flags.googleOff = true;
+    });
+
+    it('hides the Google groups and Add a calendar, and skips the Google watchers', async () => {
+      flags.on = new Set(['viewOnlyCalendars', 'calendarClashNudge']);
+      viewStore.calendars = [{ ...VIEWED }];
+      mockStore.pendingConnect = { accountEmail: 'a@b.com' };
+      const wrapper = mountDrawer();
+      await flushPromises();
+      expect(wrapper.find('[data-testid="calendar-sync-group-synced"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="calendar-sync-group-view"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="calendar-sync-connect"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="connect-modal"]').exists()).toBe(false);
+      expect(mockStore.resolveDestinationName).not.toHaveBeenCalled();
+      expect(useCalendarViewStore).not.toHaveBeenCalled();
+    });
+
+    it('Import events goes straight to the file', async () => {
+      const wrapper = mountDrawer();
+      await wrapper.get('[data-testid="calendar-sync-import-events"]').trigger('click');
+      expect(wrapper.find('.opt').exists()).toBe(false);
+      expect((wrapper.vm as unknown as { fileImportOpen: boolean }).fileImportOpen).toBe(true);
+    });
+  });
+
+  describe('a member who cannot manage the pod', () => {
+    beforeEach(() => {
+      canManagePod.value = false;
+      members.list = [
+        { id: 'm0', name: 'Dana', role: 'owner' },
+        { id: 'm2', name: 'Sam', role: 'member', canManagePod: true },
+        { id: 'm1', name: 'Kai', role: 'member' },
+      ];
+    });
+
+    it('sees the groups read-only, with a sentence about who to ask and no footer actions', () => {
+      const wrapper = mountDrawer();
+      expect(wrapper.find('[data-testid="calendar-sync-group-synced"]').exists()).toBe(true);
+      expect(wrapper.get('[data-testid="calendars-read-only"]').text()).toContain(
+        'calendars.readOnly'
+      );
+      expect(wrapper.find('[data-testid="calendars-actions"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="calendar-sync-connect"]').exists()).toBe(false);
+      expect(wrapper.find('.close-btn').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="calendars-empty"]').exists()).toBe(false);
+    });
+
+    it('still has Sync now, but no Import and no Disconnect on a calendar they did not connect', async () => {
+      mockStore.connections = [{ ...CONNECTION, connectedBy: 'm2' }];
+      syncNow.mockResolvedValue('ok');
+      const wrapper = mountDrawer();
+      expect(wrapper.find('[data-testid="synced-calendar-import"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="synced-calendar-disconnect"]').exists()).toBe(false);
+      await wrapper.get('[data-testid="synced-calendar-sync"]').trigger('click');
+      await flushPromises();
+      expect(syncNow).toHaveBeenCalledWith('c1');
+    });
+
+    it('can always disconnect a calendar they connected themselves', async () => {
+      mockStore.connections = [{ ...CONNECTION, connectedBy: 'm1' }];
+      disconnect.mockResolvedValue(true);
+      const wrapper = mountDrawer();
+      expect(wrapper.find('[data-testid="synced-calendar-import"]').exists()).toBe(false);
+      await wrapper.get('[data-testid="synced-calendar-disconnect"]').trigger('click');
+      await flushPromises();
+      expect(disconnect).toHaveBeenCalledWith('c1');
+    });
+
+    it('the view-only card follows the same rule through its connecting account', async () => {
+      flags.on = new Set(['viewOnlyCalendars']);
+      viewStore.calendars = [{ ...VIEWED }];
+      viewStore.accounts = [{ id: 'a1', accountEmail: 'a@b.com', connectedBy: 'm1' }];
+      const own = mountDrawer();
+      expect(own.get('[data-testid="viewed-card"]').attributes('data-disconnect')).toBe('true');
+      await own.get('.vc-disconnect').trigger('click');
+      await flushPromises();
+      expect(viewStore.removeViewedCalendar).toHaveBeenCalledWith('v1');
+
+      vi.mocked(viewStore.removeViewedCalendar).mockClear();
+      viewStore.accounts = [{ id: 'a1', accountEmail: 'a@b.com', connectedBy: 'm2' }];
+      const other = mountDrawer();
+      expect(other.get('[data-testid="viewed-card"]').attributes('data-disconnect')).toBe('false');
+      await other.get('.vc-disconnect').trigger('click');
+      await flushPromises();
+      expect(viewStore.removeViewedCalendar).not.toHaveBeenCalled();
+    });
   });
 });

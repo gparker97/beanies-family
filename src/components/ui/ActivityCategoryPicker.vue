@@ -11,8 +11,11 @@ import { useActivityCategoryLabel } from '@/composables/useActivityCategoryLabel
 import { OCCASION_TYPES, isOccasionCategory } from '@/utils/occasions';
 import type { ActivityCategoryDef } from '@/constants/activityCategories';
 
-defineProps<{
+const props = defineProps<{
   modelValue: string;
+  /** Leave out the occasion categories (birthday and similar): their special behavior must
+   *  be chosen in the activity form, never applied in bulk (the calendar file import). */
+  excludeOccasions?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -29,16 +32,21 @@ function searchWords(cat: ActivityCategoryDef): readonly string[] {
 }
 
 const groups = computed<ChipGroup[]>(() =>
-  getActivityCategoriesGrouped().map((g) => ({
-    name: groupLabel(g.name),
-    icon: ACTIVITY_GROUP_EMOJI_MAP[g.name] || '📌',
-    items: g.categories.map((cat) => ({
-      value: cat.id,
-      label: categoryLabel(cat.id),
-      icon: ACTIVITY_EMOJI_MAP[cat.id] || '📌',
-      keywords: searchWords(cat),
-    })),
-  }))
+  getActivityCategoriesGrouped()
+    .map((g) => ({
+      name: groupLabel(g.name),
+      icon: ACTIVITY_GROUP_EMOJI_MAP[g.name] || '📌',
+      items: g.categories
+        .filter((cat) => !props.excludeOccasions || !isOccasionCategory(cat.id))
+        .map((cat) => ({
+          value: cat.id,
+          label: categoryLabel(cat.id),
+          icon: ACTIVITY_EMOJI_MAP[cat.id] || '📌',
+          keywords: searchWords(cat),
+        })),
+    }))
+    // A group left empty by the filter (the occasions group) is dropped, not shown bare.
+    .filter((g) => g.items.length > 0)
 );
 </script>
 

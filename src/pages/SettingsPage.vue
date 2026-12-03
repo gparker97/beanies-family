@@ -17,6 +17,8 @@ import { openDiscord } from '@/utils/discord';
 import SettingToggleRow from '@/components/settings/SettingToggleRow.vue';
 import AiSettings from '@/components/settings/AiSettings.vue';
 import CalendarSyncSettings from '@/components/settings/CalendarSyncSettings.vue';
+import { useCalendarsCardSummary } from '@/composables/useCalendarsCardSummary';
+import { useCalendarFileImports } from '@/composables/useCalendarFileImports';
 import BeanieLabSection from '@/components/settings/BeanieLabSection.vue';
 import RemindersSettings from '@/components/settings/RemindersSettings.vue';
 import RegionHolidaysDrawer from '@/components/settings/RegionHolidaysDrawer.vue';
@@ -166,13 +168,16 @@ const showTransferOwnership = ref(false);
 const showAi = ref(false);
 const showCalendarSync = ref(false);
 const showReminders = ref(false);
-// Magic beans (#133) and Google Calendar (#32/#34) are official Settings cards.
-// Magic beans is gated on a reader flag being alive (useBeanieLab.aiAvailable, the
-// single source of truth); Calendar on the googleCalendarSync flag alone (a
-// kill-switch). Neither depends on the Lab opt-in. isFlagEnabled is not reactive
-// (flips take effect on reload), so a plain const is correct for calendar.
+// Magic beans (#133) and Calendars (#32/#34) are official Settings cards. Magic beans is
+// gated on a reader flag being alive (useBeanieLab.aiAvailable, the single source of
+// truth). Calendars is always available: the googleCalendarSync kill-switch only hides the
+// Google rows inside the drawer, which still offers the file import. Neither depends on
+// the Lab opt-in.
 const { hasAnyLabFeature, aiAvailable } = useBeanieLab();
-const calendarAvailable = isFlagEnabled('googleCalendarSync');
+// File imports brought in so far (the Calendars card summarises them).
+const { imports: calendarFileImports } = useCalendarFileImports();
+const fileImportCount = computed(() => calendarFileImports.value.length);
+const { description: calendarsDescription } = useCalendarsCardSummary(fileImportCount);
 
 // ── Deep-link: open a specific card from a route query (e.g. ?open=family-data)
 //    Generalizable — additional cards can opt in by extending the map below.
@@ -185,8 +190,8 @@ const cardOpenMap: Record<string, () => void> = {
     if (aiAvailable.value) showAi.value = true;
   },
   [CALENDAR_SYNC_OPEN]: () => {
-    // Official feature — gated on the googleCalendarSync flag (kill-switch), not the Lab.
-    if (calendarAvailable) showCalendarSync.value = true;
+    // Always opens: with the Google kill-switch off the drawer still offers the file import.
+    showCalendarSync.value = true;
   },
   [REMINDERS_OPEN]: () => {
     showReminders.value = true;
@@ -1959,10 +1964,9 @@ async function handleDeleteFamilyClick() {
         @click="showCountryHolidays = true"
       />
       <SettingsCard
-        v-if="calendarAvailable"
         icon="📅"
         :title="t('settings.card.calendarSync')"
-        :description="t('settings.card.calendarSyncDesc')"
+        :description="calendarsDescription"
         icon-bg="var(--tint-silk-20)"
         @click="showCalendarSync = true"
       />
@@ -2215,13 +2219,9 @@ async function handleDeleteFamilyClick() {
 
     <!-- ── Magic beans drawer — mount-gated on aiAvailable (a reader flag is alive). -->
     <AiSettings v-if="aiAvailable" :open="showAi" @close="showAi = false" />
-    <!-- ── Google Calendar drawer (official) — gated on the googleCalendarSync
-         flag (kill-switch), independent of the Lab. -->
-    <CalendarSyncSettings
-      v-if="calendarAvailable"
-      :open="showCalendarSync"
-      @close="showCalendarSync = false"
-    />
+    <!-- ── Calendars drawer (official) — always mounted; the googleCalendarSync flag
+         (kill-switch) only hides its Google rows, independent of the Lab. -->
+    <CalendarSyncSettings :open="showCalendarSync" @close="showCalendarSync = false" />
 
     <!-- ── Exchange Rates Warning Modal ─────────────────────────────────── -->
     <BaseModal :open="showRatesWarning" size="sm" layer="overlay" @close="showRatesWarning = false">

@@ -15,7 +15,7 @@ const VIEW_ANOTHER_CALENDAR_ARTICLE: HelpArticle = {
     'Add any Google calendar as view only, one that is shared with you, like a grandparent’s, or one you can sign in to, like a work calendar, so its events show on your family calendar. beanies.family never changes it.',
   icon: '\u{1F440}',
   readTime: 5,
-  updatedDate: '2026-11-23',
+  updatedDate: '2026-12-03',
   sections: [
     {
       type: 'paragraph',
@@ -38,8 +38,8 @@ const VIEW_ANOTHER_CALENDAR_ARTICLE: HelpArticle = {
       type: 'steps',
       content: '',
       items: [
-        'Go to <strong>Settings</strong> and open the <strong>Google Calendar</strong> card',
-        'Tap <strong>Connect Another Google Calendar</strong> (or <strong>Connect a Google Calendar</strong> if nothing is connected yet)',
+        'Go to <strong>Settings</strong> and open the <strong>Calendars</strong> card',
+        'Tap <strong>Add a Calendar</strong>, then choose <strong>Google Calendar</strong>',
         'Under <strong>How Should beanies.family Use It?</strong>, choose <strong>View Only</strong>',
         'Pick the Google account the calendar is shared with, or tap <strong>Use a Different Google Account</strong>, then follow Google’s sign-in',
         'Choose the calendar from the list and tap <strong>Connect Calendar</strong>',
@@ -48,7 +48,7 @@ const VIEW_ANOTHER_CALENDAR_ARTICLE: HelpArticle = {
     {
       type: 'paragraph',
       content:
-        'Only a member who manages the family can add, remove or change a view only calendar. Everyone else sees them but cannot change them.',
+        'Only a member who can manage the pod can add a view only calendar or change its settings. Anyone can disconnect a calendar they connected themselves. Everyone else sees them but cannot change them.',
     },
     { type: 'heading', content: 'What view only means', level: 2, id: 'what-it-means' },
     {
@@ -65,7 +65,7 @@ const VIEW_ANOTHER_CALENDAR_ARTICLE: HelpArticle = {
     {
       type: 'paragraph',
       content:
-        'Each calendar has a detail setting in <strong>Settings → Google Calendar</strong>. <strong>Show Details</strong> shows the title, time and place. <strong>Show as Busy Only</strong> shows just the time and the calendar’s name, which suits a work calendar. A calendar that was shared with you as <strong>busy times only</strong> always shows as busy, and the setting is locked. An event the owner marked private also shows as busy only. Events Google added from an email, such as a dinner booking or a flight, show their details only on a calendar you own, even though Google marks them private by default. On a calendar someone shared with you, even with permission to make changes, they show as busy only.',
+        'Each calendar has a detail setting in <strong>Settings → Calendars</strong>. <strong>Show Details</strong> shows the title, time and place. <strong>Show as Busy Only</strong> shows just the time and the calendar’s name, which suits a work calendar. A calendar that was shared with you as <strong>busy times only</strong> always shows as busy, and the setting is locked. An event the owner marked private also shows as busy only. Events Google added from an email, such as a dinner booking or a flight, show their details only on a calendar you own, even though Google marks them private by default. On a calendar someone shared with you, even with permission to make changes, they show as busy only.',
     },
     { type: 'heading', content: 'The two switches and color', level: 2, id: 'color-and-switches' },
     {
@@ -120,7 +120,7 @@ const VIEW_ANOTHER_CALENDAR_ARTICLE: HelpArticle = {
     {
       type: 'paragraph',
       content:
-        'In <strong>Settings → Google Calendar</strong>, tap the calendar under <strong>View Only</strong> to open it, then tap <strong>Disconnect</strong> and confirm. Its events disappear for the whole family. Nothing changes in Google, and a calendar you also sync to keeps working.',
+        'In <strong>Settings → Calendars</strong>, tap the calendar under <strong>View Only</strong> to open it, then tap <strong>Disconnect</strong> and confirm. Its events disappear for the whole family. Nothing changes in Google, and a calendar you also sync to keeps working.',
     },
     { type: 'heading', content: 'What’s next?', level: 2, id: 'whats-next' },
     {
@@ -128,6 +128,7 @@ const VIEW_ANOTHER_CALENDAR_ARTICLE: HelpArticle = {
       content: '',
       items: [
         '<a href="/help/features/import-your-google-calendar">Import your Google Calendar</a>: bring your own events across, once',
+        '<a href="/help/features/import-a-calendar-file">Import a Calendar File</a>: bring events in from Apple Calendar, Outlook, TimeTree, Cozi and more',
         '<a href="/help/security/google-calendar-sync">How beanies Syncs Your Activities to Google Calendar</a>: how your activities get to your calendar',
       ],
     },
@@ -3512,7 +3513,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
       'Import the events you already have in Google, once, choosing exactly which ones come across and what happens to each afterwards.',
     icon: '\u{1F4C5}',
     readTime: 5,
-    updatedDate: '2026-11-17',
+    updatedDate: '2026-12-03',
     sections: [
       {
         type: 'paragraph',
@@ -3541,9 +3542,9 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
         type: 'steps',
         content: '',
         items: [
-          'Go to <strong>Settings</strong> and open the <strong>Google Calendar</strong> card',
-          'On your connected account, tap <strong>Import my events</strong>',
-          'Tick the calendars you want beanies to read. Only calendars you own can be ticked. A calendar someone else owns, or one you only subscribe to, like a holidays feed, is greyed out',
+          'Go to <strong>Settings</strong> and open the <strong>Calendars</strong> card',
+          'Tap <strong>Import Events</strong>, then choose <strong>From Google Calendar</strong> and the calendar you connected (or tap <strong>Import my events</strong> on its card)',
+          'Tick the calendars you want beanies to read. Only calendars you own or can edit can be ticked. A calendar that is only shared with you to view, or one you subscribe to, like a holidays feed, is greyed out',
           'Tap <strong>Find events to import</strong>. beanies reads the next 12 months. Nothing is written yet',
           'Everything it found is already ticked. Untick anything you do not want imported',
           'Tap <strong>Import N events</strong>, and confirm',
@@ -3615,7 +3616,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
         items: [
           'It reads the <strong>title, description, place, times and repeat pattern</strong> of your events.',
           'It does <strong>not</strong> read your guest lists. Other people’s email addresses are never requested and never stored in your family file.',
-          'It reads only the calendars you tick, and only calendars you own can be ticked. A calendar someone else owns is greyed out in the import, even when it is shared with you.',
+          'It reads only the calendars you tick, and only calendars you own or can edit can be ticked. A calendar that is shared with you to view only is greyed out in the import.',
           'beanies reads the content of your events only when you ask it to, such as when you run this import.',
         ],
       },
@@ -3641,12 +3642,237 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
           'Imported activities arrive assigned to you and without a category, so you may want to tidy a few of them afterwards.',
           'If you have a great many events, beanies lists the soonest 200 that are new to it and tells you it has done so.',
           'Running the import again is safe. Anything already imported is shown but cannot be picked twice.',
+          'Connecting, disconnecting and importing need a family member who can manage the pod.',
+          'Coming from another app? Use <a href="/help/features/import-a-calendar-file">Import a Calendar File</a> instead.',
         ],
       },
       {
         type: 'paragraph',
         content:
           'Once your events are in, they behave like any other beanies activity: they show up on the <strong>Family Planner</strong>, on the beanie wall, and in your daily briefing.',
+      },
+    ],
+  },
+  // Calendar file import (#159). Per-app export sections carry heading ids
+  // (`apple-calendar`, `google-calendar`, `outlook`, `timetree`, `cozi`) that the import
+  // screen's "How do I get this file from..." pills link to; do not rename them.
+  {
+    slug: 'import-a-calendar-file',
+    category: 'features',
+    title: 'Import a Calendar File',
+    excerpt:
+      'Bring your events across from Apple Calendar, Outlook, TimeTree, Cozi or any app that can save a calendar file, review them first, and undo the import if you change your mind.',
+    icon: '\u{1F4C5}',
+    readTime: 7,
+    updatedDate: '2026-12-03',
+    sections: [
+      {
+        type: 'paragraph',
+        content:
+          'Moving to beanies from another calendar app should not mean retyping a year of swimming lessons and dentist visits. Most calendar apps can save your events as a <strong>calendar file</strong> (it ends in <code>.ics</code>). Hand that file to beanies, look over what it found, and your schedule comes across as ordinary activities.',
+      },
+      {
+        type: 'paragraph',
+        content:
+          'The file is read <strong>on your device</strong> and is never uploaded anywhere. Nothing is saved until you have reviewed the list and tapped import.',
+      },
+      { type: 'heading', content: 'Importing the file', level: 2, id: 'how-to-import' },
+      {
+        type: 'steps',
+        content: '',
+        items: [
+          'Get the file from your old app. The sections further down cover <a href="#apple-calendar">Apple Calendar</a>, <a href="#google-calendar">Google Calendar</a>, <a href="#outlook">Outlook</a>, <a href="#timetree">TimeTree</a> and <a href="#cozi">Cozi</a>',
+          'In beanies, go to <strong>Settings</strong> and open the <strong>Calendars</strong> card',
+          'Tap <strong>Import Events</strong>, then choose <strong>From a calendar file</strong>',
+          'Choose your file, or drop it onto the window. beanies checks what is inside the file, not what it is called',
+          'Pick how far back to look: <strong>3, 6, 9 or 12 months</strong> of past events. All upcoming events always come in',
+          'Review the list (see below), then import the ones you want',
+        ],
+      },
+      {
+        type: 'paragraph',
+        content:
+          'Only a family member who can manage the pod can import a file. Everyone in the family then sees the events.',
+      },
+      { type: 'heading', content: 'What comes across', level: 2, id: 'what-comes-across' },
+      {
+        type: 'list',
+        content: '',
+        items: [
+          'The <strong>title, notes and location</strong> of each event.',
+          '<strong>All-day, timed and multi-day</strong> events, in your family’s home time zone.',
+          '<strong>Repeating events</strong> arrive as one repeating activity, with any dates that were skipped and any single dates that were edited.',
+          'Guest lists, attachments and reminders are not read.',
+        ],
+      },
+      {
+        type: 'paragraph',
+        content:
+          'Some repeats cannot be matched exactly, for example a pattern beanies has no way to describe. Those are listed under <strong>Can’t import</strong> with the reason, and you can choose to bring them in as <strong>one-time events</strong> on their original date instead. The button tells you how many will arrive.',
+      },
+      { type: 'heading', content: 'The review screen', level: 2, id: 'review' },
+      {
+        type: 'list',
+        content: '',
+        items: [
+          'Three counts sit at the top and work as filters: <strong>Will import</strong>, <strong>Already in beanies</strong> and <strong>Can’t import</strong>.',
+          'Events are grouped by month. Use the search box to find one, <strong>select all</strong> to tick everything shown, or tick events one by one.',
+          'beanies guesses a <strong>category</strong> for each event from its title. Tap the category on a row to change it. If it cannot tell, the event is filed under Other.',
+          '<strong>Who are these for?</strong> starts as Everyone. Choose specific family members if the events belong to them.',
+        ],
+      },
+      {
+        type: 'callout',
+        content:
+          'Importing the same file again adds nothing. Anything already in beanies, including events from the Google import, is shown under <strong>Already in beanies</strong> and cannot be picked twice.',
+        title: 'Safe to run twice',
+        icon: '\u{1F501}',
+      },
+      {
+        type: 'heading',
+        content: 'If a Google calendar is connected',
+        level: 2,
+        id: 'with-google',
+      },
+      {
+        type: 'paragraph',
+        content:
+          'Imported events are ordinary activities, so they are added to a connected Google calendar like any other activity. To avoid doubles, beanies first looks in the connected calendar. An event that is already there is matched and <strong>never added twice</strong>.',
+      },
+      {
+        type: 'list',
+        content: '',
+        items: [
+          'For an event that was matched, later edits you make in beanies are <strong>not sent</strong> to that Google calendar. The Google copy stays as it is.',
+          'If a connected calendar cannot be read, the import waits until it can. You can try again, reconnect it or disconnect it.',
+          'A known limit: an event that reached Google by a route that changed its identifier is not recognized, and is added as a new event.',
+        ],
+      },
+      {
+        type: 'callout',
+        content:
+          'Connect Google Calendar <strong>before</strong> you import (or use the <a href="/help/features/import-your-google-calendar">Google import</a> instead). A calendar you connect afterwards receives the imported events as new ones, so you could end up with two of each.',
+        title: 'Connect first, then import',
+        icon: '\u{1F4A1}',
+      },
+      { type: 'heading', content: 'Removing an import', level: 2, id: 'remove' },
+      {
+        type: 'paragraph',
+        content:
+          'Changed your mind? Go to <strong>Settings → Calendars</strong>, open the import under <strong>Imported</strong> and tap <strong>Remove this import</strong>. The confirmation tells you exactly how many events will go. beanies deletes the events from that import that nobody has changed, and keeps the ones that were edited or are in use since (for example, on a list or a to-do).',
+      },
+      {
+        type: 'heading',
+        content: 'How do I get the file from my app?',
+        level: 2,
+        id: 'get-the-file',
+      },
+      {
+        type: 'paragraph',
+        content:
+          'Menus change from time to time, so if a label looks a little different on your screen, look for the closest match.',
+      },
+      { type: 'heading', content: 'Apple Calendar', level: 3, id: 'apple-calendar' },
+      {
+        type: 'paragraph',
+        content:
+          'Apple Calendar can only export a file from the <strong>Calendar app on a Mac</strong>. An iPhone, an iPad or iCloud.com cannot save a calendar file, so borrow a Mac that is signed in to the same Apple account.',
+      },
+      {
+        type: 'steps',
+        content: '',
+        items: [
+          'On the Mac, open the <strong>Calendar</strong> app',
+          'Click the calendar you want in the sidebar',
+          'In the menu bar choose <strong>File → Export → Export…</strong>',
+          'Save the file, then bring it to the device you use for beanies (AirDrop, email or a cloud folder all work)',
+        ],
+      },
+      { type: 'heading', content: 'Google Calendar', level: 3, id: 'google-calendar' },
+      {
+        type: 'paragraph',
+        content:
+          'Google gives you a single zip file with one calendar file per calendar inside. beanies does not open zip files, so unzip it first. (If you use Google Calendar with beanies, the <a href="/help/features/import-your-google-calendar">Google import</a> may be easier.)',
+      },
+      {
+        type: 'steps',
+        content: '',
+        items: [
+          'On a computer, open Google Calendar and go to <strong>Settings</strong>',
+          'Choose <strong>Import &amp; export</strong>, then <strong>Export</strong>',
+          'Save the zip and unzip it',
+          'Import the <code>.ics</code> file for the calendar you want. Repeat for each calendar',
+        ],
+      },
+      { type: 'heading', content: 'Outlook', level: 3, id: 'outlook' },
+      {
+        type: 'paragraph',
+        content:
+          'In classic Outlook for Windows, <strong>Export to a file</strong> under Import/Export does not give you a calendar file, so use <strong>Save Calendar</strong> instead.',
+      },
+      {
+        type: 'steps',
+        content: '',
+        items: [
+          'In classic Outlook for Windows, open your calendar',
+          'Choose <strong>File → Save Calendar</strong>',
+          'Pick the date range you want and save it as an <code>.ics</code> file',
+        ],
+      },
+      {
+        type: 'paragraph',
+        content:
+          'For Outlook.com, you get a published link instead. Go to <strong>Settings → Calendar → Shared calendars</strong>, publish your calendar, and copy the ICS link. Open that link in a browser, then save the file it gives you.',
+      },
+      { type: 'heading', content: 'TimeTree', level: 3, id: 'timetree' },
+      {
+        type: 'paragraph',
+        content:
+          'TimeTree has no export of its own. A community tool called <strong>TimeTree-Exporter</strong> can write your calendar to an <code>.ics</code> file. It is <strong>unofficial</strong>, it is not made by TimeTree or by beanies.family, and it asks for your TimeTree password. That happens on your own computer, and beanies never sees it.',
+      },
+      {
+        type: 'steps',
+        content: '',
+        items: [
+          'Find TimeTree-Exporter on GitHub and follow its instructions on your computer',
+          'Sign in to TimeTree when the tool asks',
+          'Let it write the <code>.ics</code> file, then import that file here',
+        ],
+      },
+      { type: 'heading', content: 'Cozi', level: 3, id: 'cozi' },
+      {
+        type: 'paragraph',
+        content:
+          'Cozi gives you a calendar feed link rather than a file. Open the link in a browser and save the result as a file.',
+      },
+      {
+        type: 'steps',
+        content: '',
+        items: [
+          'In Cozi, go to <strong>Settings → Shared Cozi Calendars</strong>',
+          'Copy the calendar link for the calendar you want',
+          'Paste it into a browser. It downloads, or shows the calendar text',
+          'If it shows text, save the page as a file ending in <code>.ics</code>',
+        ],
+      },
+      { type: 'heading', content: 'Good to know', level: 2, id: 'good-to-know' },
+      {
+        type: 'list',
+        content: '',
+        items: [
+          'beanies looks inside the file, so it does not matter what the file is called.',
+          'A file from another app is only as good as that app’s export. If an app writes a fresh identity for every event each time you export, importing a second export of it can bring in doubles.',
+          'Very large files are refused with a plain message. Choose a shorter look-back, or export one calendar at a time.',
+        ],
+      },
+      { type: 'heading', content: 'What’s next?', level: 2, id: 'whats-next' },
+      {
+        type: 'list',
+        content: '',
+        items: [
+          '<a href="/help/features/import-your-google-calendar">Import your Google Calendar</a>: the one-time import straight from Google',
+          '<a href="/help/security/google-calendar-sync">How beanies Syncs Your Activities to Google Calendar</a>: how your activities reach your calendar',
+        ],
       },
     ],
   },

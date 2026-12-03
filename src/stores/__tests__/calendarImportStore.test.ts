@@ -50,9 +50,11 @@ const clientCalls: string[] = [];
 const client = new Proxy({} as Record<string, unknown>, {
   get(_t, prop: string) {
     if (prop === 'listEventsForImport') {
-      return (...args: unknown[]) => {
+      return async (...args: unknown[]) => {
         clientCalls.push('listEventsForImport');
-        return listEventsForImportMock(...args);
+        // The mocks below return the event list; the client returns `{ events, truncated }`.
+        const events = await listEventsForImportMock(...args);
+        return Array.isArray(events) ? { events, truncated: false } : events;
       };
     }
     if (prop === 'listInstances') {

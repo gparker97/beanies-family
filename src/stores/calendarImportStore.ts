@@ -282,9 +282,23 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
 
       for (const cal of chosen) {
         try {
-          const events = await client.listEventsForImport(id, cal.id, timeMin, timeMax, {
-            includeMeetingUrl,
-          });
+          const { events, truncated: readTruncated } = await client.listEventsForImport(
+            id,
+            cal.id,
+            timeMin,
+            timeMax,
+            { includeMeetingUrl }
+          );
+          if (readTruncated) {
+            // Unchanged behaviour: the review still offers what was read (and the row cap
+            // is far below the page cap). Logged so a short review list is explainable.
+            logEvent({
+              level: 'warn',
+              surface: SURFACE,
+              message: 'import_calendar_truncated',
+              context: { action: 'import_calendar_truncated', error_code: 'truncated' },
+            });
+          }
           sources.push({
             connectionId: id,
             calendarId: cal.id,

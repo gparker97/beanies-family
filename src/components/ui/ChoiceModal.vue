@@ -11,8 +11,10 @@ import BeanieIcon from '@/components/ui/BeanieIcon.vue';
 
 export interface ChoiceOption {
   id: string;
-  /** BeanieIcon name. */
-  icon: string;
+  /** BeanieIcon name. Ignored when `mark` is given. */
+  icon?: string;
+  /** A short glyph drawn in the squircle instead of an icon (a provider mark such as "G"). */
+  mark?: string;
   label: string;
   description?: string;
 }
@@ -42,7 +44,19 @@ const emit = defineEmits<{
         <div
           class="dark:bg-surface-overlay flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--tint-slate-5)]"
         >
-          <BeanieIcon :name="opt.icon" size="md" class="text-[var(--color-text)] opacity-50" />
+          <span
+            v-if="opt.mark"
+            class="font-outfit text-secondary-500 dark:text-ink-soft text-base font-bold"
+            aria-hidden="true"
+          >
+            {{ opt.mark }}
+          </span>
+          <BeanieIcon
+            v-else-if="opt.icon"
+            :name="opt.icon"
+            size="md"
+            class="text-[var(--color-text)] opacity-50"
+          />
         </div>
 
         <!-- Label + optional description -->
@@ -55,6 +69,8 @@ const emit = defineEmits<{
           </p>
         </div>
       </button>
+      <!-- Optional closing line (for example an alternative path), below the choices. -->
+      <slot name="footer" />
     </div>
   </BaseModal>
 </template>

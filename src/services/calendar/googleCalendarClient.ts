@@ -844,6 +844,13 @@ export function createGoogleCalendarClient(tokenProvider: TokenProvider): Calend
 
     async listEventsForImport(connectionId, calendarId, timeMinIso, timeMaxIso, options = {}) {
       const withMeeting = options.includeMeetingUrl === true;
+      // The calendar file import's duplicate check (`allEventTypes`). It reads EVERY event
+      // type, because a file exported from Google carries out-of-office, focus-time and
+      // from-Gmail events, and one the check cannot see would be pushed back as a copy. It
+      // does NOT ask for deleted items: its planner discards canceled items, and tombstones
+      // count toward the page cap. It asks for `iCalUID`, the event's UID it matches on.
+      // The Google one-time import's request is exactly as before this option existed.
+      const fileCheck = options.allEventTypes === true;
       const params = new URLSearchParams({
         timeMin: timeMinIso,
         timeMax: timeMaxIso,
@@ -853,20 +860,24 @@ export function createGoogleCalendarClient(tokenProvider: TokenProvider): Calend
         // master whose DTSTART is in the past when any instance falls in the
         // window, which is how a long-running series is importable at all.
         singleEvents: 'false',
-        // TRUE, deliberately, and NOT a copy-paste slip from listEventTimes.
-        // Deleting one occurrence in Google's own UI does NOT add an EXDATE to
-        // the master: Google writes a separate event carrying `recurringEventId`
-        // and `status:'cancelled'`. With showDeleted=false those never arrive,
-        // so the EXDATE refusal in `parseRrule` would almost never fire for a
-        // series authored in Google, and beanies would adopt a series showing
-        // occurrences the family deliberately removed. The planner uses these
-        // cancelled instances to detect exactly that; they are never imported.
-        showDeleted: 'true',
-        // Google returns Working Location, Out-of-office and Focus-time events
-        // by default. Those are synthetic, the signed-in user is their creator,
-        // and they recur daily, so without this filter a review list fills with
-        // "Home"/"Office" rows, ticked, ahead of the family's real events.
-        eventTypes: 'default',
+        ...(fileCheck
+          ? {}
+          : {
+              // TRUE, deliberately, and NOT a copy-paste slip from listEventTimes.
+              // Deleting one occurrence in Google's own UI does NOT add an EXDATE to
+              // the master: Google writes a separate event carrying `recurringEventId`
+              // and `status:'cancelled'`. With showDeleted=false those never arrive,
+              // so the EXDATE refusal in `parseRrule` would almost never fire for a
+              // series authored in Google, and beanies would adopt a series showing
+              // occurrences the family deliberately removed. The planner uses these
+              // cancelled instances to detect exactly that; they are never imported.
+              showDeleted: 'true',
+              // Google returns Working Location, Out-of-office and Focus-time events
+              // by default. Those are synthetic, the signed-in user is their creator,
+              // and they recur daily, so without this filter a review list fills with
+              // "Home"/"Office" rows, ticked, ahead of the family's real events.
+              eventTypes: 'default',
+            }),
         maxResults: '250',
         // The import's mask, deliberately WIDER than the clash-nudge read's. It
         // requests what an activity needs and nothing more. `attendees` is absent
@@ -876,11 +887,12 @@ export function createGoogleCalendarClient(tokenProvider: TokenProvider): Calend
         // `nextPageToken` MUST be included or paging stops after page 1.
         // `MEETING_FIELDS` (#150 P4) are requested ONLY with `includeMeetingUrl`
         // (`locationLinksEnabled()`), for the one derived `meetingUrl`.
-        fields: `nextPageToken,items(id,summary,description,location,start,end,recurrence,status,recurringEventId,organizer(self),creator(self)${meetingMask(withMeeting)})`,
+        fields: `nextPageToken,items(id,${fileCheck ? 'iCalUID,' : ''}summary,description,location,start,end,recurrence,status,recurringEventId,organizer(self),creator(self)${meetingMask(withMeeting)})`,
       });
-      const { items } = await pageAll<
-        Omit<CalendarEventFull, 'isOrganizer' | 'meetingUrl' | 'meetingUrlRejected'> &
+      const { items, truncated } = await pageAll<
+        Omit<CalendarEventFull, 'isOrganizer' | 'meetingUrl' | 'meetingUrlRejected' | 'iCalUid'> &
           GoogleMeetingFields & {
+            iCalUID?: string;
             organizer?: { self?: boolean };
             creator?: { self?: boolean };
           }
@@ -927,10 +939,11 @@ export function createGoogleCalendarClient(tokenProvider: TokenProvider): Calend
           status: it.status,
           recurringEventId: it.recurringEventId,
           isOrganizer: it.organizer?.self === true || it.creator?.self === true,
+          ...(it.iCalUID ? { iCalUid: it.iCalUID } : {}),
           ...(withMeeting ? pickMeetingUrl(it) : {}),
         });
       }
-      return out;
+      return { events: out, truncated };
     },
 
     async listEventsForView(credentialId, calendarId, timeMinIso, timeMaxIso, options = {}) {

@@ -196,62 +196,65 @@ const containerProps = computed(() => {
     </div>
 
     <template #footer>
-      <div class="flex items-center gap-3">
-        <!-- Delete button (optional) — always leftmost. With a disabled reason it
+      <!-- A caller with its own fixed actions (the Calendars drawer) replaces the whole row. -->
+      <slot name="footer">
+        <div class="flex items-center gap-3">
+          <!-- Delete button (optional) — always leftmost. With a disabled reason it
              stays visible but inert, with the reason one tap away. -->
-        <button
-          v-if="showDelete || deleteDisabledReason"
-          type="button"
-          :aria-label="t('action.delete')"
-          class="flex h-[48px] w-[48px] flex-shrink-0 items-center justify-center rounded-[14px] text-xl transition-all duration-150 enabled:hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40"
-          style="background: rgb(239 68 68 / 8%)"
-          :disabled="isSubmitting || !!deleteDisabledReason"
-          data-testid="form-modal-delete"
-          @click="emit('delete')"
-        >
-          🗑️
-        </button>
-        <InfoHintBadge
-          v-if="deleteDisabledReason"
-          :text="deleteDisabledReason"
-          class="-ml-1 flex-shrink-0"
-          data-testid="form-modal-delete-reason"
-        />
+          <button
+            v-if="showDelete || deleteDisabledReason"
+            type="button"
+            :aria-label="t('action.delete')"
+            class="flex h-[48px] w-[48px] flex-shrink-0 items-center justify-center rounded-[14px] text-xl transition-all duration-150 enabled:hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40"
+            style="background: rgb(239 68 68 / 8%)"
+            :disabled="isSubmitting || !!deleteDisabledReason"
+            data-testid="form-modal-delete"
+            @click="emit('delete')"
+          >
+            🗑️
+          </button>
+          <InfoHintBadge
+            v-if="deleteDisabledReason"
+            :text="deleteDisabledReason"
+            class="-ml-1 flex-shrink-0"
+            data-testid="form-modal-delete-reason"
+          />
 
-        <!-- Extra footer actions (slot) -->
-        <slot name="footer-start" />
+          <!-- Extra footer actions (slot) -->
+          <slot name="footer-start" />
 
-        <!-- Save button -->
-        <button
-          type="button"
-          class="font-outfit flex-1 rounded-[16px] py-3.5 text-sm font-bold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50"
-          :class="saveClasses"
-          :disabled="saveDisabled || isSubmitting"
-          :aria-busy="isSubmitting ? 'true' : undefined"
-          :data-testid="saveTestid"
-          @click="emit('save')"
-        >
-          <span v-if="isSubmitting" class="flex items-center justify-center gap-2">
-            <svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              />
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-              />
-            </svg>
-            {{ submittingLabel || t('common.saving') }}
-          </span>
-          <span v-else>{{ saveLabel || t('action.save') }}</span>
-        </button>
-      </div>
+          <!-- Save button -->
+          <button
+            type="button"
+            class="font-outfit flex-1 rounded-[16px] py-3.5 text-sm font-bold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50"
+            :class="saveClasses"
+            :disabled="saveDisabled || isSubmitting"
+            :aria-busy="isSubmitting ? 'true' : undefined"
+            :data-testid="saveTestid"
+            @click="emit('save')"
+          >
+            <span v-if="isSubmitting" class="flex items-center justify-center gap-2">
+              <svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                <circle
+                  class="opacity-25"
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  stroke="currentColor"
+                  stroke-width="4"
+                />
+                <path
+                  class="opacity-75"
+                  fill="currentColor"
+                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                />
+              </svg>
+              {{ submittingLabel || t('common.saving') }}
+            </span>
+            <span v-else>{{ saveLabel || t('action.save') }}</span>
+          </button>
+        </div>
+      </slot>
     </template>
   </component>
 </template>

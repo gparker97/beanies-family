@@ -114,6 +114,20 @@ export interface CalendarEventFull {
   meetingUrl?: string;
   /** The event offered a join link that failed the screen (counted, never shown). */
   meetingUrlRejected?: true;
+  /**
+   * The event's iCalendar UID, exactly as Google holds it (`iCalUID`). An event imported
+   * into or exported from Google keeps the same UID, which is the ONLY thing the calendar
+   * file import matches a file's event against (plan 2026-12-03): no title or time matching.
+   * A modified instance shares its master's UID.
+   */
+  iCalUid?: string;
+}
+
+/** What `listEventsForImport` read. `truncated` is true when the page cap stopped the read,
+ *  so the list is incomplete. */
+export interface ImportEventsRead {
+  events: CalendarEventFull[];
+  truncated: boolean;
 }
 
 /**
@@ -203,6 +217,17 @@ export interface ContentReadOptions {
    * with it off, no join link is fetched from Google at all. Defaults to false.
    */
   includeMeetingUrl?: boolean;
+  /**
+   * `listEventsForImport` only: read EVERY event type (no `eventTypes` filter), so
+   * out-of-office, focus-time, working-location, from-Gmail and birthday events come
+   * back too. The calendar file import's duplicate check needs them: a calendar file
+   * exported from Google carries those events, and one the check cannot see would be
+   * pushed back as a second copy. It also requests the event UID (`iCalUid`) and does
+   * not ask for deleted items (that planner discards them, and they count toward the page
+   * cap). The Google one-time import leaves this off (its review would fill with synthetic
+   * rows). Defaults to false.
+   */
+  allEventTypes?: boolean;
 }
 
 export interface CalendarClient {
@@ -314,7 +339,7 @@ export interface CalendarClient {
     timeMinIso: string,
     timeMaxIso: string,
     options?: ContentReadOptions
-  ): Promise<CalendarEventFull[]>;
+  ): Promise<ImportEventsRead>;
   /**
    * List events on a VIEW-ONLY calendar over `[timeMinIso, timeMaxIso)` (plan
    * 2026-11-17). `credentialId` is a view account id, and the pair

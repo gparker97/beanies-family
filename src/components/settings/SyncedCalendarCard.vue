@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * One synced calendar (a `CalendarConnection`) in Settings -> Google Calendar.
+ * One synced calendar (a `CalendarConnection`) in Settings -> Calendars.
  *
  * A view: it renders the connection in a `CalendarCardShell` and emits intents. The
  * drawer (`CalendarSyncSettings`) owns the confirm, the store calls, the busy state
@@ -15,7 +15,9 @@ import { computed } from 'vue';
 import BaseButton from '@/components/ui/BaseButton.vue';
 import CalendarCardShell from '@/components/settings/CalendarCardShell.vue';
 import { useTranslation } from '@/composables/useTranslation';
-import { isAccountPrimary } from '@/utils/calendar/connectEligibility';
+import { calendarConnectionTitle } from '@/utils/calendarConnectionTitle';
+import { providerMark } from '@/constants/calendarProviders';
+import { fillTemplate } from '@/utils/fillTemplate';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 import type { CalendarConnection } from '@/types/models';
 
@@ -32,6 +34,10 @@ const props = withDefaults(
     calendarName: string;
     /** Whoever can finish the account-bound sign-in (`canViewerRepair`). */
     canRepair: boolean;
+    /** `canManagePod`: Google import needs it. Sync now and Reconnect do not. */
+    canManage: boolean;
+    /** `canManagePod`, or this member connected the calendar themselves (`connectedBy`). */
+    canDisconnect: boolean;
     /** The action running on this connection, if any (its button spins, the others wait). */
     busyAction?: SyncedCalendarAction | null;
   }>(),
@@ -71,22 +77,31 @@ const busy = computed(() => props.busyAction !== null);
  * can truthfully be said. "Primary calendar" ONLY for the account's own primary
  * calendar; any other calendar whose name cannot be read says so instead.
  */
-const title = computed(() => {
-  const name = props.connection.destinationCalendarName || props.calendarName;
-  if (name) return name;
-  return t(
-    isAccountPrimary(props.connection)
-      ? 'calendarSync.primaryCalendar'
-      : 'calendarSync.calendarNameUnavailable'
-  );
-});
+const title = computed(() => calendarConnectionTitle(props.connection, props.calendarName, t));
+const accountLine = computed(() =>
+  fillTemplate(t('calendars.accountLine'), { account: props.connection.accountEmail })
+);
+// Google is the only provider today; a new one maps its `connection.provider` here.
+const mark = providerMark('google');
+
+// A hidden button is presentation; the handler refuses too, so a card that is made to
+// emit anyway (a stale tap during a permission change) still changes nothing.
+function onImport(): void {
+  if (!props.canManage) return;
+  emit('import');
+}
+function onDisconnect(): void {
+  if (!props.canDisconnect) return;
+  emit('disconnect');
+}
 </script>
 
 <template>
   <CalendarCardShell
     v-model:open="open"
     :name="title"
-    :account="connection.accountEmail"
+    :account="accountLine"
+    :mark="mark"
     :status-label="t(statusKey)"
     :status-tone="needsAttention ? 'attention' : 'neutral'"
     :data-testid="`synced-calendar-${connection.id}`"
@@ -116,22 +131,24 @@ const title = computed(() => {
         {{ t('calendarSync.action.syncNow') }}
       </BaseButton>
       <BaseButton
+        v-if="canManage"
         variant="secondary"
         size="sm"
         :loading="busyAction === 'import'"
         :disabled="busy"
         data-testid="synced-calendar-import"
-        @click="emit('import')"
+        @click="onImport"
       >
         {{ t('calendarImport.start') }}
       </BaseButton>
       <BaseButton
+        v-if="canDisconnect"
         variant="outline"
         size="sm"
         :loading="busyAction === 'disconnect'"
         :disabled="busy"
         data-testid="synced-calendar-disconnect"
-        @click="emit('disconnect')"
+        @click="onDisconnect"
       >
         {{ t('calendarSync.action.disconnect') }}
       </BaseButton>

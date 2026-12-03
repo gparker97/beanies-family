@@ -25,6 +25,7 @@ import type {
   EmergencyContact,
   CalendarConnection,
   CalendarEventLink,
+  CalendarFileImport,
   CalendarViewAccount,
   ViewedCalendar,
   DriveConnection,
@@ -152,6 +153,12 @@ export interface FamilyDocument {
    */
   calendarViewAccounts: Record<string, CalendarViewAccount>;
   viewedCalendars: Record<string, ViewedCalendar>;
+  /**
+   * Calendar file imports (plan 2026-12-03): one small record per import of a .ics file, so
+   * the batch can be listed and removed. Written only when a family uses the file import.
+   * Write surface: `calendarRepository.ts` (`createFileImportedActivities`, `removeFileImport`).
+   */
+  calendarFileImports: Record<string, CalendarFileImport>;
   settings: Settings | null;
   /**
    * Which HISTORY this document descends from — see `PodLineage` and ADR-036.
@@ -273,6 +280,7 @@ const COLLECTION_NAME_SEED: Record<CollectionName, 0> = {
   choreStarGifts: 0,
   calendarViewAccounts: 0,
   viewedCalendars: 0,
+  calendarFileImports: 0,
 };
 export const COLLECTION_NAMES = Object.keys(COLLECTION_NAME_SEED) as CollectionName[];
 

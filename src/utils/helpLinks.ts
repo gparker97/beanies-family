@@ -46,6 +46,7 @@ export const HELP_PATHS = {
   whoOwnsWhat: 'features/who-owns-what',
   connectingGoogleDrive: 'getting-started/connecting-google-drive',
   homeScreenWidgets: 'features/home-screen-widgets',
+  importCalendarFile: 'features/import-a-calendar-file',
 } as const;
 
 export type HelpPath = (typeof HELP_PATHS)[keyof typeof HELP_PATHS];
@@ -57,7 +58,11 @@ export type HelpPath = (typeof HELP_PATHS)[keyof typeof HELP_PATHS];
  * adding a surface is a deliberate edit here, next to the rule it has to obey.
  */
 export type HelpSurface =
-  'wall-setup-card' | 'who-owns-what-first-deal' | 'create-drive-failure' | 'widget-settings';
+  | 'wall-setup-card'
+  | 'who-owns-what-first-deal'
+  | 'create-drive-failure'
+  | 'widget-settings'
+  | 'calendar-file-import';
 
 /** The absolute, cross-origin url for a help article. */
 export function helpUrl(path: HelpPath): string {
@@ -90,15 +95,17 @@ export function helpUrl(path: HelpPath): string {
  * `warning`, not `critical`: a help link that will not open is an annoyance,
  * not data at risk, so it belongs in the firehose without paging Slack.
  */
-export function openHelpArticle(path: HelpPath, surface: HelpSurface): void {
+export function openHelpArticle(path: HelpPath, surface: HelpSurface, anchor?: string): void {
   logEvent({
     level: 'info',
     surface,
     message: 'help_click',
-    context: { action: 'help_click' },
+    // One article per surface still holds; a surface that links several SECTIONS of it (the
+    // calendar file import's per-app pills) says which in `detail`, a fixed section id.
+    context: { action: 'help_click', ...(anchor ? { detail: anchor } : {}) },
   });
   try {
-    openExternal(helpUrl(path));
+    openExternal(anchor ? `${helpUrl(path)}#${anchor}` : helpUrl(path));
   } catch (error) {
     reportError({
       surface,

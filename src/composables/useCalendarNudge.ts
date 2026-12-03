@@ -1,5 +1,5 @@
 /**
- * One-time "connect Google Calendar" nudge shown on the activities page to
+ * One-time "connect a calendar" nudge shown on the activities page to
  * members who haven't linked a calendar yet. Now that Google Calendar sync is an
  * official feature (2026-07-03), this gently points people at it.
  *
@@ -15,6 +15,7 @@ import { isFlagEnabled } from '@/config/flags';
 import { isDocLoaded } from '@/services/automerge/docService';
 import { useCalendarSyncStore } from '@/stores/calendarSyncStore';
 import { createPerMemberStore } from '@/composables/perMemberStore';
+import { usePermissions } from '@/composables/usePermissions';
 
 type CalendarNudgeStatus = 'pending' | 'dismissed';
 
@@ -59,17 +60,20 @@ const state = store.state;
 export function useCalendarNudge() {
   store.useMemberSync();
   const syncStore = useCalendarSyncStore();
+  const { canManagePod } = usePermissions();
 
   /**
    * Show only when: the doc has loaded (avoids a cold-load flash for an
    * already-connected family, since `connections` is [] while unloaded), the
-   * calendar feature is on (kill-switch), no calendar is connected yet, and it
-   * hasn't been dismissed.
+   * calendar feature is on (kill-switch), no calendar is connected yet, it
+   * hasn't been dismissed, and the member can act on it: connecting a calendar needs
+   * `canManagePod`, so everyone else would be pointed at a button that is not there.
    */
   const showNudge = computed(
     () =>
       isDocLoaded() &&
       isFlagEnabled('googleCalendarSync') &&
+      canManagePod.value &&
       syncStore.connections.length === 0 &&
       state.value.status === 'pending'
   );

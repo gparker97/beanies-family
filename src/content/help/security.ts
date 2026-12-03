@@ -2,7 +2,7 @@ import type { HelpArticle } from './types';
 
 // #32 Google Calendar integration — LIVE (2026-07-03). Google's OAuth verification
 // was approved and Calendar graduated from The Beanie Lab to an official
-// Settings → Google Calendar card, so this article is published on the Help Center.
+// Settings → Calendars card (named Google Calendar until 2026-12), so this article is published on the Help Center.
 const CALENDAR_SYNC_HELP_LIVE = true;
 const CALENDAR_SYNC_ARTICLE: HelpArticle = {
   slug: 'google-calendar-sync',
@@ -12,13 +12,13 @@ const CALENDAR_SYNC_ARTICLE: HelpArticle = {
     'Connect a Google calendar and your family activities appear there automatically — one-way, with beanies as the source of truth.',
   icon: '\u{1F4C5}',
   readTime: 5,
-  updatedDate: '2026-11-17',
+  updatedDate: '2026-12-03',
   sections: [
     { type: 'heading', content: 'How it works', level: 2, id: 'how-it-works' },
     {
       type: 'paragraph',
       content:
-        'Connect a Google calendar in <strong>Settings → Google Calendar</strong> and beanies pushes your family activities straight into the calendar you already use. It is <strong>one-way</strong>: beanies stays the single source of truth and your activities flow out to your calendars, never the other way around. Make every change in beanies; the calendar simply mirrors it.',
+        'Connect a Google calendar in <strong>Settings → Calendars</strong> and beanies pushes your family activities straight into the calendar you already use. It is <strong>one-way</strong>: beanies stays the single source of truth and your activities flow out to your calendars, never the other way around. Make every change in beanies; the calendar simply mirrors it.',
     },
     { type: 'heading', content: 'Why the sync is push only', level: 2, id: 'push-only' },
     {
@@ -35,7 +35,7 @@ const CALENDAR_SYNC_ARTICLE: HelpArticle = {
     {
       type: 'paragraph',
       content:
-        'In <strong>Settings → Google Calendar</strong>, tap <strong>Connect a Google Calendar</strong> (it reads <strong>Connect Another Google Calendar</strong> once one is connected). You choose which calendar beanies adds your activities to as part of connecting, then tap <strong>Connect Calendar</strong>. Once it is connected, the calendar is shown as fixed text, not a list you can change. To use a different calendar, connect another one, or disconnect this one and connect again.',
+        'In <strong>Settings → Calendars</strong>, tap <strong>Add a Calendar</strong> and choose <strong>Google Calendar</strong>. You choose which calendar beanies adds your activities to as part of connecting, then tap <strong>Connect Calendar</strong>. Connecting, disconnecting and importing need a family member who can manage the pod. Anyone can disconnect a calendar they connected themselves, and anyone can tap <strong>Sync now</strong>. Once it is connected, the calendar is shown as fixed text, not a list you can change. To use a different calendar, connect another one, or disconnect this one and connect again.',
     },
     { type: 'heading', content: 'It covers the whole family', level: 2, id: 'family-wide' },
     {
@@ -68,7 +68,7 @@ const CALENDAR_SYNC_ARTICLE: HelpArticle = {
         'Edit an activity in beanies and the change syncs to your calendar.',
         'Change or remove just <strong>one session</strong> of a repeating activity — reschedule it, edit only that session, or delete only that session — and only that one event on your calendar updates; the rest of the series stays exactly as it was.',
         'If you edit a synced event directly in Google, beanies restores its own version on the next sync, so always edit in beanies.',
-        'Disconnect a calendar any time in Settings; beanies removes the events it added and stops syncing. Your activities stay safe in beanies.',
+        'Disconnect a calendar any time in <strong>Settings → Calendars</strong> (a member who can manage the pod can disconnect any of them, and anyone can disconnect one they connected); beanies removes the events it added and stops syncing. Your activities stay safe in beanies.',
       ],
     },
     {
@@ -97,7 +97,7 @@ const CALENDAR_SYNC_ARTICLE: HelpArticle = {
     {
       type: 'paragraph',
       content:
-        'Reconnecting is <strong>one tap on any device</strong> — your phone, the installed app, or a desktop browser all work the same way. Tap <strong>Reconnect</strong> on the prompt (or open <strong>Settings → Google Calendar</strong>, tap the calendar to open it, and tap Reconnect there), approve access with Google, and syncing resumes on its own. The prompt and the notification clear themselves the moment the connection recovers.',
+        'Reconnecting is <strong>one tap on any device</strong> — your phone, the installed app, or a desktop browser all work the same way. Tap <strong>Reconnect</strong> on the prompt (or open <strong>Settings → Calendars</strong>, tap the calendar to open it, and tap Reconnect there), approve access with Google, and syncing resumes on its own. The prompt and the notification clear themselves the moment the connection recovers.',
     },
     {
       type: 'paragraph',
@@ -108,6 +108,11 @@ const CALENDAR_SYNC_ARTICLE: HelpArticle = {
       type: 'paragraph',
       content:
         'Reconnecting is completely safe: beanies stays the single source of truth, nothing in your calendar is deleted, and your family’s activities are untouched. It simply hands beanies a fresh key to keep pushing your schedule out.',
+    },
+    {
+      type: 'paragraph',
+      content:
+        'Bringing events from another app? See <a href="/help/features/import-a-calendar-file">Import a Calendar File</a>. Connect your Google calendar first, so the imported events are checked against it and never added twice.',
     },
     {
       type: 'infoBox',
@@ -133,7 +138,7 @@ const CLASH_NUDGE_ARTICLE: HelpArticle = {
     'beanies can gently warn you when a family activity overlaps something on a connected calendar — reading only when your events are, never what they are.',
   icon: '\u{1F4C5}',
   readTime: 3,
-  updatedDate: '2026-11-23',
+  updatedDate: '2026-12-03',
   sections: [
     { type: 'heading', content: 'What it does', level: 2, id: 'what-it-does' },
     {
@@ -167,7 +172,7 @@ const CLASH_NUDGE_ARTICLE: HelpArticle = {
     {
       type: 'paragraph',
       content:
-        'The warning is on by default once a calendar is connected. Turn it off any time in <strong>Settings → Google Calendar</strong> — the warnings disappear and beanies stops reading your event times.',
+        'The warning is on by default once a calendar is connected. Turn it off any time in <strong>Settings → Calendars</strong> — the warnings disappear and beanies stops reading your event times.',
     },
     {
       type: 'infoBox',

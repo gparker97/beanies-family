@@ -39,6 +39,7 @@ function mountCard(
     accountEmail: string | null;
     state: ViewCalendarState | null;
     canManage: boolean;
+    canDisconnect: boolean;
     canReconnect: boolean;
     busyAction: 'reconnect' | 'disconnect' | null;
     open: boolean;
@@ -83,7 +84,7 @@ describe('ViewedCalendarCard', () => {
   it('shows the name, who it is shared with and that it is connected, with no state line', () => {
     const wrapper = mountCard();
     expect(wrapper.text()).toContain("Grandma's calendar");
-    expect(wrapper.text()).toContain('calendarView.card.sharedWith');
+    expect(wrapper.text()).toContain('calendars.accountLine.shared');
     expect(wrapper.text()).toContain('calendarView.card.connected');
     expect(wrapper.find('[data-testid="viewed-calendar-state"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('calendarView.card.inWidgetsHint');
@@ -220,7 +221,7 @@ describe('ViewedCalendarCard', () => {
   it('the row asks the drawer to open it', async () => {
     const wrapper = mountCard({ open: false });
     expect(wrapper.get('[data-testid="calendar-card-account"]').text()).toBe(
-      'calendarView.card.sharedWith'
+      'calendars.accountLine.shared'
     );
     await wrapper.get('[data-testid="calendar-card-toggle"]').trigger('click');
     expect(wrapper.emitted('update:open')).toEqual([[true]]);
@@ -251,6 +252,13 @@ describe('ViewedCalendarCard', () => {
     await wrapper.findAll('.swatch')[2]!.trigger('click');
     expect(wrapper.emitted('update')).toBeUndefined();
     expect(wrapper.emitted('disconnect')).toBeUndefined();
+  });
+
+  it('a member who connected the account can still disconnect it, and nothing else', async () => {
+    const wrapper = mountCard({ canManage: false, canDisconnect: true });
+    expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined();
+    await wrapper.get('[data-testid="viewed-calendar-disconnect"]').trigger('click');
+    expect(wrapper.emitted('disconnect')).toHaveLength(1);
   });
 
   it('waits while an action runs on the card', async () => {

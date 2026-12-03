@@ -23,7 +23,7 @@ import type { PushHashContext } from './activityToGoogleEvent';
  * most beanies may ever do is forget about it (unlink). Reconcile, disconnect
  * and a destination-calendar switch all go through this.
  */
-export function beaniesMayDelete(link: CalendarEventLink): boolean {
+export function beaniesMayDelete(link: Pick<CalendarEventLink, 'origin'>): boolean {
   return link.origin === undefined;
 }
 

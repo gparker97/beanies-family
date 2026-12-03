@@ -10,6 +10,7 @@ import {
   wallClockInZone,
   zoneDisplayName,
   zonesForCountry,
+  zonedInstant,
 } from '../timeZone';
 
 // Every zone below is passed explicitly: Vitest does not pin `TZ`, and this suite is
@@ -321,5 +322,43 @@ describe('review fixes', () => {
     const { utcOffsetLabel } = await import('@/utils/timeZone');
     expect(utcOffsetLabel('Not/AZone')).toBe('');
     expect(utcOffsetLabel('Asia/Singapore', new Date('2026-10-06T00:00:00Z'))).toBe('GMT+08:00');
+  });
+});
+
+describe('zonedInstant (moved from flightStatus/window, shared with the calendar file import)', () => {
+  it('reads a wall clock in the given zone, across offsets', () => {
+    expect(zonedInstant('2026-12-13', '17:00', 'Asia/Singapore')).toBe(
+      Date.parse('2026-12-13T09:00:00Z')
+    );
+    expect(zonedInstant('2026-07-01', '09:00', 'America/Los_Angeles')).toBe(
+      Date.parse('2026-07-01T16:00:00Z')
+    );
+    expect(zonedInstant('2026-01-05', '10:00', 'UTC')).toBe(Date.parse('2026-01-05T10:00:00Z'));
+  });
+
+  it('settles daylight-saving edges', () => {
+    // 2026-03-08 02:30 does not exist in New York (clocks jump 02:00 -> 03:00). The two
+    // passes settle on 06:30Z (01:30 EST), an hour BEFORE the gap. Pinned as observed: the
+    // doc comment's "lands on the next valid one" does not match it.
+    expect(zonedInstant('2026-03-08', '02:30', 'America/New_York')).toBe(
+      Date.parse('2026-03-08T06:30:00Z')
+    );
+    // The day after, a normal EDT wall clock.
+    expect(zonedInstant('2026-03-09', '02:30', 'America/New_York')).toBe(
+      Date.parse('2026-03-09T06:30:00Z')
+    );
+    // The repeated hour in November resolves to one of its two instants, never null.
+    expect(zonedInstant('2026-11-01', '01:30', 'America/New_York')).not.toBeNull();
+  });
+
+  it('is the same function window.ts re-exports', async () => {
+    const window = await import('@/utils/flightStatus/window');
+    expect(window.zonedInstant).toBe(zonedInstant);
+  });
+
+  it('null for malformed input or an unknown zone', () => {
+    expect(zonedInstant('2026-13', '17:00', 'UTC')).toBeNull();
+    expect(zonedInstant('2026-12-13', '7:00', 'UTC')).toBeNull();
+    expect(zonedInstant('2026-12-13', '17:00', 'Not/AZone')).toBeNull();
   });
 });

@@ -20,6 +20,8 @@ export const getActivityById = repo.getById;
 export const createActivity = repo.create;
 export const updateActivity = repo.update;
 export const deleteActivity = repo.remove;
+/** Delete several activities in ONE Automerge change (a missing id is a no-op). */
+export const deleteActivities = repo.removeMany;
 
 export async function getActivitiesByDate(date: string): Promise<FamilyActivity[]> {
   const activities = await getAllActivities();

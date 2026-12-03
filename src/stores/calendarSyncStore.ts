@@ -47,6 +47,7 @@ import {
   createCalendarEventLink,
   updateCalendarEventLink,
   removeCalendarEventLinkById,
+  removeOrphanedCalendarEventLink,
   getCalendarEventLinksForConnection,
 } from '@/services/automerge/repositories/calendarRepository';
 import {
@@ -1033,11 +1034,14 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
           }
         }),
         // Imported events beanies did not create: forget the link, touch nothing in
-        // Google. No client call, so nothing here can fail against the network.
+        // Google. No client call, so nothing here can fail against the network. The
+        // plan judged the activity gone; a calendar file re-import since then brings it
+        // back under the same id and link id, so the removal re-checks and keeps it.
         ...plan.unlinks.map((link) => async () => {
           try {
-            await removeCalendarEventLinkById(connectionId, link.activityId);
-            changed = true;
+            if (await removeOrphanedCalendarEventLink(connectionId, link.activityId)) {
+              changed = true;
+            }
           } catch (e) {
             record(e, 'delete');
           }

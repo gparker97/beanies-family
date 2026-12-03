@@ -311,6 +311,16 @@ The Drive change probe (`remoteBaseline.ts`, `compareMarkers`) is the one compar
 - Per-family database isolation prevents cross-user data leakage
 - No cloud auth dependencies — the `.beanpod` file IS the auth database
 
+### Calendar file import
+
+A calendar file (`.ics`) is read entirely on the device (see [ADR-050](adr/050-calendar-file-import-identity-and-linked-at-creation.md)). The pipeline is pure functions under a store, the same shape as the Google one-time import and the statement import:
+
+`readCalendarFile` (size and content check) → `readIcs` (`parseIcs` tokenizer + `toImportEvents`, time-sliced on the main thread) → `applyRange` (look-back) → `planFileImport` (dedupe, drafts, remote matches) → `calendarFileImportStore` (review state) → `calendarRepository.createFileImportedActivities` (chunked; each activity and its calendar links in one change).
+
+- **Identity** is derived, never random: an activity id is a hash of the family id and the event's UID, so importing the same file twice, or on two devices, converges on the same records.
+- **No duplicates in a connected calendar**: before review, each connected calendar is read and events are matched by UID. A matched activity is written together with an `external` link in the same change, which is the only safeguard older builds honour. If a calendar cannot be read, the import waits.
+- **Removal**: each batch has a `calendarFileImports` record and stamps `importId` on its activities. Removing an import deletes only activities untouched since the import and not in use elsewhere (`planImportRemoval`).
+
 ## Observability & Diagnostics
 
 Two complementary telemetry surfaces share one enrichment/redaction core

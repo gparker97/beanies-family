@@ -15,7 +15,7 @@ const { t } = useTranslation();
 const { showNudge, dismiss } = useCalendarNudge();
 const router = useRouter();
 
-/** Open Settings → Google Calendar. router.push rejects on aborted/redirected
+/** Open Settings → Calendars. router.push rejects on aborted/redirected
  *  nav, so report rather than let it fail silently. */
 function connect(): void {
   router.push({ path: '/settings', query: { open: CALENDAR_SYNC_OPEN } }).catch((err) =>

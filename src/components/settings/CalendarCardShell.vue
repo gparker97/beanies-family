@@ -15,6 +15,7 @@
  */
 import { useId } from 'vue';
 import SmoothHeight from '@/components/ui/SmoothHeight.vue';
+import CalendarProviderMark from '@/components/settings/CalendarProviderMark.vue';
 
 withDefaults(
   defineProps<{
@@ -25,8 +26,11 @@ withDefaults(
     statusTone?: 'neutral' | 'attention';
     /** A view-only calendar's color, drawn as the hollow dot; omitted for a synced one. */
     dotColor?: string | null;
+    /** The provider mark's glyph (`calendarProviders.ts`, or the file glyph); empty hides it. */
+    mark?: string;
+    markTone?: 'provider' | 'file';
   }>(),
-  { account: '', statusTone: 'neutral', dotColor: null }
+  { account: '', statusTone: 'neutral', dotColor: null, mark: '', markTone: 'provider' }
 );
 
 const open = defineModel<boolean>('open', { default: false });
@@ -44,6 +48,7 @@ const bodyId = useId();
       data-testid="calendar-card-toggle"
       @click="open = !open"
     >
+      <CalendarProviderMark v-if="mark" :mark="mark" :tone="markTone" />
       <span
         v-if="dotColor"
         class="view-only-dot h-3 w-3 shrink-0 rounded-full border-2"

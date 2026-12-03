@@ -9671,8 +9671,8 @@ const STRING_DEFS = {
   },
   'planner.addActivity': { en: 'Add Activity', beanie: 'new activity' },
   'planner.calendarNudge.title': {
-    en: 'See these in Google Calendar too',
-    beanie: 'see these in google calendar too',
+    en: 'See these in your calendar too',
+    beanie: 'see these in your calendar too',
   },
   'planner.calendarNudge.subtitle': {
     en: "Link your calendar and your family's plans show up there automatically.",
@@ -9811,6 +9811,15 @@ const STRING_DEFS = {
   'planner.inactiveActivities': { en: 'Inactive Activities', beanie: 'inactive activities' },
   'planner.noInactive': { en: 'No inactive activities', beanie: 'no inactive activities' },
   'planner.showInactive': { en: 'Show inactive', beanie: 'show inactive' },
+  // Inactive Activities list: skipped dates folded under their series
+  'planner.inactive.skipped.one': {
+    en: '{count} skipped date',
+    beanie: '{count} skipped date',
+  },
+  'planner.inactive.skipped.other': {
+    en: '{count} skipped dates',
+    beanie: '{count} skipped dates',
+  },
   'planner.comingSoon': { en: 'Coming soon', beanie: 'coming soon' },
   'planner.tasksDue': { en: 'Tasks Due', beanie: 'tasks due' },
   'planner.allDay': { en: 'All Day', beanie: 'all day' },
@@ -13089,10 +13098,517 @@ const STRING_DEFS = {
     beanie: 'how ai handles your beans',
   },
   // #32 Google Calendar integration
-  'settings.card.calendarSync': { en: 'Google Calendar', beanie: 'google calendar' },
+  'settings.card.calendarSync': { en: 'Calendars', beanie: 'calendars' },
   'settings.card.calendarSyncDesc': {
-    en: 'Push your activities to your calendars',
-    beanie: 'push your beans to your calendars',
+    en: 'Connect a calendar or import events',
+    beanie: 'connect a calendar or import events',
+  },
+  // Calendars area (Settings, 2026-12-03): the provider-neutral home for connected calendars and imports
+  'calendars.empty.title': {
+    en: 'Bring your calendar along',
+    beanie: 'bring your calendar along',
+  },
+  'calendars.empty.body': {
+    en: 'Connect a calendar to keep it in step with your family activities, or import events from a file to move in for good.',
+    beanie:
+      'connect a calendar to keep it in step with your family activities, or import events from a file to move in for good.',
+  },
+  'calendars.action.add': {
+    en: 'Add a Calendar',
+    beanie: 'add a calendar',
+  },
+  'calendars.action.import': {
+    en: 'Import Events',
+    beanie: 'import events',
+  },
+  'calendars.addChooser.title': {
+    en: 'Which Calendar Do You Use?',
+    beanie: 'which calendar do you use?',
+  },
+  'calendars.addChooser.fileLine': {
+    en: 'Use something else? You can still bring your events in.',
+    beanie: 'use something else? you can still bring your events in.',
+  },
+  'calendars.addChooser.fileLink': {
+    en: 'Import from a calendar file',
+    beanie: 'import from a calendar file',
+  },
+  'calendars.provider.google.name': {
+    en: 'Google Calendar',
+    beanie: 'google calendar',
+  },
+  'calendars.provider.google.desc': {
+    en: 'Send family activities to it, or view it here.',
+    beanie: 'send family activities to it, or view it here.',
+  },
+  'calendars.importChooser.title': {
+    en: 'Import Events',
+    beanie: 'import events',
+  },
+  'calendars.importChooser.file.name': {
+    en: 'From a calendar file',
+    beanie: 'from a calendar file',
+  },
+  'calendars.importChooser.file.desc': {
+    en: 'An .ics file exported from Apple Calendar, Outlook, TimeTree, Cozi or any other app.',
+    beanie: 'an .ics file exported from apple calendar, outlook, timetree, cozi or any other app.',
+  },
+  'calendars.importChooser.google.name': {
+    en: 'From Google Calendar: {name}',
+    beanie: 'from google calendar: {name}',
+  },
+  'calendars.importChooser.google.desc': {
+    en: 'Copy events from this calendar into beanies.family once.',
+    beanie: 'copy events from this calendar into beanies.family once.',
+  },
+  'calendars.importChooser.connectFirst.name': {
+    en: 'Connect Google Calendar first',
+    beanie: 'connect google calendar first',
+  },
+  'calendars.importChooser.connectFirst.desc': {
+    en: 'Then you can import its events.',
+    beanie: 'then you can import its events.',
+  },
+  'calendars.accountLine': {
+    en: 'Google Calendar, {account}',
+    beanie: 'google calendar, {account}',
+  },
+  'calendars.accountLine.shared': {
+    en: 'Google Calendar, shared with {account}',
+    beanie: 'google calendar, shared with {account}',
+  },
+  'calendars.readOnly': {
+    en: 'Only family members who manage the pod can add calendars or import events. Ask {names}.',
+    beanie:
+      'only family members who manage the pod can add calendars or import events. ask {names}.',
+  },
+  'calendars.readOnly.noNames': {
+    en: 'Only family members who manage the pod can add calendars or import events.',
+    beanie: 'only family members who manage the pod can add calendars or import events.',
+  },
+  'calendars.summary.connected.one': {
+    en: '{count} connected',
+    beanie: '{count} connected',
+  },
+  'calendars.summary.connected.other': {
+    en: '{count} connected',
+    beanie: '{count} connected',
+  },
+  'calendars.summary.imports.one': {
+    en: '{count} import',
+    beanie: '{count} import',
+  },
+  'calendars.summary.imports.other': {
+    en: '{count} imports',
+    beanie: '{count} imports',
+  },
+  // Calendar file import (.ics, plan 2026-12-03): the import store's messages and the
+  // cannot-import reasons. Important surface: beanie values keep the real nouns.
+  'calendarFile.error.notCalendar': {
+    en: "This doesn't look like a calendar file. If it came from Google, unzip it first and choose the .ics file inside.",
+    beanie:
+      "this doesn't look like a calendar file. if it came from google, unzip it first and choose the .ics file inside.",
+  },
+  'calendarFile.error.empty': {
+    en: 'This calendar file has no events in it.',
+    beanie: 'this calendar file has no events in it.',
+  },
+  'calendarFile.error.tooLarge': {
+    en: 'This calendar file is too large to import. Try exporting a shorter date range.',
+    beanie: 'this calendar file is too large to import. try exporting a shorter date range.',
+  },
+  'calendarFile.error.unreadable': {
+    en: "This calendar file couldn't be read. Try exporting it again.",
+    beanie: "this calendar file couldn't be read. try exporting it again.",
+  },
+  'calendarFile.error.picker': {
+    en: "The file picker couldn't open. Please try again.",
+    beanie: "the file picker couldn't open. please try again.",
+  },
+  'calendarFile.error.generic': {
+    en: 'Something went wrong while getting your events ready. Nothing was saved. Please choose the file again.',
+    beanie:
+      'something went wrong while getting your events ready. nothing was saved. please choose the file again.',
+  },
+  'calendarFile.error.tooMany': {
+    en: "That's more than {max} events for one import. Choose a shorter look-back or untick some events.",
+    beanie:
+      "that's more than {max} events for one import. choose a shorter look-back or untick some events.",
+  },
+  'calendarFile.error.calendarUnreadable': {
+    en: "We couldn't check {calendar} (connected by {name}) for events that are already there, so nothing will be imported yet. Try again, reconnect it, or disconnect it.",
+    beanie:
+      "we couldn't check {calendar} (connected by {name}) for events that are already there, so nothing will be imported yet. try again, reconnect it, or disconnect it.",
+  },
+  'calendarFile.error.calendarUnreadableNoName': {
+    en: "We couldn't check {calendar} for events that are already there, so nothing will be imported yet. Try again, reconnect it, or disconnect it.",
+    beanie:
+      "we couldn't check {calendar} for events that are already there, so nothing will be imported yet. try again, reconnect it, or disconnect it.",
+  },
+  'calendarFile.error.partial': {
+    en: '{saved} of {total} events saved. Choose the same file again to finish.',
+    beanie: '{saved} of {total} events saved. choose the same file again to finish.',
+  },
+  'calendarFile.error.unverified': {
+    en: "Your events were saved but are taking a moment to show up. It's safe to import the same file again if any are missing.",
+    beanie:
+      "your events were saved but are taking a moment to show up. it's safe to import the same file again if any are missing.",
+  },
+  'calendarFile.reason.unsupportedRepeat': {
+    en: "Repeats beanies.family Can't Follow",
+    beanie: "repeats beanies.family can't follow",
+  },
+  'calendarFile.reason.canceled': {
+    en: 'Was Canceled',
+    beanie: 'was canceled',
+  },
+  'calendarFile.reason.noStart': {
+    en: 'No Start Date',
+    beanie: 'no start date',
+  },
+  'calendarFile.reason.unreadableTimes': {
+    en: 'Unreadable Dates or Times',
+    beanie: 'unreadable dates or times',
+  },
+  'calendarFile.remove.failed': {
+    en: "That import couldn't be removed. Nothing was changed. Please try again.",
+    beanie: "that import couldn't be removed. nothing was changed. please try again.",
+  },
+  // Calendar file import UI (P4, plan 2026-12-03): the modal, the review, the Imported group.
+  'calendars.group.imported': {
+    en: 'Imported',
+    beanie: 'imported',
+  },
+  'calendars.imported.status': {
+    en: 'Imported',
+    beanie: 'imported',
+  },
+  'calendars.imported.account.one': {
+    en: '1 event, imported {date} by {name}',
+    beanie: '1 event, imported {date} by {name}',
+  },
+  'calendars.imported.account.other': {
+    en: '{count} events, imported {date} by {name}',
+    beanie: '{count} events, imported {date} by {name}',
+  },
+  'calendars.imported.accountNoName.one': {
+    en: '1 event, imported {date}',
+    beanie: '1 event, imported {date}',
+  },
+  'calendars.imported.accountNoName.other': {
+    en: '{count} events, imported {date}',
+    beanie: '{count} events, imported {date}',
+  },
+  'calendars.imported.body': {
+    en: 'These are ordinary beanies.family activities now. Removing the import deletes the ones nobody has changed since.',
+    beanie:
+      'these are ordinary beanies.family activities now. removing the import deletes the ones nobody has changed since.',
+  },
+  'calendars.imported.remove': {
+    en: 'Remove This Import',
+    beanie: 'remove this import',
+  },
+  'calendarFile.title': {
+    en: 'Import from a Calendar File',
+    beanie: 'import from a calendar file',
+  },
+  'calendarFile.drop.title': {
+    en: 'Drop your calendar file here',
+    beanie: 'drop your calendar file here',
+  },
+  'calendarFile.drop.body': {
+    en: 'The file name ends in .ics. Nothing is saved until you have looked it over.',
+    beanie: 'the file name ends in .ics. nothing is saved until you have looked it over.',
+  },
+  'calendarFile.drop.choose': {
+    en: 'Choose a File',
+    beanie: 'choose a file',
+  },
+  'calendarFile.howTo': {
+    en: 'How Do I Get This File From...',
+    beanie: 'how do i get this file from...',
+  },
+  'calendarFile.app.apple': {
+    en: 'Apple Calendar',
+    beanie: 'apple calendar',
+  },
+  'calendarFile.app.outlook': {
+    en: 'Outlook',
+    beanie: 'outlook',
+  },
+  'calendarFile.app.timetree': {
+    en: 'TimeTree',
+    beanie: 'timetree',
+  },
+  'calendarFile.app.cozi': {
+    en: 'Cozi',
+    beanie: 'cozi',
+  },
+  'calendarFile.reading': {
+    en: 'Reading your calendar file',
+    beanie: 'reading your calendar file',
+  },
+  'calendarFile.checking': {
+    en: 'Checking your connected calendars so nothing is added twice',
+    beanie: 'checking your connected calendars so nothing is added twice',
+  },
+  'calendarFile.review.title': {
+    en: 'Review Your Events',
+    beanie: 'review your events',
+  },
+  'calendarFile.review.lookBack': {
+    en: 'Past Events to Bring In',
+    beanie: 'past events to bring in',
+  },
+  'calendarFile.review.months': {
+    en: '{count} months',
+    beanie: '{count} months',
+  },
+  'calendarFile.review.who': {
+    en: 'Who Are These For?',
+    beanie: 'who are these for?',
+  },
+  'calendarFile.tab.import': {
+    en: 'Will Import',
+    beanie: 'will import',
+  },
+  'calendarFile.tab.already': {
+    en: 'Already Here',
+    beanie: 'already here',
+  },
+  'calendarFile.tab.cannot': {
+    en: "Can't Import",
+    beanie: "can't import",
+  },
+  'calendarFile.review.search': {
+    en: 'Search events',
+    beanie: 'search events',
+  },
+  'calendarFile.review.monthCount.one': {
+    en: '1 event',
+    beanie: '1 event',
+  },
+  'calendarFile.review.monthCount.other': {
+    en: '{count} events',
+    beanie: '{count} events',
+  },
+  'calendarFile.review.noMatches': {
+    en: 'No events match your search.',
+    beanie: 'no events match your search.',
+  },
+  'calendarFile.review.noneToImport': {
+    en: "Nothing new to import. Everything in this file is already here or can't be imported.",
+    beanie: "nothing new to import. everything in this file is already here or can't be imported.",
+  },
+  'calendarFile.review.noneAlready': {
+    en: 'None of these events are in beanies.family yet.',
+    beanie: 'none of these events are in beanies.family yet.',
+  },
+  'calendarFile.review.noneCannot': {
+    en: 'Every event in range can be imported.',
+    beanie: 'every event in range can be imported.',
+  },
+  'calendarFile.review.categoryAria': {
+    en: 'Change category, now {category}',
+    beanie: 'change category, now {category}',
+  },
+  'calendarFile.review.categoryTitle': {
+    en: 'Choose a Category',
+    beanie: 'choose a category',
+  },
+  'calendarFile.review.outOfRange.one': {
+    en: '1 event older than {months} months is left out.',
+    beanie: '1 event older than {months} months is left out.',
+  },
+  'calendarFile.review.outOfRange.other': {
+    en: '{count} events older than {months} months are left out.',
+    beanie: '{count} events older than {months} months are left out.',
+  },
+  'calendarFile.review.incomplete': {
+    en: 'This file seems to stop partway through, so some events may be missing. Try downloading it again.',
+    beanie:
+      'this file seems to stop partway through, so some events may be missing. try downloading it again.',
+  },
+  'calendarFile.review.zoneGuessed.one': {
+    en: "1 event uses a time zone beanies.family doesn't know, so its time was read as your home time.",
+    beanie:
+      "1 event uses a time zone beanies.family doesn't know, so its time was read as your home time.",
+  },
+  'calendarFile.review.zoneGuessed.other': {
+    en: "{count} events use a time zone beanies.family doesn't know, so their times were read as your home time.",
+    beanie:
+      "{count} events use a time zone beanies.family doesn't know, so their times were read as your home time.",
+  },
+  'calendarFile.review.googleNote': {
+    en: 'Events from the last 30 days and later are also added to your connected Google calendar, like any activity. Ones already there are matched, not added twice.',
+    beanie:
+      'events from the last 30 days and later are also added to your connected google calendar, like any activity. ones already there are matched, not added twice.',
+  },
+  'calendarFile.review.summary': {
+    en: '{selected} of {total} selected. You can change or delete any of them afterwards.',
+    beanie: '{selected} of {total} selected. you can change or delete any of them afterwards.',
+  },
+  'calendarFile.import.one': {
+    en: 'Import 1 Event',
+    beanie: 'import 1 event',
+  },
+  'calendarFile.import.other': {
+    en: 'Import {count} Events',
+    beanie: 'import {count} events',
+  },
+  'calendarFile.reason.unsupportedRepeat.desc': {
+    en: 'For example "the last Friday of every month". They can come in as one-time events on their first date.',
+    beanie:
+      'for example "the last friday of every month". they can come in as one-time events on their first date.',
+  },
+  'calendarFile.reason.canceled.desc': {
+    en: 'The file marks them as canceled.',
+    beanie: 'the file marks them as canceled.',
+  },
+  'calendarFile.reason.noStart.desc': {
+    en: "The file doesn't say when they happen.",
+    beanie: "the file doesn't say when they happen.",
+  },
+  'calendarFile.reason.unreadableTimes.desc': {
+    en: "Their dates or times couldn't be read.",
+    beanie: "their dates or times couldn't be read.",
+  },
+  'calendarFile.reason.show': {
+    en: 'Show',
+    beanie: 'show',
+  },
+  'calendarFile.reason.hide': {
+    en: 'Hide',
+    beanie: 'hide',
+  },
+  'calendarFile.oneTime.add.one': {
+    en: 'Import 1 as One-Time',
+    beanie: 'import 1 as one-time',
+  },
+  'calendarFile.oneTime.add.other': {
+    en: 'Import {count} as One-Time',
+    beanie: 'import {count} as one-time',
+  },
+  'calendarFile.oneTime.included': {
+    en: 'Added to Will Import as one-time events.',
+    beanie: 'added to will import as one-time events.',
+  },
+  'calendarFile.oneTime.remove': {
+    en: 'Leave Them Out',
+    beanie: 'leave them out',
+  },
+  'calendarFile.importing': {
+    en: 'Importing...',
+    beanie: 'importing...',
+  },
+  'calendarFile.importing.progress': {
+    en: 'Adding {saved} of {total} events',
+    beanie: 'adding {saved} of {total} events',
+  },
+  'calendarFile.done.title.one': {
+    en: '1 Event Imported',
+    beanie: '1 event imported',
+  },
+  'calendarFile.done.title.other': {
+    en: '{count} Events Imported',
+    beanie: '{count} events imported',
+  },
+  'calendarFile.done.body': {
+    en: "They're on your family calendar now.",
+    beanie: "they're on your family calendar now.",
+  },
+  'calendarFile.done.see': {
+    en: 'See the Calendar',
+    beanie: 'see the calendar',
+  },
+  'calendarFile.tally.imported': {
+    en: 'Imported',
+    beanie: 'imported',
+  },
+  'calendarFile.tally.already': {
+    en: 'Already here',
+    beanie: 'already here',
+  },
+  'calendarFile.tally.leftOut': {
+    en: 'Left out by you',
+    beanie: 'left out by you',
+  },
+  'calendarFile.tally.cannot': {
+    en: "Couldn't import",
+    beanie: "couldn't import",
+  },
+  'calendarFile.toast.partial': {
+    en: 'Some events were saved',
+    beanie: 'some events were saved',
+  },
+  'calendarFile.toast.saved': {
+    en: 'Events saved',
+    beanie: 'events saved',
+  },
+  'calendarFile.toast.notImported': {
+    en: 'Nothing was imported yet',
+    beanie: 'nothing was imported yet',
+  },
+  'calendarFile.toast.rechecked': {
+    en: 'Your connected calendars changed, so they were checked again. Look over the list, then import.',
+    beanie:
+      'your connected calendars changed, so they were checked again. look over the list, then import.',
+  },
+  'calendarFile.toast.nothing': {
+    en: 'Tick at least one event to import.',
+    beanie: 'tick at least one event to import.',
+  },
+  'calendarFile.remove.title': {
+    en: 'Remove This Import?',
+    beanie: 'remove this import?',
+  },
+  'calendarFile.remove.message': {
+    en: 'Events from this file that nobody has changed since are deleted. Changed ones stay.',
+    beanie: 'events from this file that nobody has changed since are deleted. changed ones stay.',
+  },
+  'calendarFile.remove.detail.remove.one': {
+    en: '1 event will be removed.',
+    beanie: '1 event will be removed.',
+  },
+  'calendarFile.remove.detail.remove.other': {
+    en: '{count} events will be removed.',
+    beanie: '{count} events will be removed.',
+  },
+  'calendarFile.remove.detail.kept.one': {
+    en: '1 that someone has changed or is using will stay.',
+    beanie: '1 that someone has changed or is using will stay.',
+  },
+  'calendarFile.remove.detail.kept.other': {
+    en: '{count} that someone has changed or is using will stay.',
+    beanie: '{count} that someone has changed or is using will stay.',
+  },
+  'calendarFile.remove.confirm': {
+    en: 'Remove Events',
+    beanie: 'remove events',
+  },
+  'calendarFile.remove.keep': {
+    en: 'Keep Them',
+    beanie: 'keep them',
+  },
+  'calendarFile.remove.done.one': {
+    en: '1 event removed',
+    beanie: '1 event removed',
+  },
+  'calendarFile.remove.done.other': {
+    en: '{count} events removed',
+    beanie: '{count} events removed',
+  },
+  'calendarFile.remove.doneKept.one': {
+    en: '1 changed event was kept.',
+    beanie: '1 changed event was kept.',
+  },
+  'calendarFile.remove.doneKept.other': {
+    en: '{count} changed events were kept.',
+    beanie: '{count} changed events were kept.',
+  },
+  'calendarFile.remove.missing': {
+    en: 'That import was already removed.',
+    beanie: 'that import was already removed.',
   },
   // The Beanie Lab — per-device opt-in to experimental/in-development features.
   'settings.beanieLab.title': { en: 'The Beanie Lab', beanie: 'the beanie lab' },
@@ -13262,9 +13778,9 @@ const STRING_DEFS = {
       'nothing was imported, and nothing in your google calendar changed. check your connection and try again.',
   },
   'calendarSync.intro': {
-    en: 'Connect a Google calendar and your family activities are pushed to it automatically. beanies stays your source of truth. Edits always happen here.',
+    en: 'Connect a calendar and your family activities are pushed to it automatically. beanies stays your source of truth. Edits always happen here.',
     beanie:
-      'connect a google calendar and your family beans are pushed to it automatically. beanies stays your source of truth. edits always happen here.',
+      'connect a calendar and your family beans are pushed to it automatically. beanies stays your source of truth. edits always happen here.',
   },
   'calendarSync.primaryCalendar': { en: 'Primary calendar', beanie: 'primary calendar' },
   // A synced calendar whose name cannot be read right now (never "Primary calendar"
@@ -13338,12 +13854,12 @@ const STRING_DEFS = {
   },
   'calendarSync.status.disconnecting': { en: 'Removing…', beanie: 'removing…' },
   'calendarSync.action.connect': {
-    en: 'Connect a Google Calendar',
-    beanie: 'connect a google calendar',
+    en: 'Connect a Calendar',
+    beanie: 'connect a calendar',
   },
   'calendarSync.action.connectAnother': {
-    en: 'Connect Another Google Calendar',
-    beanie: 'connect another google calendar',
+    en: 'Connect Another Calendar',
+    beanie: 'connect another calendar',
   },
   // The add step (CalendarConnectModal): consent, then pick the calendar.
   'calendarSync.connect.expectation': {
@@ -13383,9 +13899,9 @@ const STRING_DEFS = {
   // step's role choice, account choice and view-only sentences. Consent surface:
   // real nouns in beanie mode.
   'calendarSync.introWithView': {
-    en: 'Connect a Google calendar to send your family activities to it, or to view its events here. beanies.family never changes a calendar you only view.',
+    en: 'Connect a calendar to send your family activities to it, or to view its events here. beanies.family never changes a calendar you only view.',
     beanie:
-      'connect a google calendar to send your family activities to it, or to view its events here. beanies.family never changes a calendar you only view.',
+      'connect a calendar to send your family activities to it, or to view its events here. beanies.family never changes a calendar you only view.',
   },
   'calendarSync.group.synced': {
     en: 'Synced from beanies.family',

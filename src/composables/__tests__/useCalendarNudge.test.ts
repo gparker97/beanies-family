@@ -12,6 +12,16 @@ const h = vi.hoisted(() => ({
   flagOn: { value: true },
   docLoaded: { value: true },
   connections: { value: [] as unknown[] },
+  canManagePod: { value: true },
+}));
+vi.mock('@/composables/usePermissions', () => ({
+  usePermissions: () => ({
+    canManagePod: {
+      get value() {
+        return h.canManagePod.value;
+      },
+    },
+  }),
 }));
 
 vi.mock('@/composables/perMemberStore', () => ({
@@ -39,6 +49,7 @@ beforeEach(() => {
   h.flagOn.value = true;
   h.docLoaded.value = true;
   h.connections.value = [];
+  h.canManagePod.value = true;
   h.save.mockClear();
 });
 
@@ -54,6 +65,11 @@ describe('useCalendarNudge', () => {
 
   it('hides while the doc is not yet loaded (no cold-load flash)', () => {
     h.docLoaded.value = false;
+    expect(useCalendarNudge().showNudge.value).toBe(false);
+  });
+
+  it('hides from a member who cannot manage the pod (they could not act on it)', () => {
+    h.canManagePod.value = false;
     expect(useCalendarNudge().showNudge.value).toBe(false);
   });
 

@@ -3,7 +3,8 @@
  *
  *  1. `singleEvents=false`. A recurring series has to arrive as ONE master with its
  *     RRULE, or the import creates N copies of a weekly swim lesson.
- *  2. `showDeleted=true` + `eventTypes=default`. Google records a REMOVED occurrence
+ *  2. `showDeleted=true` + `eventTypes=default` (the Google import; the calendar file
+ *     import's check, `allEventTypes`, sends neither). Google records a REMOVED occurrence
  *     as a separate cancelled instance rather than as an EXDATE on the master, so
  *     without the first the planner cannot tell a clean weekly series from one the
  *     family has been pruning. The second keeps Working Location / OOO / Focus Time
@@ -37,18 +38,22 @@ describe('googleCalendarClient.listEventsForImport', () => {
     vi.unstubAllGlobals();
   });
 
-  async function callOnce(body: unknown = { items: [] }, includeMeetingUrl = false) {
+  async function callOnce(
+    body: unknown = { items: [] },
+    includeMeetingUrl = false,
+    allEventTypes?: boolean
+  ) {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200, body));
     vi.stubGlobal('fetch', fetchMock);
     const client = createGoogleCalendarClient(provider);
-    const out = await client.listEventsForImport(
+    const { events: out, truncated } = await client.listEventsForImport(
       'conn-1',
       'primary',
       '2026-09-11T00:00:00Z',
       '2027-09-11T00:00:00Z',
-      { includeMeetingUrl }
+      { includeMeetingUrl, ...(allEventTypes !== undefined ? { allEventTypes } : {}) }
     );
-    return { out, url: new URL(String(fetchMock.mock.calls[0][0]), 'https://x') };
+    return { out, truncated, url: new URL(String(fetchMock.mock.calls[0][0]), 'https://x') };
   }
 
   it('does NOT expand recurring events, so a series arrives as one master', async () => {
@@ -98,6 +103,52 @@ describe('googleCalendarClient.listEventsForImport', () => {
     expect(url.searchParams.get('eventTypes')).toBe('default');
   });
 
+  it('reads every event type and no deleted items for the file import check (allEventTypes)', async () => {
+    // A Google export carries out-of-office, focus-time and from-Gmail events; the file
+    // import's UID check must see them or it pushes them back as copies. Its planner
+    // discards canceled items, and tombstones would only eat into the page cap.
+    const { url } = await callOnce({ items: [] }, false, true);
+    expect(url.searchParams.has('eventTypes')).toBe(false);
+    expect(url.searchParams.has('showDeleted')).toBe(false);
+    const off = await callOnce({ items: [] }, false, false);
+    expect(off.url.searchParams.getAll('eventTypes')).toEqual(['default']);
+    expect(off.url.searchParams.getAll('showDeleted')).toEqual(['true']);
+  });
+
+  it("the Google one-time import's request is byte-for-byte what it was before the file check", async () => {
+    const mask =
+      'nextPageToken,items(id,summary,description,location,start,end,recurrence,status,recurringEventId,organizer(self),creator(self))';
+    const expected = new URLSearchParams({
+      timeMin: '2026-09-11T00:00:00Z',
+      timeMax: '2027-09-11T00:00:00Z',
+      singleEvents: 'false',
+      showDeleted: 'true',
+      eventTypes: 'default',
+      maxResults: '250',
+      fields: mask,
+    }).toString();
+    expect((await callOnce()).url.search).toBe(`?${expected}`);
+    expect((await callOnce({ items: [] }, false, false)).url.search).toBe(`?${expected}`);
+  });
+
+  it('requests and returns the event UID for the file import check only', async () => {
+    const { out, url, truncated } = await callOnce(
+      {
+        items: [
+          { id: 'a', iCalUID: 'swim-1@example.test', start: { date: '2026-09-15' } },
+          { id: 'b', start: { date: '2026-09-15' } },
+        ],
+      },
+      false,
+      true
+    );
+    expect(url.searchParams.get('fields') ?? '').toContain('iCalUID');
+    expect((await callOnce()).url.searchParams.get('fields') ?? '').not.toContain('iCalUID');
+    expect(out[0]!.iCalUid).toBe('swim-1@example.test');
+    expect(out[1]).not.toHaveProperty('iCalUid');
+    expect(truncated).toBe(false);
+  });
+
   it('flattens organizer.self into isOrganizer', async () => {
     const { out } = await callOnce({
       items: [
@@ -133,6 +184,9 @@ describe('googleCalendarClient.listEventsForImport', () => {
     expect((await callOnce()).url.searchParams.get('fields')).toBe(`${base})`);
     expect((await callOnce({ items: [] }, true)).url.searchParams.get('fields')).toBe(
       `${base},hangoutLink,conferenceData(entryPoints(entryPointType,uri)))`
+    );
+    expect((await callOnce({ items: [] }, false, true)).url.searchParams.get('fields')).toBe(
+      `${base.replace('items(id,', 'items(id,iCalUID,')})`
     );
   });
 
@@ -222,9 +276,10 @@ describe('googleCalendarClient.listEventsForImport', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const client = createGoogleCalendarClient(provider);
-    const out = await client.listEventsForImport('c', 'primary', 'a', 'b');
+    const { events: out, truncated } = await client.listEventsForImport('c', 'primary', 'a', 'b');
 
     expect(out.map((e) => e.id)).toEqual(['a', 'b']);
+    expect(truncated).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[1][0])).toContain('pageToken=p2');
   });

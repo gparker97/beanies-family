@@ -91,5 +91,8 @@ export const MIGRATION_CHANGES: Record<MigratedRootKey, string> = {
     'hW9Kg+ZWAsoBNwAIVjtOiwbh/Q4BAQAAAAUVFjQBQgJWAnACfxRjYWxlbmRhclZpZXdBY2NvdW50cwF/AH8AfwA=',
   viewedCalendars:
     'hW9KgwZAHikBMgAI126R6LyN7h8BAQAAAAUVETQBQgJWAnACfw92aWV3ZWRDYWxlbmRhcnMBfwB/AH8A',
+  // Appended 2026-12-03 with @automerge/automerge 3.5.0.
+  calendarFileImports:
+    'hW9KgxfXOtoBNgAIRtlM2OUEHZ8BAQAAAAUVFTQBQgJWAnACfxNjYWxlbmRhckZpbGVJbXBvcnRzAX8AfwB/AA==',
   // generateMigrationChanges.mjs appends new entries above this line.
 };

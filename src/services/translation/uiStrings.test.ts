@@ -66,6 +66,12 @@ describe('uiStrings', () => {
     // brand nouns and stay; the bare app name "beanies" is allowed unless it is
     // being used as a noun for data ("your beanies").
     const IMPORTANT_PREFIXES = [
+      // Calendars area (2026-12-03): connect, disconnect, import and permission copy keeps its
+      // real nouns ("calendar", "events", "file") in beanie mode.
+      'calendars.',
+      // Calendar file import (2026-12-03): file errors, the blocked check, partial saves and
+      // removal keep "calendar", "events" and "file" in beanie mode.
+      'calendarFile.',
       // Stars and rewards (#148): the refusals a parent acts on, every take-away string (what a
       // child reads when stars are taken away keeps its real nouns and only drops case), and the
       // two destructive confirms (removing a bonus entry, deleting a special reward).
@@ -343,6 +349,10 @@ const ZH_BRAND_TERMS: readonly string[] = [
   'Gemini',
   'Reddit',
   'Product Hunt',
+  // Calendar apps named by the calendar file import's "how do I get this file" pills.
+  'Outlook',
+  'TimeTree',
+  'Cozi',
   'Roth IRA',
   'Bene IRA',
   'SWIFT',

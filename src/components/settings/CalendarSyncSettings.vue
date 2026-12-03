@@ -1,9 +1,17 @@
 <script setup lang="ts">
-// Google Calendar sync settings (#32 Layer 6). Mirrors the AiSettings card→drawer
-// pattern (BeanieFormModal variant="drawer"). Lets the user connect one or more
-// Google calendars (family-wide), sync now, import, reconnect, and disconnect.
-// Standalone official feature — reached from the Settings → Google Calendar card,
-// gated on the googleCalendarSync flag (a kill-switch), not the Lab.
+// Calendars drawer (#32 Layer 6, generalised by the Calendars plan 2026-12-03).
+// Mirrors the AiSettings card→drawer pattern (BeanieFormModal variant="drawer"). Lets the
+// family connect one or more Google calendars (family-wide), sync now, import, reconnect,
+// and disconnect, and (a later package) bring events in from a calendar file.
+// Reached from the Settings → Calendars card. The card and this drawer are always
+// available; the Google rows, Google connect and the Google import sit behind the
+// googleCalendarSync flag (a kill-switch), not the Lab. With the flag off the drawer
+// skips its Google watchers at setup and offers the file import only.
+//
+// Permissions: connect, disconnect, Google import and the file import need canManagePod.
+// A member without it sees the groups read-only plus one sentence naming who to ask. Sync
+// now, the clash toggle and a connector's own Reconnect are open to every member, and a
+// member can always disconnect a calendar they connected themselves (connectedBy).
 //
 // The destination calendar is chosen once, in the add step (`CalendarConnectModal`),
 // and shown here as fixed text. There is no dropdown to switch it: to use another
@@ -23,14 +31,20 @@
 import { computed, ref, watch } from 'vue';
 import BeanieFormModal from '@/components/ui/BeanieFormModal.vue';
 import ToggleRow from '@/components/ui/ToggleRow.vue';
-import { BaseButton } from '@/components/ui';
 import { useTranslation } from '@/composables/useTranslation';
+import { uiLocale } from '@/utils/uiLocale';
+import { fillTemplate } from '@/utils/fillTemplate';
+import { calendarConnectionTitle } from '@/utils/calendarConnectionTitle';
 import { showToast } from '@/composables/useToast';
 import { confirm } from '@/composables/useConfirm';
 import { isFlagEnabled } from '@/config/flags';
 import { useCalendarSyncStore } from '@/stores/calendarSyncStore';
 import CalendarImportModal from '@/components/settings/CalendarImportModal.vue';
 import CalendarConnectModal from '@/components/settings/CalendarConnectModal.vue';
+import CalendarsActions from '@/components/settings/CalendarsActions.vue';
+import CalendarsImportedGroup from '@/components/settings/CalendarsImportedGroup.vue';
+import CalendarFileImportModal from '@/components/settings/CalendarFileImportModal.vue';
+import { useCalendarFileImports } from '@/composables/useCalendarFileImports';
 import ViewedCalendarCard from '@/components/settings/ViewedCalendarCard.vue';
 import SyncedCalendarCard, {
   type SyncedCalendarAction,
@@ -50,8 +64,14 @@ import type { CalendarConnection, CalendarViewAccount, ViewedCalendar } from '@/
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 
-const { t } = useTranslation();
+const { t, currentLanguage } = useTranslation();
 const store = useCalendarSyncStore();
+
+// The Google rows, Google connect and the Google import. A kill-switch, read once (flips
+// take effect on reload). Off: every Google watcher below is skipped at setup, the synced
+// and view-only groups are empty, and "Import events" goes straight to the file.
+const googleOn = isFlagEnabled('googleCalendarSync');
+const connections = computed<CalendarConnection[]>(() => (googleOn ? store.connections : []));
 
 // #34 clash nudge — only surfaced when its flag is on (launch-coupled with sync).
 const clashNudgeFlagOn = isFlagEnabled('calendarClashNudge');
@@ -62,7 +82,7 @@ const { canManagePod } = usePermissions();
 // View-only calendars (plan 2026-11-17). Gated at setup: with the flag off this
 // drawer never touches the view store (other readers may instantiate it; with the
 // flag off it is inert) and every computed below is empty.
-const viewFlagOn = isFlagEnabled('viewOnlyCalendars');
+const viewFlagOn = googleOn && isFlagEnabled('viewOnlyCalendars');
 const viewStore = viewFlagOn ? useCalendarViewStore() : null;
 const viewedCalendars = computed<ViewedCalendar[]>(() => viewStore?.calendars ?? []);
 const viewAccountsById = computed(
@@ -71,8 +91,55 @@ const viewAccountsById = computed(
 
 /** A sync connection or a viewed calendar: the add button reads "another", the clash toggle shows. */
 const anythingConnected = computed(
-  () => store.connections.length > 0 || viewedCalendars.value.length > 0
+  () => connections.value.length > 0 || viewedCalendars.value.length > 0
 );
+
+/** File imports brought in so far (the same list `CalendarsImportedGroup` shows). */
+const { imports: fileImports } = useCalendarFileImports();
+const importedCount = computed(() => fileImports.value.length);
+
+/** Nothing connected and nothing imported: the empty state shows instead of the intro. */
+const isEmpty = computed(() => !anythingConnected.value && importedCount.value === 0);
+
+/** Decorative glyph above the empty state (not text, so it is not translated). */
+const EMPTY_GLYPH = '🗓️';
+
+/** One flag for every manage-pod action below (the hidden buttons AND the handlers). */
+const canManage = canManagePod;
+
+/** Whoever connected the calendar may always take it back, manage-pod or not. */
+function canDisconnectAccount(account: { connectedBy?: string }): boolean {
+  if (canManagePod.value) return true;
+  const me = familyStore.currentMemberId;
+  return !!me && account.connectedBy === me;
+}
+function canDisconnectViewed(calendar: ViewedCalendar): boolean {
+  const account = viewAccountOf(calendar);
+  return !!account && canDisconnectAccount(account);
+}
+
+/** Who to ask: the owner and every member who manages the pod, in the locale's own list. */
+const managerNames = computed(() =>
+  familyStore.members
+    .filter((m) => m.role === 'owner' || m.canManagePod)
+    .map((m) => m.name)
+    .filter(Boolean)
+);
+const readOnlyNote = computed(() => {
+  const names = managerNames.value;
+  if (names.length === 0) return t('calendars.readOnly.noNames');
+  let list: string;
+  try {
+    list = new Intl.ListFormat(uiLocale(currentLanguage.value), {
+      style: 'long',
+      type: 'disjunction',
+    }).format(names);
+  } catch {
+    // Intl.ListFormat is missing on very old browsers: a plain list still reads fine.
+    list = names.join(', ');
+  }
+  return fillTemplate(t('calendars.readOnly'), { names: list });
+});
 
 /**
  * Only offer the repair to whoever can actually complete it.
@@ -150,7 +217,7 @@ const importConnectionId = ref<string | null>(null);
 const syncRowKey = (id: string) => `sync:${id}`;
 const viewRowKey = (id: string) => `view:${id}`;
 const rowKeys = computed(() => [
-  ...store.connections.map((c) => syncRowKey(c.id)),
+  ...connections.value.map((c) => syncRowKey(c.id)),
   ...viewedCalendars.value.map((c) => viewRowKey(c.id)),
 ]);
 const openRows = ref<ReadonlySet<string>>(new Set());
@@ -197,6 +264,7 @@ function openPushOnlyHelp(): void {
 }
 
 async function onImport(connection: CalendarConnection) {
+  if (!canManagePod.value) return;
   busyId.value = busyKey(connection.id, 'import');
   try {
     await useCalendarImportStore().open(connection.id);
@@ -252,7 +320,7 @@ async function resolveDestinationName(connection: CalendarConnection): Promise<v
 // a legacy name resolved here is written back to the doc, which must come from a
 // member looking at it, never from merely visiting Settings.
 watch(
-  () => (props.open ? store.connections : []),
+  () => (props.open ? connections.value : []),
   (connections) => {
     for (const c of connections) {
       if (c.destinationCalendarName || destinationNames.value[c.id]) continue;
@@ -267,17 +335,57 @@ watch(
 
 /** The add step. Open while a consent is pending, so a redirect return lands on the list. */
 const connectOpen = ref(false);
-watch(
-  () => !!store.pendingConnect || !!viewStore?.pendingViewConnect,
-  (pending) => {
-    if (pending) connectOpen.value = true;
-  },
-  { immediate: true }
+if (googleOn) {
+  watch(
+    () => !!store.pendingConnect || !!viewStore?.pendingViewConnect,
+    (pending) => {
+      if (pending) connectOpen.value = true;
+    },
+    { immediate: true }
+  );
+}
+
+/** "Add a calendar" (and the chooser's Google row): open the add step. */
+function onConnectRequested(): void {
+  if (!googleOn || !canManagePod.value) return;
+  connectOpen.value = true;
+}
+
+/** The connected Google calendars, named the way their cards name them (for the import chooser). */
+const googleCalendars = computed(() =>
+  connections.value.map((c) => ({
+    id: c.id,
+    name: calendarConnectionTitle(c, destinationNames.value[c.id] ?? '', t),
+  }))
 );
 
-const connectLabel = computed(() =>
-  t(anythingConnected.value ? 'calendarSync.action.connectAnother' : 'calendarSync.action.connect')
-);
+/** "Import events" > "From Google Calendar: <name>" opens the existing one-time import. */
+function onImportRemote(connectionId: string): void {
+  const connection = connections.value.find((c) => c.id === connectionId);
+  if (connection) void onImport(connection);
+}
+
+/** "From a calendar file": the file import modal, mounted below while this is true. */
+const fileImportOpen = ref(false);
+function onImportFile(): void {
+  if (!canManagePod.value) return;
+  fileImportOpen.value = true;
+}
+defineExpose({ fileImportOpen });
+
+/**
+ * The file import waits on a connected calendar it could not read, and offers this drawer's
+ * own Reconnect and Disconnect for it (the store says which this viewer may run). Either
+ * way the modal checks again afterwards. `store.connections`, not `connections`: the
+ * import checks every connection whatever the Google flag says.
+ */
+const fileImportModal = ref<InstanceType<typeof CalendarFileImportModal> | null>(null);
+async function onFileImportRepair(action: 'reconnect' | 'disconnect', id: string) {
+  const connection = store.connections.find((c) => c.id === id);
+  if (!connection) return;
+  await (action === 'reconnect' ? onReconnect(connection) : onDisconnect(connection));
+  await fileImportModal.value?.recheck();
+}
 
 async function onReconnect(connection: CalendarConnection) {
   busyId.value = busyKey(connection.id, 'reconnect');
@@ -373,7 +481,7 @@ async function onViewUpdate(calendar: ViewedCalendar, patch: ViewedCalendarSetti
 }
 
 async function onViewDisconnect(calendar: ViewedCalendar) {
-  if (!viewStore || !canManagePod.value) return;
+  if (!viewStore || !canDisconnectViewed(calendar)) return;
   const ok = await confirm({
     title: 'calendarView.disconnect.title',
     message: 'calendarView.disconnect.message',
@@ -428,6 +536,7 @@ async function onViewReconnect(calendar: ViewedCalendar) {
 }
 
 async function onDisconnect(connection: CalendarConnection) {
+  if (!canDisconnectAccount(connection)) return;
   const ok = await confirm({
     title: 'calendarSync.disconnect.title',
     message: 'calendarSync.disconnect.message',
@@ -484,13 +593,27 @@ async function onDisconnect(connection: CalendarConnection) {
     @save="emit('close')"
   >
     <div class="space-y-5">
-      <p class="text-secondary-400 dark:text-ink-soft text-sm leading-snug">
+      <!-- Nothing yet (and the person can act): the empty state replaces the intro. -->
+      <div
+        v-if="isEmpty && canManage"
+        class="dark:border-line-strong border-secondary-300 rounded-2xl border border-dashed px-4 py-6 text-center"
+        data-testid="calendars-empty"
+      >
+        <div class="text-3xl" aria-hidden="true">{{ EMPTY_GLYPH }}</div>
+        <p class="font-outfit text-secondary-500 dark:text-ink mt-1 text-base font-semibold">
+          {{ t('calendars.empty.title') }}
+        </p>
+        <p class="text-secondary-400 dark:text-ink-soft mx-auto mt-1 text-sm leading-snug">
+          {{ t('calendars.empty.body') }}
+        </p>
+      </div>
+      <p v-else class="text-secondary-400 dark:text-ink-soft text-sm leading-snug">
         {{ t(viewFlagOn ? 'calendarSync.introWithView' : 'calendarSync.intro') }}
       </p>
 
       <!-- Synced calendars. The heading and its "(push only)" link show with the
            flag off too: they explain the one-way sync, which is not the gated part. -->
-      <section v-if="store.connections.length > 0" class="space-y-3">
+      <section v-if="connections.length > 0" class="space-y-3">
         <div class="flex flex-wrap items-baseline gap-x-1.5">
           <h3 :class="groupHeadingClass" data-testid="calendar-sync-group-synced">
             {{ t('calendarSync.group.synced') }}
@@ -506,12 +629,14 @@ async function onDisconnect(connection: CalendarConnection) {
           </button>
         </div>
         <SyncedCalendarCard
-          v-for="connection in store.connections"
+          v-for="connection in connections"
           :key="connection.id"
           :open="isRowOpen(syncRowKey(connection.id))"
           :connection="connection"
           :calendar-name="destinationNames[connection.id] ?? ''"
           :can-repair="canRepair(connection)"
+          :can-manage="canManage"
+          :can-disconnect="canDisconnectAccount(connection)"
           :busy-action="syncBusyAction(connection.id)"
           @update:open="setRowOpen(syncRowKey(connection.id), $event)"
           @reconnect="onReconnect(connection)"
@@ -533,7 +658,8 @@ async function onDisconnect(connection: CalendarConnection) {
           :calendar="calendar"
           :account-email="viewAccountOf(calendar)?.accountEmail ?? null"
           :state="viewStore?.calendarState(calendar.id) ?? null"
-          :can-manage="canManagePod"
+          :can-manage="canManage"
+          :can-disconnect="canDisconnectViewed(calendar)"
           :can-reconnect="canReconnectView(calendar)"
           :busy-action="viewBusyAction(calendar)"
           @update:open="setRowOpen(viewRowKey(calendar.id), $event)"
@@ -542,6 +668,9 @@ async function onDisconnect(connection: CalendarConnection) {
           @reconnect="onViewReconnect(calendar)"
         />
       </section>
+
+      <!-- One row per file import, with its remove confirm (omitted when there are none). -->
+      <CalendarsImportedGroup :can-manage="canManage" :heading-class="groupHeadingClass" />
 
       <!-- Settings for every calendar (#34 clash nudge), shown once anything is connected. -->
       <section
@@ -561,12 +690,27 @@ async function onDisconnect(connection: CalendarConnection) {
         </div>
       </section>
 
-      <!-- Opens the add step (consent, then the calendar). Works on every surface:
-           popup on desktop, redirect transport on PWA/iOS/native. -->
-      <BaseButton variant="primary" data-testid="calendar-sync-connect" @click="connectOpen = true">
-        {{ connectLabel }}
-      </BaseButton>
+      <!-- A member who cannot manage the pod sees the groups above, read-only. -->
+      <p
+        v-if="!canManage"
+        class="dark:border-line-strong border-secondary-300 text-secondary-400 dark:text-ink-soft rounded-2xl border border-dashed px-4 py-3 text-sm leading-snug"
+        data-testid="calendars-read-only"
+      >
+        {{ readOnlyNote }}
+      </p>
     </div>
+
+    <!-- The two fixed actions replace the footer's Close button. A member who cannot manage
+         the pod keeps Close: there is nothing to offer. -->
+    <template v-if="canManage" #footer>
+      <CalendarsActions
+        :google-enabled="googleOn"
+        :google-calendars="googleCalendars"
+        @connect="onConnectRequested"
+        @import-remote="onImportRemote"
+        @import-file="onImportFile"
+      />
+    </template>
   </BeanieFormModal>
 
   <!-- The one-time import (#94). A sibling drawer, not nested: it has its own
@@ -586,6 +730,16 @@ async function onDisconnect(connection: CalendarConnection) {
 
   <!-- The add step: the same sibling-drawer + `v-if` shape as the import above. -->
   <!-- View only is offered to members who may manage the pod (flag on only). -->
+  <!-- The calendar file import: v-if-gated like the two siblings, so its store is only
+       built when used. -->
+  <CalendarFileImportModal
+    v-if="fileImportOpen"
+    ref="fileImportModal"
+    v-model:open="fileImportOpen"
+    @reconnect="onFileImportRepair('reconnect', $event)"
+    @disconnect="onFileImportRepair('disconnect', $event)"
+  />
+
   <CalendarConnectModal
     v-if="connectOpen"
     :can-add-view-only="viewFlagOn && canManagePod"

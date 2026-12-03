@@ -16,8 +16,12 @@
  */
 import type { FlightCheck, FlightLeg } from '@/types/flightStatus';
 import type { VacationTravelSegment } from '@/types/models';
-import { wallClockInZone } from '@/utils/timeZone';
+import { zonedInstant } from '@/utils/timeZone';
 import { datePart, hhmm, parseUtcMs, splitLocal } from './schedule';
+
+// Moved to `@/utils/timeZone` (the calendar file import shares it); re-exported so callers
+// and tests that import it from here keep working.
+export { zonedInstant };
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -66,39 +70,6 @@ type TimedSegment = Pick<
 function ymd(value: string | undefined): string | undefined {
   const d = datePart(value);
   return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined;
-}
-
-/**
- * The instant a wall-clock `YYYY-MM-DD` + `HH:mm` names in `zone`. Two correction passes
- * settle any offset, DST edges included (a skipped wall time lands on the next valid one).
- * Null for a malformed date or an unknown zone (`wallClockInZone` throws on those).
- */
-export function zonedInstant(date: string, time: string, zone: string): number | null {
-  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const t = /^(\d{2}):(\d{2})$/.exec(time);
-  if (!d || !t) return null;
-  const target = Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]));
-  if (Number.isNaN(target)) return null;
-  let guess = target;
-  try {
-    for (let i = 0; i < 2; i++) {
-      const seen = wallClockInZone(new Date(guess), zone);
-      const s = /^(\d{4})-(\d{2})-(\d{2})$/.exec(seen.ymd);
-      const st = /^(\d{2}):(\d{2})$/.exec(seen.hhmm);
-      if (!s || !st) return null;
-      const seenMs = Date.UTC(
-        Number(s[1]),
-        Number(s[2]) - 1,
-        Number(s[3]),
-        Number(st[1]),
-        Number(st[2])
-      );
-      guess += target - seenMs;
-    }
-  } catch {
-    return null;
-  }
-  return guess;
 }
 
 /** The cached leg is the segment's flight on the segment's CURRENT date: a leg cached before a

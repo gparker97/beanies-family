@@ -49,6 +49,13 @@ vi.mock('@/services/analytics/plausible', () => ({ track: vi.fn() }));
 vi.mock('@/composables/usePermissions', () => ({
   usePermissions: () => ({ canManagePod: ref(true), isOwner: ref(true) }),
 }));
+// The Calendars card's summary reads the Google stores, which need a loaded doc.
+vi.mock('@/composables/useCalendarsCardSummary', () => ({
+  useCalendarsCardSummary: () => ({ description: 'calendars' }),
+}));
+vi.mock('@/composables/useCalendarFileImports', () => ({
+  useCalendarFileImports: () => ({ imports: { value: [] } }),
+}));
 vi.mock('@/utils/errorReporter', () => ({ reportError: vi.fn() }));
 vi.mock('@/services/indexeddb/database', () => ({ deleteFamilyDatabase: vi.fn(async () => {}) }));
 vi.mock('@/services/sync/fileHandleStore', () => ({ getProviderConfig: vi.fn(async () => null) }));

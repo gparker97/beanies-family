@@ -26,6 +26,7 @@ import { formatDayLong } from '@/utils/date';
 import { groupByDay } from '@/utils/groupByDay';
 import { REVIEW_CHIP_TONES } from '@/constants/reviewChipTones';
 import { useCalendarImportStore, IMPORT_MAX_CANDIDATES } from '@/stores/calendarImportStore';
+import type { ImportCandidate } from '@/utils/calendar/planImport';
 
 const props = defineProps<{ open: boolean; connectionId: string | null }>();
 const emit = defineEmits<{ close: [] }>();
@@ -70,6 +71,21 @@ const confirmDetail = computed(() => {
   }
   return parts.join(' ');
 });
+
+/** Each row's outcome chip: what importing it will do. The row draws whatever chip it is
+ *  handed (`#chip`); this mapping is the Google import's own. */
+function outcomeChip(c: ImportCandidate): { label: string; tone: string } {
+  if (c.alreadyImported) {
+    return { label: t('calendarImport.chip.already'), tone: REVIEW_CHIP_TONES.muted };
+  }
+  if (c.outcome === 'adopt') {
+    return { label: t('calendarImport.chip.adopt'), tone: REVIEW_CHIP_TONES.accent };
+  }
+  if (c.outcome === 'unsupported-recurrence') {
+    return { label: t('calendarImport.chip.once'), tone: REVIEW_CHIP_TONES.muted };
+  }
+  return { label: t('calendarImport.chip.copy'), tone: REVIEW_CHIP_TONES.silk };
+}
 
 const hasUnsupported = computed(() =>
   store.candidates.some((c) => c.outcome === 'unsupported-recurrence')
@@ -315,10 +331,19 @@ async function onCommit(): Promise<void> {
               <CalendarImportRow
                 v-for="row in day.rows"
                 :key="row.googleEventId"
-                :candidate="row"
+                :draft="row.draft"
                 :selected="store.selectedIds.has(row.googleEventId)"
+                :disabled="row.alreadyImported"
                 @toggle="store.toggleCandidate(row.googleEventId)"
-              />
+              >
+                <template #chip>
+                  <span
+                    class="font-outfit shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap"
+                    :class="outcomeChip(row).tone"
+                    >{{ outcomeChip(row).label }}</span
+                  >
+                </template>
+              </CalendarImportRow>
             </ul>
           </div>
         </div>

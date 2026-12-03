@@ -62,6 +62,7 @@ import { useRecurringStore } from '@/stores/recurringStore';
 import { useTransactionsStore } from '@/stores/transactionsStore';
 import { formatCurrencyWithCode } from '@/composables/useCurrencyDisplay';
 import { getActivityFallbackEmoji } from '@/constants/activityCategories';
+import InactiveActivitiesList from '@/components/planner/InactiveActivitiesList.vue';
 import { useActivityCategoryLabel } from '@/composables/useActivityCategoryLabel';
 import {
   formatDateFull,
@@ -155,7 +156,6 @@ const { referenceDate, labels, goPrev, goNext, goToday } = usePlannerNavigation(
 // The view and date ride the URL (`?view=&d=`) so Back from a day returns to the
 // month on that date; a drill-in is the only writer that adds a history entry.
 const { drillToDay } = usePlannerUrlState({ activeView, referenceDate });
-const showInactive = ref(false);
 
 // ── Month at a glance: surface, display, prefs (#141) ────────────────────────
 // The grid's per-device preferences. ONE instance, here: the command bar and the grid
@@ -1310,43 +1310,12 @@ function handleActivitySwapped(newId: string) {
          nudge is actually shown, so there's no empty spacer when it's hidden. -->
     <CalendarConnectNudge v-if="activeView === 'month'" class="mt-4" />
 
-    <!-- Inactive activities toggle (month view only) -->
-    <div v-if="activeView === 'month' && activityStore.inactiveActivities.length > 0" class="mt-4">
-      <button
-        type="button"
-        class="text-secondary-500/50 hover:text-secondary-500 dark:text-ink-faint dark:hover:text-ink-soft flex items-center gap-2 text-sm transition-colors"
-        @click="showInactive = !showInactive"
-      >
-        <span class="text-xs opacity-50">{{ showInactive ? '&#x25B2;' : '&#x25BC;' }}</span>
-        <span class="font-semibold">
-          {{ t('planner.inactiveActivities') }}
-          ({{ activityStore.inactiveActivities.length }})
-        </span>
-      </button>
-
-      <div v-if="showInactive" class="mt-3 space-y-1.5">
-        <button
-          v-for="activity in activityStore.inactiveActivities"
-          :key="activity.id"
-          type="button"
-          class="dark:bg-surface-raised/60 flex w-full cursor-pointer items-center gap-2.5 rounded-2xl border-l-4 bg-white/60 px-3 py-2.5 text-left opacity-60 shadow-[0_2px_10px_rgba(44,62,80,0.03)] transition-all hover:opacity-100 hover:shadow-[0_4px_16px_rgba(44,62,80,0.06)]"
-          style="border-left-color: #95a5a6"
-          @click="openViewModal(activity.id)"
-        >
-          <span class="flex-shrink-0 text-base leading-none opacity-50">
-            {{ activity.icon ?? getActivityFallbackEmoji(activity.category) }}
-          </span>
-          <span
-            class="font-outfit text-secondary-500/60 dark:text-ink-soft min-w-0 flex-1 truncate text-sm font-semibold"
-          >
-            {{ activity.title }}
-          </span>
-          <span class="text-secondary-500/30 dark:text-ink-faint flex-shrink-0 text-xs">
-            {{ t('planner.showInactive') }}
-          </span>
-        </button>
-      </div>
-    </div>
+    <!-- Inactive activities (month view only): skipped dates fold into one row per series. -->
+    <InactiveActivitiesList
+      v-if="activeView === 'month'"
+      :activities="activityStore.inactiveActivities"
+      @open="openViewModal($event)"
+    />
 
     <!-- Day agenda sidebar -->
     <DayAgendaSidebar

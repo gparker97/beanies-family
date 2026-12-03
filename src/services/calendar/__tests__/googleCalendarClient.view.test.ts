@@ -368,9 +368,11 @@ describe('pageAll() under the existing reads (no regression)', () => {
     vi.stubGlobal('fetch', fetchMock);
     const client = createGoogleCalendarClient(makeTokenProvider().provider);
 
-    const out = await client.listEventsForImport('c', 'primary', 't0', 't1');
+    const { events: out, truncated } = await client.listEventsForImport('c', 'primary', 't0', 't1');
 
     expect(out).toHaveLength(MAX_EVENT_PAGES);
+    // The cap is reported, not swallowed: the calendar file import blocks on it.
+    expect(truncated).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(MAX_EVENT_PAGES);
   });
 

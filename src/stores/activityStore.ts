@@ -34,6 +34,7 @@ import { endSeriesPatch, rebaseRuleForSplit } from '@/utils/activitySeriesEnd';
 import { useToday } from '@/composables/useToday';
 import { normalizeAssignees } from '@/utils/assignees';
 import { overrideOccurrenceYmd } from '@/utils/calendar/overrideOccurrenceYmd';
+import { OVERRIDE_INVALID_KEYS, SPLIT_INVALID_KEYS } from '@/utils/activityDerivedKeys';
 import {
   listLink,
   resolveLink,
@@ -66,50 +67,10 @@ export function getActivityColor(activity: FamilyActivity): string {
   return activity.color ?? getActivityCategoryColor(activity.category);
 }
 
-/**
- * Fields a SPLIT template must never inherit from the series it replaces.
- *
- * `vacationId` is here because inheriting it mints an activity `deleteActivity`
- * then refuses to delete; `originalOccurrenceDate`/`parentActivityId` because a
- * split produces a master, never a child.
- *
- * `linkedRecurringItemId` is deliberately NOT here. A split TRANSFERS fee
- * ownership to the new template — `splitActivity` carries the id across so the
- * existing item is updated in place, then clears it from the end-dated
- * original. Stripping it instead makes the new template look fee-enabled with
- * no item, so the sync MINTS A SECOND one while the original's keeps running:
- * the family is billed twice, forever.
- *
- * The completion arrays are also not here — they are FILTERED rather than
- * dropped (see `completionsForDerived`), because wholesale removal erases a
- * duty the family already ticked.
- */
-export const SPLIT_INVALID_KEYS = [
-  'id',
-  'createdAt',
-  'updatedAt',
-  'recurrenceEndDate',
-  'vacationId',
-  'originalOccurrenceDate',
-  'parentActivityId',
-] as const satisfies readonly (keyof FamilyActivity)[];
-
-/**
- * An override child is a LEAF: everything a split strips, plus the series rule
- * AND the fee link. Unlike a split, a child is never a fee owner — it is one
- * session, not a series (Recurring Invariant 2).
- */
-export const OVERRIDE_INVALID_KEYS = [
-  ...SPLIT_INVALID_KEYS,
-  'recurrence',
-  'daysOfWeek',
-  // #70: the canonical series rule must NOT ride onto a one-off override child —
-  // `expandRecurring` checks `activity.rule` before honoring `recurrence:'none'`,
-  // so a child that kept the parent's rule would re-expand as a full duplicate
-  // series (in-app + as a Google RRULE).
-  'rule',
-  'linkedRecurringItemId',
-] as const satisfies readonly (keyof FamilyActivity)[];
+// The two derive-strip lists live in a pure leaf so the calendar file import's planner can
+// build override children exactly as `materializeOverride` does without importing this store.
+// Re-exported here so every existing import path keeps working.
+export { SPLIT_INVALID_KEYS, OVERRIDE_INVALID_KEYS };
 
 /**
  * The completion entries a derived activity should inherit.

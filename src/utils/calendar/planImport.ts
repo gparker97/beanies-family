@@ -22,6 +22,7 @@ import type {
   UUID,
 } from '@/types/models';
 import type { CalendarEventFull } from '@/services/calendar/CalendarClient';
+import type { RecurrenceRule } from '@/types/recurrence';
 import { parseRecurrence } from './parseRrule';
 import { googleTimesToActivityFields } from './activityToGoogleEvent';
 import { activityShadowFromRule } from '@/services/recurrence/adapters';
@@ -140,16 +141,20 @@ function activityDefaults(
   'category' | 'feeSchedule' | 'reminderMinutes' | 'isActive' | 'createdBy' | 'assigneeIds'
 > {
   return {
-    // The neutral catch-all. Guessing a category from a title would be wrong more
-    // often than it was right, and the user can change it in one tap afterwards.
+    // The neutral catch-all, for the Google import only: there a title guess was judged
+    // wrong more often than right, and the user can change it in one tap afterwards. The
+    // calendar file import overrides this on the draft with a guess the person reviews
+    // and can correct per event before anything is saved (`planFileImport`).
     category: 'other_activity',
     feeSchedule: 'none',
     reminderMinutes: 0,
     isActive: true,
     createdBy: memberId,
-    // The activity form requires at least one assignee, and `createActivity` does
-    // not validate, so an import writing none would produce activities the rest of
-    // the app treats as malformed.
+    // The Google import's choice: the importer is the sole assignee. The activity form
+    // requires at least one, but an EMPTY list is read as "the whole family" everywhere
+    // (`belongsInMemberColumn`, `matchesAssigneeFilter`, the chip's `family` kind), so it
+    // is not malformed: the calendar file import writes it for "Everyone"
+    // (`planFileImport`), and editing such an activity later asks for an assignee.
     assigneeIds: [memberId],
   };
 }
@@ -186,6 +191,98 @@ function recurrenceAnchorYmd(ev: CalendarEventFull): string | null {
     const m = /^(\d{4}-\d{2}-\d{2})/.exec(dt);
     return m ? m[1] : null;
   }
+}
+
+/** What `draftFromEvent` needs that the event itself cannot say. */
+export interface DraftDefaults {
+  /** Member running the import; creator and (Google import) sole assignee. */
+  memberId: UUID;
+  /** The family's resolved HOME zone, the one an event's wall clock is read in. */
+  homeTimeZone: string;
+  /** Append the event's join link to the location (#150 P4). See `ImportDefaults`. */
+  includeMeetingUrl?: boolean;
+}
+
+export type DraftFromEvent =
+  | {
+      ok: true;
+      /** The activity fields, with the Google import's defaults (category, assignees). */
+      draft: CreateFamilyActivityInput;
+      /** The repeat rule was understood and is on the draft. */
+      repeatParsed: boolean;
+      /** The SOURCE event repeats (whether or not beanies could express it). */
+      repeatingInSource: boolean;
+    }
+  | { ok: false; reason: 'unreadable-times' };
+
+/**
+ * One provider-neutral event to activity fields: title, notes, location, times in the
+ * home zone, the repeat rule (or a one-off when it cannot be expressed), and defaults.
+ * Shared by the Google import (`planImport`) and the calendar file import
+ * (`planFileImport`), so the two can never convert an event differently.
+ *
+ * `forceUnsupported` treats the repeat as one beanies cannot express, so the draft is a
+ * one-off on the event's own start (the Google import's removed-occurrence rule; the file
+ * import's "import as one-time"). `rule` supplies an already-parsed rule (the file reader
+ * parses, resolves COUNT and re-anchors before this), in place of parsing `recurrence`.
+ *
+ * Pure. Origin and outcome are the caller's: they depend on where the event lives.
+ */
+export function draftFromEvent(
+  ev: CalendarEventFull,
+  defaults: DraftDefaults,
+  opts: { forceUnsupported?: boolean; rule?: RecurrenceRule } = {}
+): DraftFromEvent {
+  const times = googleTimesToActivityFields(ev.start, ev.end, defaults.homeTimeZone);
+  if (!times) return { ok: false, reason: 'unreadable-times' };
+
+  // ⚠️ The recurrence anchor is the event's OWN start date, not the importing
+  // device's local date. `times.date` is wall clock in the family's HOME zone
+  // (correct for the activity's own fields), but an RRULE's BYDAY/BYMONTHDAY is
+  // anchored in the event's zone. Using the device date meant a Singapore 16:00 Tuesday
+  // series, imported from a device west of that zone, resolved to Monday and
+  // was silently demoted to `unsupported-recurrence`; a bare FREQ=MONTHLY was
+  // worse, landing on the wrong day of every month with no refusal at all.
+  // Reproducible: TZ=Pacific/Honolulu turned three of this module's tests red.
+  const parsed = opts.forceUnsupported
+    ? ({ ok: false, reason: 'extra-date-lines' } as const)
+    : opts.rule
+      ? ({ ok: true, rule: opts.rule } as const)
+      : parseRecurrence(ev.recurrence, recurrenceAnchorYmd(ev) ?? times.date);
+  const repeatingInSource = (ev.recurrence?.length ?? 0) > 0 || opts.rule !== undefined;
+
+  const recurrenceFields: Partial<FamilyActivity> = parsed.ok
+    ? {
+        rule: parsed.rule,
+        // The ONLY sanctioned derivation of the legacy shadow trio. Setting
+        // recurrence/daysOfWeek/recurrenceEndDate by hand breaks the fidelity
+        // contract `activityInWindow` and `computePushHash` depend on.
+        ...activityShadowFromRule(parsed.rule),
+      }
+    : { recurrence: 'none' };
+
+  // #150 P4: the join link joins the location text unless the text already holds it.
+  const location = defaults.includeMeetingUrl
+    ? withMeetingUrl(ev.location, ev.meetingUrl)
+    : (ev.location ?? '');
+
+  return {
+    ok: true,
+    repeatParsed: parsed.ok,
+    repeatingInSource,
+    draft: {
+      title: ev.summary?.trim() || '',
+      // Google's body goes to `notes`, NOT `description`. Only `notes` is
+      // pushed back out (`eventDescription.ts`), so importing into
+      // `description` would mean the first push WIPES the user's event body in
+      // Google. This one line is what makes adoption near-lossless.
+      ...(ev.description ? { notes: ev.description } : {}),
+      ...(location ? { location } : {}),
+      ...times,
+      ...recurrenceFields,
+      ...activityDefaults(defaults.memberId),
+    } as CreateFamilyActivityInput,
+  };
 }
 
 // NOTE: there is deliberately no local recurrence summariser here. The row's
@@ -243,8 +340,10 @@ export function planImport(
         continue;
       }
 
-      const times = googleTimesToActivityFields(ev.start, ev.end, defaults.homeTimeZone);
-      if (!times) {
+      const converted = draftFromEvent(ev, defaults, {
+        forceUnsupported: mastersWithRemovedOccurrences.has(ev.id),
+      });
+      if (!converted.ok) {
         skipped.push({ id: ev.id, reason: 'unreadable-times' });
         continue;
       }
@@ -257,34 +356,13 @@ export function planImport(
       const onDestination = source.calendarId === defaults.destinationCalendarId;
       const adoptable = ev.isOrganizer && onDestination;
 
-      // ⚠️ The recurrence anchor is the event's OWN start date, not the importing
-      // device's local date. `times.date` is wall clock in the family's HOME zone
-      // (correct for the activity's own fields), but an RRULE's BYDAY/BYMONTHDAY is
-      // anchored in the event's zone. Using the device date meant a Singapore 16:00 Tuesday
-      // series, imported from a device west of that zone, resolved to Monday and
-      // was silently demoted to `unsupported-recurrence`; a bare FREQ=MONTHLY was
-      // worse, landing on the wrong day of every month with no refusal at all.
-      // Reproducible: TZ=Pacific/Honolulu turned three of this module's tests red.
-      const parsed = mastersWithRemovedOccurrences.has(ev.id)
-        ? ({ ok: false, reason: 'extra-date-lines' } as const)
-        : parseRecurrence(ev.recurrence, recurrenceAnchorYmd(ev) ?? times.date);
-      const isRecurringInGoogle = (ev.recurrence?.length ?? 0) > 0;
-
       let outcome: ImportOutcome;
       let origin: NonNullable<CalendarEventLink['origin']>;
-      let recurrenceFields: Partial<FamilyActivity> = { recurrence: 'none' };
 
-      if (parsed.ok) {
+      if (converted.repeatParsed) {
         outcome = adoptable ? 'adopt' : 'copy';
         origin = adoptable ? 'adopted' : 'external';
-        recurrenceFields = {
-          rule: parsed.rule,
-          // The ONLY sanctioned derivation of the legacy shadow trio. Setting
-          // recurrence/daysOfWeek/recurrenceEndDate by hand breaks the fidelity
-          // contract `activityInWindow` and `computePushHash` depend on.
-          ...activityShadowFromRule(parsed.rule),
-        };
-      } else if (isRecurringInGoogle) {
+      } else if (converted.repeatingInSource) {
         // 🔴 NEVER adopted, whoever organizes it. This imports as a ONE-OFF, and
         // `GoogleEventResource.recurrence` is a REQUIRED field that a non-recurring
         // activity fills with `[]`. So if this were adopted, the user's first
@@ -298,10 +376,6 @@ export function planImport(
         origin = adoptable ? 'adopted' : 'external';
       }
 
-      // #150 P4: the join link joins the location text unless the text already holds it.
-      const location = defaults.includeMeetingUrl
-        ? withMeetingUrl(ev.location, ev.meetingUrl)
-        : (ev.location ?? '');
       if (defaults.includeMeetingUrl && ev.meetingUrl) joinable.add(ev.id);
 
       candidates.push({
@@ -312,18 +386,7 @@ export function planImport(
         outcome,
         origin,
         alreadyImported: linkedGoogleIds.has(ev.id),
-        draft: {
-          title: ev.summary?.trim() || '',
-          // Google's body goes to `notes`, NOT `description`. Only `notes` is
-          // pushed back out (`eventDescription.ts`), so importing into
-          // `description` would mean the first push WIPES the user's event body in
-          // Google. This one line is what makes adoption near-lossless.
-          ...(ev.description ? { notes: ev.description } : {}),
-          ...(location ? { location } : {}),
-          ...times,
-          ...recurrenceFields,
-          ...activityDefaults(defaults.memberId),
-        } as CreateFamilyActivityInput,
+        draft: converted.draft,
       });
     }
   }

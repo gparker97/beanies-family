@@ -196,9 +196,12 @@ function leaves(node: unknown, path = '', out = new Map<string, boolean>()): Map
  *
  * +2 on 2026-11-17 (view-only calendars, 915 → 917 and 85 → 87): the `calendarViewAccounts` and
  * `viewedCalendars` root maps, one `makeMap` op each. The scripted writes themselves are unchanged.
+ *
+ * +1 on 2026-12-03 (calendar file import, 917 → 918 and 87 → 88): the `calendarFileImports` root
+ * map, one `makeMap` op. The scripted writes themselves are unchanged.
  */
-const OFF_NUM_OPS = 917;
-const OFF_SET_SETTINGS_NUM_OPS = 87;
+const OFF_NUM_OPS = 918;
+const OFF_SET_SETTINGS_NUM_OPS = 88;
 
 describe('scalar writer OFF: the shipped write path, unchanged (#124 acceptance 2)', () => {
   it('the scripted sequence lands on the recorded op count, with no ImmutableString anywhere', () => {
