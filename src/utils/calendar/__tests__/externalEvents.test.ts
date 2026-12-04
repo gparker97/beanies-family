@@ -5,7 +5,7 @@
  *    freeBusyReader, private/confidential, or simply no summary: the live spike's
  *    free/busy shape);
  *  - beanies' own events (pushed, adopted, imported) never show twice;
- *  - a missing `transparency` is busy;
+ *  - an event not marked free (`transparent: false`) is busy;
  *  - a throttle (403 classified `rate_limited`) never reads as "sharing stopped".
  *
  * Times are built from LOCAL dates so the suite passes in any time zone.
@@ -28,7 +28,7 @@ import {
   VIEW_CALENDAR_PALETTE,
   type NormalizeCalendar,
 } from '../externalEvents';
-import { CalendarApiError, type CalendarViewEvent } from '@/services/calendar/CalendarClient';
+import { CalendarApiError, type ViewSourceEvent } from '@/services/calendar/CalendarClient';
 import { ASSIGNABLE_MEMBER_COLORS, NEUTRAL_MEMBER_COLOR } from '@/constants/memberColors';
 import type { ExternalEvent } from '@/types/externalEvents';
 
@@ -45,14 +45,16 @@ function at(y: number, m: number, d: number, h = 0, min = 0): string {
   return new Date(y, m - 1, d, h, min).toISOString();
 }
 
-function timed(overrides: Partial<CalendarViewEvent> = {}): CalendarViewEvent {
+function timed(overrides: Partial<ViewSourceEvent> = {}): ViewSourceEvent {
   return {
     id: 'e1',
     summary: 'School pickup',
     location: 'Front gate',
     start: { dateTime: at(2026, 11, 20, 15) },
     end: { dateTime: at(2026, 11, 20, 16) },
-    htmlLink: 'https://calendar.google.com/event?eid=e1',
+    transparent: false,
+    privacy: 'default',
+    webLink: 'https://calendar.google.com/event?eid=e1',
     ...overrides,
   };
 }
@@ -87,12 +89,12 @@ describe('normalizeViewEvents', () => {
     expect(events).toEqual([]);
   });
 
-  it('drops beanies-origin events by id AND by recurringEventId, and counts them', () => {
+  it('drops beanies-origin events by id AND by seriesId, and counts them', () => {
     const ids = new Set(['bpushed', 'bseries']);
     const result = normalizeViewEvents(
       [
         timed({ id: 'bpushed' }),
-        timed({ id: 'bseries_20261120T150000Z', recurringEventId: 'bseries' }),
+        timed({ id: 'bseries_20261120T150000Z', seriesId: 'bseries' }),
         timed({ id: 'theirs' }),
       ],
       CAL,
@@ -105,8 +107,11 @@ describe('normalizeViewEvents', () => {
   it.each([
     ['the calendar is set to busy only', { ...CAL, detailLevel: 'busy' as const }, {}],
     ['the account is a freeBusyReader', { ...CAL, accessRole: 'freeBusyReader' as const }, {}],
-    ['the event is private', CAL, { visibility: 'private' }],
-    ['the event is confidential', CAL, { visibility: 'confidential' }],
+    [
+      'the event is private (Google: private or confidential)',
+      CAL,
+      { privacy: 'private' as const },
+    ],
     ['the event has no summary', CAL, { summary: undefined }],
   ])('strips title and location when %s', (_why, calendar, overrides) => {
     const { events } = normalizeViewEvents([timed(overrides)], calendar, NO_IDS);
@@ -141,7 +146,7 @@ describe('normalizeViewEvents', () => {
     it.each([
       ['the calendar is set to busy only', { ...CAL, detailLevel: 'busy' as const }, {}],
       ['the account is a freeBusyReader', { ...CAL, accessRole: 'freeBusyReader' as const }, {}],
-      ['the event is private', CAL, { visibility: 'private' }],
+      ['the event is private', CAL, { privacy: 'private' as const }],
       ['the event has no summary', CAL, { summary: undefined }],
     ])('a busy-only event never carries one (%s)', (_why, calendar, overrides) => {
       const { events } = normalizeViewEvents(
@@ -176,18 +181,17 @@ describe('normalizeViewEvents', () => {
     });
   });
 
-  it('an event Google made from an email keeps its details on a calendar the account OWNS', () => {
-    // Google's default for these, not the owner's choice (greg, 2026-11-17).
-    for (const visibility of ['private', 'confidential']) {
-      const { events } = normalizeViewEvents(
-        [timed({ visibility, eventType: 'fromGmail' })],
-        { ...CAL, accessRole: 'owner' },
-        NO_IDS
-      );
-      expect(events[0]!.busyOnly).toBe(false);
-      expect(events[0]!.title).toBe('School pickup');
-      expect(events[0]!.detailsNeedOwner).toBe(true);
-    }
+  it('an event the provider made private by itself keeps its details on a calendar the account OWNS', () => {
+    // Google's default for an event made from an email, not the owner's choice
+    // (greg, 2026-11-17); googleWire maps it to `private-auto`.
+    const { events } = normalizeViewEvents(
+      [timed({ privacy: 'private-auto' })],
+      { ...CAL, accessRole: 'owner' },
+      NO_IDS
+    );
+    expect(events[0]!.busyOnly).toBe(false);
+    expect(events[0]!.title).toBe('School pickup');
+    expect(events[0]!.detailsNeedOwner).toBe(true);
   });
 
   // Review round 3, T1: Google returns a private event's details to any account that
@@ -197,7 +201,7 @@ describe('normalizeViewEvents', () => {
     'T1: an email-made private event is stripped on a %s calendar even when Google sent its title',
     (accessRole) => {
       const { events } = normalizeViewEvents(
-        [timed({ visibility: 'private', eventType: 'fromGmail' })],
+        [timed({ privacy: 'private-auto' })],
         { ...CAL, accessRole },
         NO_IDS
       );
@@ -209,7 +213,7 @@ describe('normalizeViewEvents', () => {
 
   it('T1: restripForCalendar drops owner-only details once the calendar is not owned', () => {
     const { events } = normalizeViewEvents(
-      [timed({ visibility: 'private', eventType: 'fromGmail' }), timed({ id: 'plain' })],
+      [timed({ privacy: 'private-auto' }), timed({ id: 'plain' })],
       { ...CAL, accessRole: 'owner' },
       NO_IDS
     );
@@ -231,7 +235,7 @@ describe('normalizeViewEvents', () => {
     ['Google returned no title (a calendar someone else owns)', CAL, { summary: undefined }],
   ])('an email-made private event is still stripped when %s', (_why, calendar, overrides) => {
     const { events } = normalizeViewEvents(
-      [timed({ visibility: 'private', eventType: 'fromGmail', ...overrides })],
+      [timed({ privacy: 'private-auto', ...overrides })],
       calendar,
       NO_IDS
     );
@@ -240,11 +244,11 @@ describe('normalizeViewEvents', () => {
     expect(events[0]).not.toHaveProperty('location');
   });
 
-  it('an event the owner marked private by hand stays busy only, whatever its type', () => {
-    for (const eventType of ['default', 'outOfOffice', undefined]) {
+  it('an event the owner marked private by hand stays busy only, even on an owned calendar', () => {
+    for (const accessRole of ['owner', 'writer', 'reader'] as const) {
       const { events } = normalizeViewEvents(
-        [timed({ visibility: 'private', eventType })],
-        CAL,
+        [timed({ privacy: 'private' })],
+        { ...CAL, accessRole },
         NO_IDS
       );
       expect(events[0]!.busyOnly).toBe(true);
@@ -252,21 +256,20 @@ describe('normalizeViewEvents', () => {
     }
   });
 
-  it('a public or default visibility on a details calendar keeps the details', () => {
-    for (const visibility of ['public', 'default', undefined]) {
-      const { events } = normalizeViewEvents([timed({ visibility })], CAL, NO_IDS);
-      expect(events[0]!.busyOnly).toBe(false);
-      expect(events[0]!.title).toBe('School pickup');
-    }
+  it('a default privacy on a details calendar keeps the details', () => {
+    const { events } = normalizeViewEvents([timed({ privacy: 'default' })], CAL, NO_IDS);
+    expect(events[0]!.busyOnly).toBe(false);
+    expect(events[0]!.title).toBe('School pickup');
   });
 
-  it("handles the live spike's free/busy shape: start, end, visibility, htmlLink and nothing else", () => {
-    const spikeShape: CalendarViewEvent = {
+  it("handles the live spike's free/busy shape: start, end, privacy, link and nothing else", () => {
+    const spikeShape: ViewSourceEvent = {
       id: 'fb1',
       start: { dateTime: at(2026, 11, 21, 9) },
       end: { dateTime: at(2026, 11, 21, 12) },
-      visibility: 'default',
-      htmlLink: 'https://calendar.google.com/event?eid=fb1',
+      transparent: false,
+      privacy: 'default',
+      webLink: 'https://calendar.google.com/event?eid=fb1',
     };
     const { events } = normalizeViewEvents(
       [spikeShape],
@@ -279,17 +282,13 @@ describe('normalizeViewEvents', () => {
     expect(events[0]).not.toHaveProperty('title');
   });
 
-  it('transparent only for transparency "transparent"; missing or "opaque" is busy', () => {
+  it('carries the free/busy flag through (googleWire: only "transparent" is free)', () => {
     const { events } = normalizeViewEvents(
-      [
-        timed({ id: 'a', transparency: 'transparent' }),
-        timed({ id: 'b', transparency: 'opaque' }),
-        timed({ id: 'c', transparency: undefined }),
-      ],
+      [timed({ id: 'a', transparent: true }), timed({ id: 'b', transparent: false })],
       CAL,
       NO_IDS
     );
-    expect(events.map((e) => e.transparent)).toEqual([true, false, false]);
+    expect(events.map((e) => e.transparent)).toEqual([true, false]);
   });
 
   it('an all-day event uses its calendar dates with the exclusive end resolved', () => {
@@ -534,7 +533,7 @@ describe('T3: isBeaniesOrigin (the selector re-runs it)', () => {
 
   it('normalization keeps the series id so the test can run after the read', () => {
     const { events } = normalizeViewEvents(
-      [timed({ id: 'inst', recurringEventId: 'series-1' })],
+      [timed({ id: 'inst', seriesId: 'series-1' })],
       CAL,
       NO_IDS
     );

@@ -15,7 +15,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createGoogleCalendarClient } from '../googleCalendarClient';
-import { CalendarApiError, type TokenProvider } from '../CalendarClient';
+import { CalendarApiError } from '@/services/calendar/CalendarClient';
+import { jsonResponse, makeTokenProvider } from '@/services/calendar/__tests__/googleFetchFake';
 
 /**
  * The read guard reads the family's viewed calendars. Both credential ids the cases
@@ -33,22 +34,6 @@ vi.mock('@/services/automerge/repositories/calendarViewRepository', () => ({
 /** Mirrors the client's private cap (20 pages x 250). */
 const MAX_EVENT_PAGES = 20;
 const SHARED_CALENDAR_ID = 'grandma@example.com';
-
-function makeTokenProvider() {
-  let mints = 0;
-  const provider: TokenProvider = {
-    async getAccessToken() {
-      mints++;
-      return `token-${mints}`;
-    },
-    invalidate() {},
-  };
-  return { provider, getMints: () => mints };
-}
-
-function jsonResponse(status: number, body: unknown = {}): Response {
-  return { status, ok: status >= 200 && status < 300, json: async () => body } as Response;
-}
 
 const timed = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -216,14 +201,19 @@ describe('googleCalendarClient.listEventsForView', () => {
     expect(result.truncated).toBe(false);
     expect(result.events).toHaveLength(1);
     const event = result.events[0]!;
+    // Mapped to the neutral shape: series, privacy, free/busy and the web link.
     expect(event).toMatchObject({
       id: 'e1',
-      recurringEventId: 'm1',
-      eventType: 'outOfOffice',
+      seriesId: 'm1',
       summary: 'Babysitting',
-      visibility: 'private',
+      location: 'Home',
+      transparent: false,
+      privacy: 'private',
+      webLink: 'https://calendar.google.com/event?eid=x',
     });
     expect(event).not.toHaveProperty('description');
+    expect(event).not.toHaveProperty('eventType');
+    expect(event).not.toHaveProperty('visibility');
     expect(event).not.toHaveProperty('attendees');
   });
 
@@ -376,27 +366,33 @@ describe('pageAll() under the existing reads (no regression)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(MAX_EVENT_PAGES);
   });
 
-  it('listInstances follows pages, keeps every item, and stops at the cap', async () => {
+  it('listOccurrences follows pages, keeps every dated item, and stops at the cap', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const day = { date: '2026-11-18' };
     const twoPages = vi
       .fn()
       .mockResolvedValueOnce(
-        jsonResponse(200, { nextPageToken: 'p2', items: [{ id: 'i1', status: 'confirmed' }] })
+        jsonResponse(200, {
+          nextPageToken: 'p2',
+          items: [{ id: 'i1', status: 'confirmed', start: day }],
+        })
       )
-      .mockResolvedValueOnce(jsonResponse(200, { items: [{ id: 'i2', status: 'cancelled' }] }));
+      .mockResolvedValueOnce(
+        jsonResponse(200, { items: [{ id: 'i2', status: 'cancelled', originalStartTime: day }] })
+      );
     vi.stubGlobal('fetch', twoPages);
     const client = createGoogleCalendarClient(makeTokenProvider().provider);
 
-    const out = await client.listInstances('c', 'primary', 'master', 't0', 't1', 'UTC');
+    const out = await client.listOccurrences('c', 'primary', 'master', 't0', 't1', 'UTC');
     expect(out.map((i) => i.id)).toEqual(['i1', 'i2']);
     const second = new URL(String(twoPages.mock.calls[1][0]));
     expect(second.pathname).toBe('/calendar/v3/calendars/primary/events/master/instances');
     expect(second.searchParams.get('pageToken')).toBe('p2');
     expect(second.searchParams.get('timeZone')).toBe('UTC');
 
-    const endless = endlessPages((n) => ({ id: `i${n}` }));
+    const endless = endlessPages((n) => ({ id: `i${n}`, originalStartTime: day }));
     vi.stubGlobal('fetch', endless);
-    const capped = await client.listInstances('c', 'primary', 'master', 't0', 't1', 'UTC');
+    const capped = await client.listOccurrences('c', 'primary', 'master', 't0', 't1', 'UTC');
     expect(capped).toHaveLength(MAX_EVENT_PAGES);
     expect(endless).toHaveBeenCalledTimes(MAX_EVENT_PAGES);
   });

@@ -36,8 +36,6 @@ import {
   type PollWhileVisibleHandle,
 } from '@/composables/usePollWhileVisible';
 import { getAllActivities } from '@/services/automerge/repositories/activityRepository';
-import { getGoogleAccountEmail } from '@/services/google/googleAuth';
-import { logTokenLifecycle } from '@/services/google/googleRevoke';
 import {
   getCalendarConnectionById,
   createCalendarConnection,
@@ -50,21 +48,22 @@ import {
   removeOrphanedCalendarEventLink,
   getCalendarEventLinksForConnection,
 } from '@/services/automerge/repositories/calendarRepository';
+import type {
+  CalendarConnectResult,
+  CalendarConnectSuccess,
+  CalendarConnectFailure,
+  CalendarConnectRedirecting,
+} from '@/services/calendar/providers/types';
 import {
-  connectGoogleCalendar,
-  startCalendarRedirectAuth,
-  completeCalendarRedirectAuth,
-  type CalendarConnectResult,
-  type CalendarConnectSuccess,
-  type CalendarConnectFailure,
-  type CalendarConnectRedirecting,
-} from '@/services/calendar/calendarAuth';
-import { shouldUseRedirectAuth } from '@/services/google/googleAuth';
-import {
-  getCalendarClient,
+  authFor,
+  clientFor,
+  completeAnyRedirect,
+  destinationCalendarOf,
+  isSupportedCalendarProvider,
+  providerFor,
   setCalendarClientForTesting,
-  resetCalendarClient,
-} from '@/services/calendar/clientInstance';
+  supportedCalendarRecords,
+} from '@/services/calendar/providers/registry';
 import {
   CalendarApiError,
   type CalendarClient,
@@ -73,19 +72,22 @@ import {
 } from '@/services/calendar/CalendarClient';
 import { runPooled } from '@/utils/calendar/runPooled';
 import {
-  activityToGoogleEvent,
+  activityToEventBody,
   masterOccurrenceBody,
-  toInstanceBody,
+  toOccurrenceBody,
   type ActivityMapContext,
-  type GoogleEventResource,
   type PushHashContext,
-} from '@/utils/calendar/activityToGoogleEvent';
+} from '@/utils/calendar/activityEventBody';
 import {
   planReconcile,
   type ReconcileUpsert,
   type ReconcileExceptionUpsert,
 } from '@/utils/calendar/reconcilePlan';
-import { beaniesMayDelete } from '@/utils/calendar/linkOwnership';
+import {
+  beaniesMayDelete,
+  remoteEventIdField,
+  remoteEventIdOf,
+} from '@/utils/calendar/linkOwnership';
 import { makePushHashContext } from '@/utils/calendar/pushHashContext';
 import { sameOffsetNow, knownDeviceTimeZone, type HomeTimeZoneSource } from '@/utils/timeZone';
 // Records who connected an integration, so a dead grant prompts the person who can
@@ -93,18 +95,18 @@ import { sameOffsetNow, knownDeviceTimeZone, type HomeTimeZoneSource } from '@/u
 // reaches `useFamilyStore()` (through `makeMemberNameResolver` → `useMemberInfo`)
 // inside these same actions.
 import { useFamilyStore } from '@/stores/familyStore';
-import { matchInstanceForDate } from '@/utils/calendar/matchInstanceForDate';
 import { logEvent } from '@/services/telemetry';
 import { createChangeGate, type ChangeGate } from '@/services/telemetry/emitPolicy';
-import type { CalendarConnection, CalendarEventLink, FamilyActivity } from '@/types/models';
+import type {
+  CalendarConnection,
+  CalendarEventLink,
+  CalendarProvider,
+  FamilyActivity,
+} from '@/types/models';
 import { shareableOrigin } from '@/utils/shareableOrigin';
 import { pendingCredential } from '@/services/calendar/pendingCredential';
-import {
-  revokeCalendarGrantGuarded as revokeSharedGuarded,
-  type CalendarRevokeTrigger,
-} from '@/services/calendar/guardedRevoke';
+import type { CalendarRevokeTrigger } from '@/services/calendar/providers/types';
 import { MAX_INFLIGHT } from '@/utils/calendar/limits';
-import { hasCalendarListScope } from '@/utils/calendar/grantScopes';
 import { isPositivelyDifferentAccount } from '@/utils/calendar/grantGuard';
 import {
   calendarInUse,
@@ -147,7 +149,7 @@ type FinalizeTarget =
  * summary makes the view render the localized "Primary calendar" label (i18n stays
  * in the view, not the store).
  */
-function primaryOnly(id = 'primary'): CalendarSummary[] {
+function primaryOnly(id: string): CalendarSummary[] {
   return [{ id, summary: '', primary: true }];
 }
 
@@ -292,9 +294,8 @@ function rejectionFingerprint(hash: string, ctx: ActivityMapContext): string {
   return `${hash}|${ctx.timeZone}|${ctx.appOrigin}`;
 }
 
-// The CalendarClient singleton lives in `clientInstance.ts` (shared with the clash
-// store). Re-export the test seam so this store's existing tests keep importing it
-// from here.
+// The client seam lives in the provider registry. Re-export it so this store's existing
+// tests keep importing it from here.
 export { setCalendarClientForTesting };
 
 function nowIso(): string {
@@ -326,9 +327,9 @@ function describeThrown(e: unknown): string {
   return String(e);
 }
 
-/** A ±1-day UTC window around an occurrence date, for `listInstances` discovery.
- *  Padded so an exact local-midnight→UTC conversion is never needed — the pure
- *  `matchInstanceForDate` picks the exact instance by its original-start date slice. */
+/** A ±1-day UTC window around an occurrence date, for `listOccurrences` discovery.
+ *  Padded so an exact local-midnight→UTC conversion is never needed: the engine picks
+ *  the exact occurrence by its `occurrenceYmd` (its original slot date in the home zone). */
 function paddedDayWindow(occurrenceYmd: string): [string, string] {
   return [
     `${addDaysYmd(occurrenceYmd, -1)}T00:00:00Z`,
@@ -412,28 +413,6 @@ async function withConnectionLock(connectionId: string, fn: () => Promise<void>)
   });
 }
 
-/** Insert an event; if its id already exists, patch instead. The id can already
- *  exist because a peer device created it, OR because the event was deleted and
- *  Google reserves the id as a `cancelled` event — the resource's
- *  `status: 'confirmed'` makes the patch RESURRECT it (otherwise it stays hidden). */
-async function createOrResurrect(
-  client: CalendarClient,
-  connectionId: string,
-  calendarId: string,
-  eventId: string,
-  resource: GoogleEventResource
-): Promise<void> {
-  try {
-    await client.insertEvent(connectionId, calendarId, eventId, resource);
-  } catch (e) {
-    if (e instanceof CalendarApiError && e.kind === 'conflict') {
-      await client.patchEvent(connectionId, calendarId, eventId, resource);
-    } else {
-      throw e;
-    }
-  }
-}
-
 /**
  * The ONLY place beanies deletes a Google event.
  *
@@ -454,7 +433,7 @@ async function deleteRemoteEventForLink(
   link: CalendarEventLink
 ): Promise<boolean> {
   if (!beaniesMayDelete(link)) return false;
-  await client.deleteEvent(connectionId, calendarId, link.googleEventId);
+  await client.deleteEvent(connectionId, calendarId, remoteEventIdOf(link));
   return true;
 }
 
@@ -464,12 +443,30 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
   const deviceId = getDeviceId();
   const { isVisible } = useToday();
 
-  /** Reactive projection of connections from the CRDT (re-reads on docVersion bump). */
+  /**
+   * Reactive projection of connections from the CRDT (re-reads on docVersion bump).
+   * Only connections whose provider this build registers (the unknown-provider guard,
+   * #157): a record written by a newer build is never pushed, listed or cleaned up
+   * here. Every other reader of connections goes through this computed or
+   * `supportedConnectionById`.
+   */
   const connections = computed<CalendarConnection[]>(() => {
     void docVersion.value;
     if (!isDocLoaded()) return [];
-    return projectionList('calendarConnections');
+    return supportedCalendarRecords(projectionList('calendarConnections'), 'connection');
   });
+
+  /**
+   * One connection by id, or `null` when it is gone OR its provider is one this build
+   * does not register (the unknown-provider guard, #157). Every id-based entry point
+   * reads its connection here, so a stray id can never reach `providerFor`. The skip
+   * is logged through the same once-per-record guard as the `connections` computed.
+   */
+  async function supportedConnectionById(connectionId: string): Promise<CalendarConnection | null> {
+    const connection = await getCalendarConnectionById(connectionId);
+    if (!connection) return null;
+    return supportedCalendarRecords([connection], 'connection')[0] ?? null;
+  }
 
   // ── User-facing reconnect signal (single source of truth) ───────────────────
   // Keyed on `needs_reconnect` ONLY — never `error`. `settleConnectionStatus`
@@ -513,13 +510,29 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     return age >= 0 && age < FRESHNESS_WINDOW_MS;
   }
 
+  /** Forget every occurrence link of one master (their handles belong to an event that
+   *  was replaced under a new id). The next pass re-discovers and re-applies each. */
+  async function dropOccurrenceLinksOf(connectionId: string, masterId: string): Promise<void> {
+    const links = await getCalendarEventLinksForConnection(connectionId);
+    const stale = links.filter((l) => l.exceptionOf === masterId);
+    for (const link of stale) await removeCalendarEventLinkById(connectionId, link.activityId);
+    if (stale.length > 0) {
+      logEvent({
+        level: 'info',
+        surface: 'calendar-sync',
+        message: 'Occurrence links dropped: the event was re-created under a new id',
+        context: { action: 'occurrence-links-rediscover', count: stale.length },
+      });
+    }
+  }
+
   /** Upsert (insert/patch) the link record for an activity↔event mapping. `extra`
    *  carries the exception fields (`exceptionOf`/`exceptionOriginalYmd`) for a
    *  per-occurrence exception link; omitted for a normal master link. */
   async function recordLink(
     connectionId: string,
     activityId: string,
-    googleEventId: string,
+    remoteEventId: string,
     hash: string,
     extra?: { exceptionOf?: string; exceptionOriginalYmd?: string }
   ): Promise<void> {
@@ -527,7 +540,7 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     const lastPushedAt = nowIso();
     if (existing) {
       await updateCalendarEventLink(existing.id, {
-        googleEventId,
+        ...remoteEventIdField(remoteEventId),
         lastPushedHash: hash,
         lastPushedAt,
         ...extra,
@@ -536,7 +549,7 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
       await createCalendarEventLink({
         connectionId,
         activityId,
-        googleEventId,
+        ...remoteEventIdField(remoteEventId),
         lastPushedHash: hash,
         lastPushedAt,
         ...extra,
@@ -555,22 +568,21 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     ctx: ActivityMapContext,
     verifyExisting: boolean
   ): Promise<boolean> {
-    const resource = activityToGoogleEvent(u.activity, ctx);
-    const hasLink = u.existingHash !== undefined;
+    const body = activityToEventBody(u.activity, ctx);
 
     /**
-     * An ADOPTED event that has vanished from Google must NOT be re-inserted (#94).
+     * An ADOPTED event that has vanished from Google must NOT be re-created (#94).
      *
-     * `createOrResurrect` inserts under the SUPPLIED id, which has always been safe
-     * because `deterministicEventId` output is base32hex by construction. A foreign
-     * Google id is not: events that arrived by .ics import or migration routinely
-     * carry underscores or uppercase. Inserting one returns a 400 that repeats on
-     * every reconcile, forever, with nothing the user can do.
+     * Re-creating it by its own id is impossible for a foreign Google id: events that
+     * arrived by .ics import or migration routinely carry underscores or uppercase, and
+     * inserting one returns a 400 that repeats on every reconcile, forever, with nothing
+     * the user can do. (`createEvent` never takes an id; the provider picks one, Google
+     * the deterministic `'b'`+base32hex id, which is always valid.)
      *
      * So a missing adopted event is treated as a CONVERGENCE, not an error: the
      * organizer deleted it in Google, so drop the link and return. The next pass
-     * sees an unlinked activity and creates a normal beanies-owned event under the
-     * deterministic id. A permanent unfixable error becomes a one-cycle self-heal.
+     * sees an unlinked activity and creates a normal beanies-owned event through
+     * `createEvent`. A permanent unfixable error becomes a one-cycle self-heal.
      */
     const adoptedGone = async (): Promise<boolean> => {
       await removeCalendarEventLinkById(connectionId, u.activity.id);
@@ -583,45 +595,63 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
       return true;
     };
 
-    if (!hasLink) {
-      await createOrResurrect(client, connectionId, calendarId, u.eventId, resource);
-      await recordLink(connectionId, u.activity.id, u.eventId, u.hash);
+    /**
+     * Create the activity's event and record the link under the id the PROVIDER
+     * returns. `createEvent` is idempotent per (calendar, activity): for Google it
+     * derives the same deterministic id a beanies-owned link already holds, and a
+     * reserved (deleted) or peer-created id is updated in place, which restores it.
+     */
+    const createAndRecord = async (): Promise<true> => {
+      const eventId = await client.createEvent(connectionId, calendarId, u.activity.id, body);
+      // A provider that assigns its own ids re-creates a removed event under a NEW id.
+      // The master's occurrence links then hold handles of the old event, and their
+      // unchanged hashes would stop a skip or a moved occurrence ever being re-applied.
+      // Drop them, so the next pass discovers each occurrence once against the new
+      // series. BEFORE the new id is recorded: if this pass dies in between, the next
+      // one still sees the old id on the link (`createEvent` is idempotent and returns
+      // the new one again) and drops them then. Never reached for Google: its derived
+      // id is the same every time.
+      if (u.eventId !== undefined && eventId !== u.eventId) {
+        await dropOccurrenceLinksOf(connectionId, u.activity.id);
+      }
+      await recordLink(connectionId, u.activity.id, eventId, u.hash);
       return true;
-    }
+    };
+
+    // No link: beanies has never created this event (`eventId` is the link's id only).
+    const eventId = u.eventId;
+    if (eventId === undefined) return createAndRecord();
 
     if (u.existingHash !== u.hash) {
       try {
-        await client.patchEvent(connectionId, calendarId, u.eventId, resource);
+        await client.updateEvent(connectionId, calendarId, eventId, body);
       } catch (e) {
         if (e instanceof CalendarApiError && e.kind === 'not_found') {
           if (u.origin === 'adopted') return adoptedGone();
-          await createOrResurrect(client, connectionId, calendarId, u.eventId, resource);
-        } else {
-          throw e;
+          return createAndRecord();
         }
+        throw e;
       }
-      await recordLink(connectionId, u.activity.id, u.eventId, u.hash);
+      await recordLink(connectionId, u.activity.id, eventId, u.hash);
       return true;
     }
 
     // Unchanged. On a verify pass, restore the event if it was deleted/cancelled
-    // in Google (eventExists treats a cancelled event as missing).
+    // remotely (`eventExists` treats a cancelled event as missing).
     if (verifyExisting) {
-      const exists = await client.eventExists(connectionId, calendarId, u.eventId);
+      const exists = await client.eventExists(connectionId, calendarId, eventId);
       if (!exists) {
         if (u.origin === 'adopted') return adoptedGone();
-        await createOrResurrect(client, connectionId, calendarId, u.eventId, resource);
-        await recordLink(connectionId, u.activity.id, u.eventId, u.hash);
-        return true;
+        return createAndRecord();
       }
     }
     return false;
   }
 
-  /** Apply one per-occurrence override as a Google recurring-instance EXCEPTION.
-   *  Discovers the instance id once (via `listInstances`) then reuses the stored id;
-   *  patches the instance (modify) or cancels it (delete-one). Returns true iff it
-   *  wrote to Google. Exceptions do NOT re-assert on a verify pass (v1 — they self-
+  /** Apply one per-occurrence override as a recurring-occurrence EXCEPTION.
+   *  Discovers the occurrence handle once (via `listOccurrences`) then reuses the stored
+   *  handle; updates the occurrence (modify) or cancels it (delete-one). Returns true iff
+   *  it wrote to the calendar. Exceptions do NOT re-assert on a verify pass (v1 — they self-
    *  heal on the next override change). Throws only on a real API error the caller
    *  should record; benign convergence cases (`not_found`, no instance) return false. */
   async function applyExceptionUpsert(
@@ -655,48 +685,56 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
       return false;
     }
 
-    // Discover the instance id ONCE; reuse the stored id thereafter (a moved instance
-    // would fall outside an original-date re-window, so we must not re-discover).
+    // Master not on the calendar yet → converge on the next reconcile (not an error).
+    // `debug`, not `warn`: the master simply has not been pushed yet and the next
+    // reconcile converges. Recording it at `warn` every poll would burn the
+    // 50/surface/min client rate cap on an expected, self-resolving state and crowd
+    // out real calendar-sync signal.
+    const deferMasterMissing = (): false => {
+      logEvent({
+        surface: 'calendar-sync',
+        level: 'debug',
+        message: 'Exception deferred: master not yet on Google',
+        context: {
+          action: 'exception-deferred',
+          recur_occurrence_ymd: e.occurrenceYmd,
+          recur_outcome: 'master-missing',
+        },
+      });
+      return false;
+    };
+
+    // Discover the occurrence handle ONCE; reuse the stored handle thereafter (a moved
+    // occurrence would fall outside an original-date re-window, so we must not
+    // re-discover).
     let instanceId = e.existingInstanceId;
     if (!instanceId) {
       // Resolved by `planReconcile`, which is the only place holding the master
       // links. Re-deriving it here would target a stale id for an adopted series.
+      // Undefined when the master has no link and its provider does not derive ids:
+      // the master has not been created yet, so there is nothing to discover against.
       const masterEventId = e.masterEventId;
+      if (masterEventId === undefined) return deferMasterMissing();
       const [timeMin, timeMax] = paddedDayWindow(e.occurrenceYmd);
-      let instances;
+      let occurrences;
       try {
-        instances = await client.listInstances(
+        occurrences = await client.listOccurrences(
           connectionId,
           calendarId,
           masterEventId,
           timeMin,
           timeMax,
-          // Render instances in the HOME zone the master was pushed in; the calendar's
-          // own zone would shift a late-evening instance's date slice a day.
+          // Date occurrences in the HOME zone the master was pushed in; the calendar's
+          // own zone would shift a late-evening occurrence's date slice a day.
           ctx.timeZone
         );
       } catch (err) {
-        // Master not on Google yet → converge on the next reconcile (not an error).
         if (err instanceof CalendarApiError && err.kind === 'not_found') {
-          // `debug`, not `warn`: the master simply has not been pushed yet and
-          // the next reconcile converges. Recording it at `warn` every poll
-          // would burn the 50/surface/min client rate cap on an expected,
-          // self-resolving state and crowd out real calendar-sync signal.
-          logEvent({
-            surface: 'calendar-sync',
-            level: 'debug',
-            message: 'Exception deferred: master not yet on Google',
-            context: {
-              action: 'exception-deferred',
-              recur_occurrence_ymd: e.occurrenceYmd,
-              recur_outcome: 'master-missing',
-            },
-          });
-          return false;
+          return deferMasterMissing();
         }
         throw err;
       }
-      const inst = matchInstanceForDate(instances, e.occurrenceYmd);
+      const inst = occurrences.find((o) => o.occurrenceYmd === e.occurrenceYmd);
       if (!inst) {
         // NOTE: this defers on EVERY poll and never converges if the occurrence
         // ymd is not a real slot of the series. Logged at `warn` (not debug) so
@@ -724,17 +762,16 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
 
     try {
       if (e.mode === 'cancel') {
-        await client.patchEventFields(connectionId, calendarId, instanceId, {
-          status: 'cancelled',
-        });
+        await client.cancelOccurrence(connectionId, calendarId, instanceId);
       } else {
-        // `toInstanceBody` strips `recurrence` — Google 400s on the field's PRESENCE
-        // in an instance patch, even `[]` (a well-formed child maps to exactly that).
-        await client.patchEventFields(
+        // `toOccurrenceBody` strips `recurrence`: a single occurrence never carries a
+        // rule (Google 400s on the field's PRESENCE in an instance patch, even `[]`, and
+        // a well-formed child maps to exactly that).
+        await client.updateOccurrence(
           connectionId,
           calendarId,
           instanceId,
-          toInstanceBody(activityToGoogleEvent(e.child, ctx))
+          toOccurrenceBody(activityToEventBody(e.child, ctx))
         );
       }
     } catch (err) {
@@ -813,10 +850,10 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     }
     const occurrenceYmd = link.exceptionOriginalYmd;
     try {
-      await client.patchEventFields(
+      await client.restoreOccurrence(
         connectionId,
         calendarId,
-        link.googleEventId,
+        remoteEventIdOf(link),
         masterOccurrenceBody(master, occurrenceYmd, ctx)
       );
     } catch (err) {
@@ -858,7 +895,9 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     connectionId: string,
     opts: { verifyExisting: boolean; force?: boolean }
   ): Promise<SyncOutcome> {
-    const connection = await getCalendarConnectionById(connectionId);
+    // The unknown-provider guard: a record from a newer build returns `'skipped'`
+    // before `clientFor` / `providerFor` below can be reached for it.
+    const connection = await supportedConnectionById(connectionId);
     if (!connection) return 'skipped';
 
     // A connection mid-disconnect retries its teardown instead of syncing.
@@ -871,13 +910,21 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     // Captured inside the lock and returned so a user-initiated sync can report it.
     let outcome: SyncOutcome = 'skipped';
     await withConnectionLock(connectionId, async () => {
-      const client = getCalendarClient();
-      const calendarId = connection.destinationCalendarId || 'primary';
+      // The connection's own provider: its client, its calendar, its own-event-id rule.
+      // Resolved ONCE here and passed down to every task in the run.
+      const client = clientFor(connection);
+      const calendarId = destinationCalendarOf(connection);
       // ONE context for the bodies AND the hashes (same resolver, same home zone).
       const ctx = buildMapContext();
       const activities = await getAllActivities();
       const links = await getCalendarEventLinksForConnection(connectionId);
-      const plan = planReconcile(activities, links, todayYmd(), ctx);
+      const plan = planReconcile(
+        activities,
+        links,
+        todayYmd(),
+        ctx,
+        providerFor(connection.provider).ownEventIds?.derive
+      );
 
       /**
        * How many activities the planner refused to push at all.
@@ -1293,6 +1340,9 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
       // An auth-class failure (a lapsed token, or a token refresh that failed and was filed as
       // transient) is the reconnect path's to fix, so even when sustained it reports at
       // `error` rather than paging (2026-10-15 paging policy).
+      // The `/token refresh failed/` regex matches the GOOGLE client's token-refresh error
+      // wording (its `TokenProvider`); a provider with other wording relies on
+      // `isTokenExpiredError` alone.
       const authClass = isTokenExpiredError(worst) || /token refresh failed/i.test(worst.message);
       reportError({
         surface: 'calendar-sync',
@@ -1378,12 +1428,17 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
    * here.
    *
    * `{ connectionId }` updates that connection in place, falling back to a create
-   * on `'primary'` if it vanished (remotely healed or removed), exactly as before.
+   * on the provider's default calendar (Google: `'primary'`) if it vanished (remotely
+   * healed or removed), exactly as before.
    * `{ destinationCalendarId }` creates a new connection on that calendar, so the
    * immediate reconcile below pushes to the calendar the member picked and never
    * to `'primary'` first.
+   *
+   * `provider` is the provider that issued `result` (#157): it is written on a new
+   * connection, and its auth facet logs the mint.
    */
   async function finalizeConnected(
+    provider: CalendarProvider,
     result: CalendarConnectSuccess,
     target: FinalizeTarget,
     // `countMint: false` for the unified reconnect fan-out (#62 commit 5): there
@@ -1407,15 +1462,32 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     // lands in the pending slot (`acceptConsent`), so an abandoned one is counted
     // too, and its confirm passes `countMint: false`.
     if (opts?.countMint !== false) {
-      logTokenLifecycle({
-        grant: 'calendar',
-        op: 'mint',
-        outcome: 'ok',
-        trigger: isFreshConnect ? 'connect' : 'reconnect',
-      });
+      authFor(provider).logMint(isFreshConnect ? 'connect' : 'reconnect');
     }
     if (connectionId) {
+      // The unknown-provider guard on the RAW record: a target from a newer build, or
+      // one of a provider other than the one that issued this consent, is neither
+      // written with this consent's token nor replaced by a new connection. As with
+      // the account mismatch below, the minted token is simply not stored.
+      // `cancelled` with no message shows no toast, as `reconnect:gone` does.
       const existing = await getCalendarConnectionById(connectionId);
+      if (
+        existing &&
+        (!isSupportedCalendarProvider(existing.provider) || existing.provider !== provider)
+      ) {
+        logEvent({
+          level: 'warn',
+          surface: 'calendar-sync',
+          message: 'calendar reconnect refused: connection belongs to another provider',
+          context: {
+            action: 'finalize:provider-mismatch',
+            detail: isSupportedCalendarProvider(existing.provider)
+              ? 'different-provider'
+              : 'unsupported',
+          },
+        });
+        return { status: 'failed', code: 'cancelled', message: '' };
+      }
       if (existing) {
         // ⚠️ A reconnect must not REPOINT the family's calendar at a different
         // Google account.
@@ -1464,18 +1536,21 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
         // permanent-failure state. Without this the provider keeps fast-failing
         // every request with the pre-reconnect `invalid_grant`, so a user who
         // re-consents sees calendar sync stay dead until they reload the page.
-        getCalendarClient().invalidateConnection(connectionId);
+        clientFor(existing).invalidateConnection(connectionId);
         void reconcileConnection(connectionId, { verifyExisting: true, force: true });
         return null;
       }
       // connectionId gone (removed or remotely healed) — fall through to a create.
     }
     const connection = await createCalendarConnection({
-      provider: 'google',
+      provider,
       accountEmail: result.email ?? 'unknown',
-      // The chosen calendar; a vanished reconnect target keeps today's `'primary'`.
+      // The chosen calendar; a vanished reconnect target keeps today's value, the
+      // provider's default (Google: `'primary'`, persisted as-is).
       destinationCalendarId:
-        'destinationCalendarId' in target ? target.destinationCalendarId : 'primary',
+        'destinationCalendarId' in target
+          ? target.destinationCalendarId
+          : providerFor(provider).defaultCalendarId,
       // Its name as Google listed it in the add step, so the card can show it
       // without a list read (which needs a live token and the list scope).
       ...('destinationCalendarName' in target && target.destinationCalendarName
@@ -1518,14 +1593,19 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     // connection whose stored accountEmail differs only in case is the SAME account
     // and must be restored (code-review finding).
     const wantedEmail = input.email.toLowerCase();
+    // Google connections only: the unified consent is a Google-wide grant.
     const targets = connections.value.filter(
-      (c) => c.status === 'needs_reconnect' && c.accountEmail?.toLowerCase() === wantedEmail
+      (c) =>
+        c.provider === 'google' &&
+        c.status === 'needs_reconnect' &&
+        c.accountEmail?.toLowerCase() === wantedEmail
     );
     let restored = 0;
     let failed = 0;
     for (const conn of targets) {
       try {
         await finalizeConnected(
+          'google',
           {
             status: 'connected',
             email: input.email,
@@ -1584,12 +1664,14 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     });
   }
 
-  /** Put a fresh consent into the pending slot (shared by popup and redirect). */
+  /** Put a fresh consent into the pending slot (shared by popup and redirect), tagged
+   *  with the provider that issued it. */
   function acceptConsent(
+    provider: CalendarProvider,
     result: CalendarConnectResult,
     stage: 'popup' | 'redirect'
   ): BeginConnectResult {
-    return holdConsent('sync', result, stage, logConsentOutcome);
+    return holdConsent(provider, 'sync', result, stage, logConsentOutcome);
   }
 
   /**
@@ -1597,28 +1679,27 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
    * `pending` with the credential held in memory; on a redirect surface (PWA, iOS,
    * native) hands off and returns `redirecting`, and the resume fills the slot.
    *
-   * ⚠️ No `await` before `connectGoogleCalendar`: the consent popup must open inside
-   * the tap's user activation.
+   * ⚠️ No `await` before `beginConsent`: the consent popup must open inside the tap's
+   * user activation. The `redirecting` log comes BEFORE it: on web the redirect never
+   * resolves (the page navigates away), so a log after it would be lost.
    */
-  async function beginConnect(): Promise<BeginConnectResult> {
+  async function beginConnect(provider: CalendarProvider): Promise<BeginConnectResult> {
     if (!isFlagEnabled(FLAG)) {
       return { status: 'failed', code: 'not_configured', message: 'Feature is not enabled.' };
     }
     // An earlier consent nobody confirmed: revoke it BEFORE minting another, as
     // reconnect does, because a whole-grant revoke afterwards would kill the new one.
     abandonConnect();
-    const loginHint = getGoogleAccountEmail() ?? undefined;
-    if (shouldUseRedirectAuth()) {
-      logConsentOutcome('redirecting', 'redirect');
-      await startCalendarRedirectAuth(
-        buildCalendarReturnPath({ kind: 'connect' }),
-        loginHint,
-        'create'
-      );
-      return { status: 'redirecting' };
-    }
-    const result = await connectGoogleCalendar({ loginHint });
-    return acceptConsent(result, 'popup');
+    const auth = authFor(provider);
+    const stage = auth.usesRedirect() ? 'redirect' : 'popup';
+    if (stage === 'redirect') logConsentOutcome('redirecting', 'redirect');
+    const result = await auth.beginConsent({
+      kind: 'sync',
+      mode: 'create',
+      loginHint: auth.suggestedLoginHint(),
+      returnPath: buildCalendarReturnPath({ kind: 'connect' }),
+    });
+    return acceptConsent(provider, result, stage);
   }
 
   /**
@@ -1631,24 +1712,26 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
   async function listPendingCalendars(): Promise<CalendarSummary[]> {
     const held = pendingCredential.peek();
     if (!held || held.kind !== 'sync') return [];
-    if (!hasCalendarListScope(held.grantedScopes)) {
+    // No connection exists yet: the fallback row is the consenting provider's default.
+    const provider = providerFor(held.provider);
+    if (!provider.canListCalendars(held.grantedScopes)) {
       logEvent({
         level: 'info',
         surface: 'calendar-sync',
         message: 'pending calendar list: no calendar-list scope, offering primary only',
         context: { action: 'list-pending-calendars', detail: 'no-scope' },
       });
-      return primaryOnly();
+      return primaryOnly(provider.defaultCalendarId);
     }
     try {
-      const calendars = await getCalendarClient().listCalendars(held.id);
+      const calendars = await clientFor(held).listCalendars(held.id);
       logEvent({
         level: 'info',
         surface: 'calendar-sync',
         message: 'pending calendar list read',
         context: { action: 'list-pending-calendars', detail: 'ok', count: calendars.length },
       });
-      return calendars.length > 0 ? calendars : primaryOnly();
+      return calendars.length > 0 ? calendars : primaryOnly(provider.defaultCalendarId);
     } catch (e) {
       reportError({
         surface: 'calendar-sync',
@@ -1661,7 +1744,7 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
           error_code: e instanceof CalendarApiError ? e.kind : 'unknown',
         },
       });
-      return primaryOnly();
+      return primaryOnly(provider.defaultCalendarId);
     }
   }
 
@@ -1705,6 +1788,7 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     }
     try {
       await finalizeConnected(
+        held.provider,
         {
           status: 'connected',
           email: held.accountEmail,
@@ -1726,7 +1810,7 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     }
     if (pendingCredential.peek()?.id === held.id) pendingCredential.clear();
     // The pending id's cached access token is no longer reachable; drop it.
-    getCalendarClient().invalidateConnection(held.id);
+    clientFor(held).invalidateConnection(held.id);
     logConsentOutcome('connected');
     return { status: 'connected' };
   }
@@ -1741,26 +1825,29 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
   }
 
   /**
-   * Revoke a calendar grant, but SKIP (and log the skip) when anything else on the
-   * same Google account would die with it. Shared by reconnect, disconnect and
-   * abandon (#62). The guard itself lives in `services/calendar/guardedRevoke.ts`,
-   * shared with the view-only store, and covers Drive, every other calendar
-   * connection and every view account (a Google account used for both syncing and
-   * viewing holds both tokens under one grant).
+   * Release a connection's credential through its provider (#157). Google: revoke the
+   * grant, but SKIP (and log the skip) when anything else on the same Google account
+   * would die with it. Shared by reconnect and disconnect (#62). The guard itself
+   * lives in the Google provider (`guardedRevoke.ts`), shared with the view-only
+   * store, and covers Drive, every other calendar connection and every view account
+   * (a Google account used for both syncing and viewing holds both tokens under one
+   * grant).
    *
    * Before the shared guard this checked only Drive, so disconnecting one of two
    * same-account sync connections revoked the other's live grant too.
    *
-   * `exceptId` is the connection being disconnected or reconnected; it never counts
-   * as sharing with itself.
+   * The connection itself is `exceptId`; it never counts as sharing with itself.
    */
-  function revokeCalendarGrantGuarded(
-    refreshToken: string | undefined,
-    accountEmail: string | undefined,
-    trigger: CalendarRevokeTrigger,
-    exceptId?: string
+  function releaseConnectionCredential(
+    connection: CalendarConnection,
+    trigger: CalendarRevokeTrigger
   ): void {
-    revokeSharedGuarded({ refreshToken, accountEmail, trigger, exceptId });
+    providerFor(connection.provider).releaseCredential({
+      refreshToken: connection.refreshToken,
+      accountEmail: connection.accountEmail,
+      trigger,
+      exceptId: connection.id,
+    });
   }
 
   /** Re-run consent for an EXISTING connection (e.g. after needs_reconnect): updates
@@ -1770,31 +1857,35 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     if (!isFlagEnabled(FLAG)) {
       return { status: 'failed', code: 'not_configured', message: 'Feature is not enabled.' };
     }
-    const existing = await getCalendarConnectionById(connectionId);
-    const loginHint = existing?.accountEmail;
+    // Through the unknown-provider guard. A connection that is gone (removed on
+    // another device) or from a newer build gets no revoke and no consent: running
+    // one would create a connection for whoever tapped. `cancelled` shows no toast.
+    const existing = await supportedConnectionById(connectionId);
+    if (!existing) {
+      logEvent({
+        level: 'warn',
+        surface: 'calendar-sync',
+        message: 'calendar reconnect: its connection is gone',
+        context: { action: 'reconnect:gone' },
+      });
+      return { status: 'failed', code: 'cancelled', message: '' };
+    }
+    const loginHint = existing.accountEmail;
     // Revoke-before-mint (#62): the consent below MINTS a new calendar refresh
     // token; revoke the one it replaces first so the token pool stays flat. Runs
     // before the consent (a whole-grant revoke after would kill the fresh token).
     // Usually a no-op — a needs_reconnect token is already dead at Google — but it
     // catches the live-token case. Guarded so it never kills a co-located live
     // Drive grant (same reasoning as disconnect); the skip is logged.
-    revokeCalendarGrantGuarded(
-      existing?.refreshToken,
-      existing?.accountEmail,
-      'reconnect',
-      connectionId
-    );
-    if (shouldUseRedirectAuth()) {
-      await startCalendarRedirectAuth(
-        buildCalendarReturnPath({ kind: 'reconnect', connectionId }),
-        loginHint,
-        'reconnect'
-      );
-      return { status: 'redirecting' };
-    }
-    const result = await connectGoogleCalendar({ loginHint });
+    releaseConnectionCredential(existing, 'reconnect');
+    const result = await authFor(existing.provider).beginConsent({
+      kind: 'sync',
+      mode: 'reconnect',
+      loginHint,
+      returnPath: buildCalendarReturnPath({ kind: 'reconnect', connectionId }),
+    });
     if (result.status !== 'connected') return result;
-    return (await finalizeConnected(result, { connectionId })) ?? result;
+    return (await finalizeConnected(existing.provider, result, { connectionId })) ?? result;
   }
 
   /**
@@ -1813,17 +1904,38 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     // A view-only consent is the view store's to finish; the App-level resume routes
     // it there. Redeeming it here would check the wrong grant's scope.
     if (intent.kind !== 'connect' && intent.kind !== 'reconnect') return null;
-    const result = await completeCalendarRedirectAuth();
-    if (!result) return null;
-    if (intent.kind === 'connect') return acceptConsent(result, 'redirect');
+    // The intent names no provider: whichever provider had a code pending answers.
+    const completed = await completeAnyRedirect('sync');
+    if (!completed) return null;
+    const { provider, result } = completed;
+    if (intent.kind === 'connect') return acceptConsent(provider, result, 'redirect');
     if (result.status !== 'connected') return result;
-    return (await finalizeConnected(result, { connectionId: intent.connectionId })) ?? result;
+    return (
+      (await finalizeConnected(provider, result, { connectionId: intent.connectionId })) ?? result
+    );
   }
 
   /** Remove the connection: delete its events first, then drop its token + record. */
   /** Returns whether teardown fully completed (all remote events removed + record
    *  dropped). `false` means it's parked `disconnecting` and will retry next open. */
   async function disconnect(connectionId: string): Promise<boolean> {
+    // Through the unknown-provider guard BEFORE the write: a record from a newer build
+    // is never parked `disconnecting`. `finishDisconnect` reports a gone record as
+    // complete and an unsupported one as not, without touching either.
+    if (!(await supportedConnectionById(connectionId))) {
+      const complete = await finishDisconnect(connectionId);
+      // `false` here is the guard's refusal (a gone record reports `true`): say so, the
+      // once-per-session skip log may already be spent.
+      if (!complete) {
+        logEvent({
+          level: 'warn',
+          surface: 'calendar-sync',
+          message: 'calendar disconnect refused: connection is not supported by this build',
+          context: { action: 'disconnect:unsupported' },
+        });
+      }
+      return complete;
+    }
     await updateCalendarConnection(connectionId, { status: 'disconnecting' });
     return finishDisconnect(connectionId);
   }
@@ -1831,10 +1943,15 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
   /** Partial-failure-safe teardown — drops the record only once all events are gone.
    *  Returns whether every event cleared (record removed); `false` = stays parked. */
   async function finishDisconnect(connectionId: string): Promise<boolean> {
-    const connection = await getCalendarConnectionById(connectionId);
-    if (!connection) return true; // already gone — teardown is complete
-    const client = getCalendarClient();
-    const calendarId = connection.destinationCalendarId || 'primary';
+    const connection = await supportedConnectionById(connectionId);
+    if (!connection) {
+      // Already gone: teardown is complete. A record from a newer build (the
+      // unknown-provider guard) is left untouched (no event deletes, no revoke, no
+      // removal) and reports not complete.
+      return !(await getCalendarConnectionById(connectionId));
+    }
+    const client = clientFor(connection);
+    const calendarId = destinationCalendarOf(connection);
     const links = await getCalendarEventLinksForConnection(connectionId);
     // THE NEW-OWNER RULE. A HEALTHY (`status: 'ok'`) connection to the same calendar
     // (connected again while this teardown was stuck, which the add step allows: see
@@ -1854,7 +1971,7 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
       if (other.id === connectionId || other.status !== 'ok') continue;
       if (!isSameDestination(other, connection)) continue;
       for (const link of await getCalendarEventLinksForConnection(other.id)) {
-        ownedElsewhere.add(link.googleEventId);
+        ownedElsewhere.add(remoteEventIdOf(link));
       }
     }
 
@@ -1865,7 +1982,7 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
       try {
         // Cleans up what beanies made, never what the family already had: an
         // imported link deletes nothing remotely and is simply forgotten.
-        if (ownedElsewhere.has(link.googleEventId)) forgotten++;
+        if (ownedElsewhere.has(remoteEventIdOf(link))) forgotten++;
         else await deleteRemoteEventForLink(client, connectionId, calendarId, link);
         await removeCalendarEventLinkById(connectionId, link.activityId);
       } catch (e) {
@@ -1914,12 +2031,7 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
       // Revoke the calendar grant so a disconnect doesn't leak a live token (#62)
       // — UNLESS a live Drive grant on the same account would die with it. The
       // skip is observable, never silent.
-      revokeCalendarGrantGuarded(
-        connection.refreshToken,
-        connection.accountEmail,
-        'disconnect',
-        connectionId
-      );
+      releaseConnectionCredential(connection, 'disconnect');
       await removeCalendarConnection(connectionId);
     }
     return allCleared;
@@ -1933,9 +2045,9 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
   async function readCalendarList(
     connection: CalendarConnection
   ): Promise<CalendarSummary[] | null> {
-    if (!hasCalendarListScope(connection.grantedScopes)) return null;
+    if (!providerFor(connection.provider).canListCalendars(connection.grantedScopes)) return null;
     try {
-      return await getCalendarClient().listCalendars(connection.id);
+      return await clientFor(connection).listCalendars(connection.id);
     } catch (e) {
       reportError({
         surface: 'calendar-sync',
@@ -1955,16 +2067,17 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
    *  calendarlist scope was dropped under granular consent or the read failed (no silent empty
    *  list). */
   async function listCalendarsFor(connectionId: string): Promise<CalendarSummary[]> {
-    const connection = await getCalendarConnectionById(connectionId);
+    const connection = await supportedConnectionById(connectionId);
     if (!connection) return [];
     const calendars = await readCalendarList(connection);
     // Fallback option mirrors the stored id, so the chooser can still name it. (F9)
-    if (!calendars) return primaryOnly(connection.destinationCalendarId || 'primary');
+    if (!calendars) return primaryOnly(destinationCalendarOf(connection));
     // CalendarList returns the primary calendar's REAL id (the account email),
     // never the literal alias 'primary' — so a connection still defaulting to
     // 'primary' wouldn't match any option. Normalize it to the concrete primary id
-    // (same calendar → no event churn).
-    if (connection.destinationCalendarId === 'primary') {
+    // (same calendar → no event churn). The alias is the provider's default id
+    // (only Google stores one).
+    if (connection.destinationCalendarId === providerFor(connection.provider).defaultCalendarId) {
       const primary = calendars.find((c) => c.primary);
       if (primary)
         await updateCalendarConnection(connectionId, { destinationCalendarId: primary.id });
@@ -1987,21 +2100,22 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
    * is written when the read fails or finds no match.
    */
   async function resolveDestinationName(connectionId: string): Promise<string | null> {
-    const connection = await getCalendarConnectionById(connectionId);
+    const connection = await supportedConnectionById(connectionId);
     if (!connection) return null;
     if (connection.destinationCalendarName) return connection.destinationCalendarName;
     const calendars = await readCalendarList(connection);
     if (!calendars) return null;
-    const destination = connection.destinationCalendarId || 'primary';
-    const match =
-      destination === 'primary'
-        ? calendars.find((c) => c.primary)
-        : calendars.find((c) => c.id.toLowerCase() === destination.toLowerCase());
+    const destination = destinationCalendarOf(connection);
+    // The provider's default id is an alias (Google's `'primary'`), never a listed id.
+    const isDefaultAlias = destination === providerFor(connection.provider).defaultCalendarId;
+    const match = isDefaultAlias
+      ? calendars.find((c) => c.primary)
+      : calendars.find((c) => c.id.toLowerCase() === destination.toLowerCase());
     if (!match?.summary) return null;
     try {
       await updateCalendarConnection(connectionId, {
         destinationCalendarName: match.summary,
-        ...(destination === 'primary' ? { destinationCalendarId: match.id } : {}),
+        ...(isDefaultAlias ? { destinationCalendarId: match.id } : {}),
       });
     } catch (e) {
       // The name is still shown; it is simply read again on the next open.
@@ -2079,8 +2193,8 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     stopAuthoritativeWatch = null;
     if (editDebounce) clearTimeout(editDebounce);
     editDebounce = null;
-    // Reset module-level engine state so a new session/family starts clean (F7).
-    resetCalendarClient();
+    // Reset module-level engine state so a new session/family starts clean (F7). The
+    // provider clients are dropped by `resetCalendarClients()` in `resetStores` (#157).
     invalidGrantCounters.clear();
     reconcileErrorCounters.clear();
     reconcileOutcomeGates.clear();

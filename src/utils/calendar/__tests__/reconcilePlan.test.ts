@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type { CalendarEventLink, FamilyActivity } from '@/types/models';
-import { activityInWindow, isPushable, planReconcile } from '../reconcilePlan';
-import { deterministicEventId } from '../deterministicEventId';
-import { computePushHash, computeExceptionHash } from '../activityToGoogleEvent';
+import { activityInWindow, isPushable, masterEventId, planReconcile } from '../reconcilePlan';
+import { deterministicEventId } from '@/services/calendar/providers/google/deterministicEventId';
+import { computePushHash, computeExceptionHash } from '../activityEventBody';
 import { TEST_HASH_CTX } from './helpers/hashContext';
 
 const TODAY = '2026-06-10';
@@ -89,7 +89,8 @@ describe('planReconcile', () => {
     const plan = planReconcile([a], [], TODAY, TEST_HASH_CTX);
     expect(plan.upserts).toHaveLength(1);
     expect(plan.upserts[0].existingHash).toBeUndefined();
-    expect(plan.upserts[0].eventId).toBe(deterministicEventId(a.id));
+    // Never created: no id yet. The engine calls `createEvent` and the PROVIDER picks it.
+    expect(plan.upserts[0].eventId).toBeUndefined();
     expect(plan.deletes).toHaveLength(0);
   });
 
@@ -152,27 +153,55 @@ describe('adoption: the link decides where the event lives', () => {
     expect(plan.upserts[0].origin).toBe('adopted');
   });
 
-  it('still derives the id for an activity beanies has never pushed', () => {
+  it('carries no id for an activity beanies has never pushed, whatever the provider derives', () => {
     const a = makeActivity();
-    const plan = planReconcile([a], [], TODAY, TEST_HASH_CTX);
-    expect(plan.upserts[0].eventId).toBe(deterministicEventId(a.id));
+    const plan = planReconcile([a], [], TODAY, TEST_HASH_CTX, deterministicEventId);
+    expect(plan.upserts[0].eventId).toBeUndefined();
     expect(plan.upserts[0].origin).toBeUndefined();
   });
 });
 
-describe('MIGRATION SAFETY: masterEventId is a no-op for every link ever written', () => {
+describe('MIGRATION SAFETY: the link id is a no-op for every link ever written', () => {
   // Do NOT weaken this into `expect(deterministicEventId(id)).toBe(deterministicEventId(id))`.
-  // The point is that a link built the way the STORE builds it (recordLink is called
-  // only with the plan's own u.eventId, and is the sole writer of googleEventId for
-  // master links) produces exactly the id the old inline derivation produced.
+  // The point is that a link built the way the STORE builds it (`recordLink` records the
+  // id the push created, and is the sole writer of a master link's id) produces exactly
+  // the id the old inline derivation produced, AND the id Google's `createEvent` would
+  // re-create under (it derives `deterministicEventId(activityId)`), so a re-create after
+  // a remote delete lands on the id the link already holds.
   it('a pre-import link yields the identical eventId the old code produced', () => {
     const a = makeActivity();
     const storeShapedLink = linkFor(a); // googleEventId = deterministicEventId(a.id)
 
-    const plan = planReconcile([a], [storeShapedLink], TODAY, TEST_HASH_CTX);
+    const plan = planReconcile([a], [storeShapedLink], TODAY, TEST_HASH_CTX, deterministicEventId);
 
     expect(plan.upserts[0].eventId).toBe(deterministicEventId(a.id));
     expect(plan.upserts[0].eventId).toBe(storeShapedLink.googleEventId);
+  });
+
+  it('INVARIANT: a beanies-created master link (no origin) holds derive(activityId)', () => {
+    const a = makeActivity();
+    const link = linkFor(a);
+    expect(link.origin).toBeUndefined();
+    expect(link.exceptionOf).toBeUndefined();
+    expect(link.googleEventId).toBe(deterministicEventId(link.activityId));
+  });
+});
+
+describe('masterEventId', () => {
+  it('the link wins, with or without a derive rule', () => {
+    const link = { googleEventId: 'Google_Original_ID_123' };
+    expect(masterEventId(link, 'a1')).toBe('Google_Original_ID_123');
+    expect(masterEventId(link, 'a1', deterministicEventId)).toBe('Google_Original_ID_123');
+  });
+
+  it("without a link, the provider's derived id", () => {
+    expect(masterEventId(undefined, 'abcdef01', deterministicEventId)).toBe(
+      deterministicEventId('abcdef01')
+    );
+  });
+
+  it('without a link and without a rule (a provider that names its own events): undefined', () => {
+    expect(masterEventId(undefined, 'abcdef01')).toBeUndefined();
   });
 });
 

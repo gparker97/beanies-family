@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FamilyActivity } from '@/types/models';
-import { activityToGoogleEvent, computePushHash } from '../activityToGoogleEvent';
+import { activityToEventBody, computePushHash } from '../activityEventBody';
 import { TEST_HASH_CTX } from './helpers/hashContext';
 
 const MAP_CTX = {
@@ -44,7 +44,7 @@ describe('computePushHash and #150 locationPlace', () => {
   });
 
   it('pushes the location string, never the place object', () => {
-    const body = activityToGoogleEvent(
+    const body = activityToEventBody(
       activity({
         locationPlace: { placeId: 'ChIJ127', name: '127 S Bridge Rd, Singapore 058285' },
       }),

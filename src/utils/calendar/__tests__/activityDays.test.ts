@@ -89,7 +89,7 @@ describe('isRepeatingActivity', () => {
 describe('a repeating activity with a real multi-day endDate', () => {
   it('⭐ keeps its day length for Google export and clash detection', () => {
     // A Google import of a weekly Fri-Sun event carries `endDate` alongside `rule`
-    // (planImport spreads googleTimesToActivityFields). It is NOT stale data:
+    // (planImport spreads eventTimesToActivityFields). It is NOT stale data:
     // ignoring it here would re-push the series to Google shortened.
     const a = makeActivity({
       isAllDay: true,

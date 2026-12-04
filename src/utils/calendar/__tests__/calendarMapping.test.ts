@@ -1,15 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import type { FamilyActivity } from '@/types/models';
 import type { RecurrenceRule } from '@/types/recurrence';
-import { deterministicEventId } from '../deterministicEventId';
 import { buildRecurrenceRule } from '../recurrenceRrule';
 import { buildEventDescription, SYNCED_MARKER } from '../eventDescription';
 import {
-  activityToGoogleEvent,
+  activityToEventBody,
   computePushHash,
   computeExceptionHash,
-  googleTimesToActivityFields,
-} from '../activityToGoogleEvent';
+  eventTimesToActivityFields,
+} from '../activityEventBody';
 import { TEST_HASH_CTX } from './helpers/hashContext';
 import { toDateInputValue, toTimeInputValue } from '@/utils/date';
 
@@ -36,25 +35,6 @@ const ctx = {
   appOrigin: 'https://app.beanies.family',
   timeZone: 'Asia/Singapore',
 };
-
-describe('deterministicEventId', () => {
-  it('is stable and valid base32hex', () => {
-    const id = deterministicEventId('a1b2c3d4-e5f6-4789-a0b1-c2d3e4f5a6b7');
-    expect(id).toBe(deterministicEventId('a1b2c3d4-e5f6-4789-a0b1-c2d3e4f5a6b7'));
-    expect(id).toMatch(/^[0-9a-v]+$/); // Google base32hex charset
-    expect(id.length).toBeGreaterThanOrEqual(5);
-    expect(id.length).toBeLessThanOrEqual(1024);
-  });
-
-  it('produces distinct ids for distinct activities, same id for same (cross-device dedup)', () => {
-    expect(deterministicEventId('aaaa')).not.toBe(deterministicEventId('bbbb'));
-    expect(deterministicEventId('AAAA-1111')).toBe(deterministicEventId('aaaa-1111'));
-  });
-
-  it('throws on empty input', () => {
-    expect(() => deterministicEventId('')).toThrow();
-  });
-});
 
 describe('buildRecurrenceRule', () => {
   it('returns [] for non-recurring (so a patch can clear a stale RRULE)', () => {
@@ -148,27 +128,27 @@ describe('buildEventDescription', () => {
   });
 });
 
-describe('activityToGoogleEvent', () => {
+describe('activityToEventBody', () => {
   it('maps an all-day activity with EXCLUSIVE end date', () => {
-    const ev = activityToGoogleEvent(makeActivity({ isAllDay: true }), ctx);
+    const ev = activityToEventBody(makeActivity({ isAllDay: true }), ctx);
     expect(ev.start).toEqual({ date: '2026-06-10' });
     expect(ev.end).toEqual({ date: '2026-06-11' }); // exclusive
     expect(ev.summary).toBe('Soccer practice');
   });
 
   it('maps a multi-day all-day activity (end exclusive past endDate)', () => {
-    const ev = activityToGoogleEvent(makeActivity({ isAllDay: true, endDate: '2026-06-12' }), ctx);
+    const ev = activityToEventBody(makeActivity({ isAllDay: true, endDate: '2026-06-12' }), ctx);
     expect(ev.end).toEqual({ date: '2026-06-13' });
   });
 
   it('maps a timed activity with timezone', () => {
-    const ev = activityToGoogleEvent(makeActivity({ startTime: '14:30', endTime: '15:30' }), ctx);
+    const ev = activityToEventBody(makeActivity({ startTime: '14:30', endTime: '15:30' }), ctx);
     expect(ev.start).toEqual({ dateTime: '2026-06-10T14:30:00', timeZone: 'Asia/Singapore' });
     expect(ev.end).toEqual({ dateTime: '2026-06-10T15:30:00', timeZone: 'Asia/Singapore' });
   });
 
-  it('wires recurrence, reminders and location', () => {
-    const ev = activityToGoogleEvent(
+  it('wires recurrence and location, and carries no reminder', () => {
+    const ev = activityToEventBody(
       makeActivity({
         startTime: '16:00',
         recurrence: 'weekly',
@@ -178,33 +158,37 @@ describe('activityToGoogleEvent', () => {
       ctx
     );
     expect(ev.recurrence).toEqual(['RRULE:FREQ=WEEKLY;BYDAY=WE']);
-    // NO reminder override, even at reminderMinutes: 30. Reminders live in
-    // beanies only — one on each surface means duplicate alerts from two apps.
-    // `useDefault: false` + empty also suppresses the calendar's own default.
-    expect(ev.reminders).toEqual({ useDefault: false, overrides: [] });
+    // NO reminder, even at reminderMinutes: 30. Reminders live in beanies only: one
+    // on each surface means duplicate alerts from two apps. The neutral body has no
+    // reminder field at all; each provider writes "no reminders" (Google: googleWire).
+    expect(ev).not.toHaveProperty('reminders');
     expect(ev.location).toBe('East Field');
   });
 
-  it('never exports a reminder override, at any reminderMinutes', () => {
+  it('never exports a reminder, at any reminderMinutes', () => {
+    const at = (reminderMinutes: 0 | 30 | 1440) =>
+      JSON.stringify(
+        activityToEventBody(makeActivity({ startTime: '16:00', reminderMinutes }), ctx)
+      );
     for (const reminderMinutes of [0, 30, 1440] as const) {
-      const ev = activityToGoogleEvent(makeActivity({ startTime: '16:00', reminderMinutes }), ctx);
-      expect(ev.reminders).toEqual({ useDefault: false, overrides: [] });
+      expect(at(reminderMinutes)).toBe(at(0));
+      expect(at(reminderMinutes)).not.toContain('reminder');
     }
   });
 
   it('always sets recurrence to [] for a non-recurring activity (clears a stale RRULE on patch)', () => {
-    const ev = activityToGoogleEvent(makeActivity({ recurrence: 'none' }), ctx);
+    const ev = activityToEventBody(makeActivity({ recurrence: 'none' }), ctx);
     expect(ev.recurrence).toEqual([]);
   });
 
   it('rolls an overnight timed event end to the next day', () => {
-    const ev = activityToGoogleEvent(makeActivity({ startTime: '22:00', endTime: '02:00' }), ctx);
+    const ev = activityToEventBody(makeActivity({ startTime: '22:00', endTime: '02:00' }), ctx);
     expect(ev.start).toEqual({ dateTime: '2026-06-10T22:00:00', timeZone: 'Asia/Singapore' });
     expect(ev.end).toEqual({ dateTime: '2026-06-11T02:00:00', timeZone: 'Asia/Singapore' });
   });
 
   it('uses endDate for a multi-day timed event', () => {
-    const ev = activityToGoogleEvent(
+    const ev = activityToEventBody(
       makeActivity({ startTime: '09:00', endTime: '17:00', endDate: '2026-06-12' }),
       ctx
     );
@@ -435,7 +419,7 @@ describe('computePushHash — pinned pre-home-zone format', () => {
   });
 });
 
-describe('googleTimesToActivityFields — the inverse, for the one-time import (#94)', () => {
+describe('eventTimesToActivityFields: the inverse, for the one-time import (#94)', () => {
   // Zone-explicit: the wall clock is read in the HOME zone passed in, whatever zone
   // the test runner (device) is in. Run under several `TZ`s to prove it.
   const HOME = 'Asia/Singapore';
@@ -443,7 +427,7 @@ describe('googleTimesToActivityFields — the inverse, for the one-time import (
 
   it('keeps a same-day timed event on one day', () => {
     expect(
-      googleTimesToActivityFields(
+      eventTimesToActivityFields(
         { dateTime: sgt('2026-09-15', '16:00') },
         { dateTime: sgt('2026-09-15', '16:45') },
         HOME
@@ -454,7 +438,7 @@ describe('googleTimesToActivityFields — the inverse, for the one-time import (
   it('reads an offset-bearing time in the HOME zone, not the device zone (LA device, SG home)', () => {
     // The bug: on a Los Angeles device this came back as 2026-09-04 19:45.
     expect(
-      googleTimesToActivityFields(
+      eventTimesToActivityFields(
         { dateTime: '2026-09-05T10:45:00+08:00' },
         { dateTime: '2026-09-05T11:30:00+08:00' },
         HOME
@@ -465,7 +449,7 @@ describe('googleTimesToActivityFields — the inverse, for the one-time import (
   it('converts an event authored in ANOTHER zone into the home wall clock', () => {
     // 10:00 in London (BST, +01:00) is 17:00 in Singapore.
     expect(
-      googleTimesToActivityFields(
+      eventTimesToActivityFields(
         { dateTime: '2026-09-15T10:00:00+01:00' },
         { dateTime: '2026-09-15T11:00:00+01:00' },
         HOME
@@ -476,20 +460,20 @@ describe('googleTimesToActivityFields — the inverse, for the one-time import (
   it('falls back to the device clock when the engine cannot format the zone', () => {
     const start = '2026-09-15T16:00:00+08:00';
     const at = new Date(start);
-    expect(
-      googleTimesToActivityFields({ dateTime: start }, undefined, 'Mars/Olympus_Mons')
-    ).toEqual({
-      date: toDateInputValue(at),
-      isAllDay: false,
-      startTime: toTimeInputValue(at),
-      endTime: toTimeInputValue(at),
-    });
+    expect(eventTimesToActivityFields({ dateTime: start }, undefined, 'Mars/Olympus_Mons')).toEqual(
+      {
+        date: toDateInputValue(at),
+        isAllDay: false,
+        startTime: toTimeInputValue(at),
+        endTime: toTimeInputValue(at),
+      }
+    );
   });
 
   it('carries an explicit endDate for a MULTI-DAY timed event', () => {
     // A three-day conference. Without endDate this collapsed to the first night.
     expect(
-      googleTimesToActivityFields(
+      eventTimesToActivityFields(
         { dateTime: sgt('2026-09-15', '09:00') },
         { dateTime: sgt('2026-09-17', '17:00') },
         HOME
@@ -506,7 +490,7 @@ describe('googleTimesToActivityFields — the inverse, for the one-time import (
   it('does not produce a ZERO-LENGTH activity for an exactly-24-hour event', () => {
     // 10:00 is not < 10:00, so the model's implicit overnight roll never fired and
     // the span read back as start == end.
-    const out = googleTimesToActivityFields(
+    const out = eventTimesToActivityFields(
       { dateTime: sgt('2026-09-15', '10:00') },
       { dateTime: sgt('2026-09-16', '10:00') },
       HOME
@@ -516,7 +500,7 @@ describe('googleTimesToActivityFields — the inverse, for the one-time import (
 
   it('maps an all-day span off Google exclusive end onto an inclusive endDate', () => {
     expect(
-      googleTimesToActivityFields({ date: '2026-09-15' }, { date: '2026-09-18' }, HOME)
+      eventTimesToActivityFields({ date: '2026-09-15' }, { date: '2026-09-18' }, HOME)
     ).toEqual({
       date: '2026-09-15',
       endDate: '2026-09-17',
@@ -526,7 +510,7 @@ describe('googleTimesToActivityFields — the inverse, for the one-time import (
 
   it('leaves a single all-day event without an endDate', () => {
     expect(
-      googleTimesToActivityFields({ date: '2026-09-15' }, { date: '2026-09-16' }, HOME)
+      eventTimesToActivityFields({ date: '2026-09-15' }, { date: '2026-09-16' }, HOME)
     ).toEqual({
       date: '2026-09-15',
       isAllDay: true,

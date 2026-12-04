@@ -321,6 +321,10 @@ A calendar file (`.ics`) is read entirely on the device (see [ADR-050](adr/050-c
 - **No duplicates in a connected calendar**: before review, each connected calendar is read and events are matched by UID. A matched activity is written together with an `external` link in the same change, which is the only safeguard older builds honour. If a calendar cannot be read, the import waits.
 - **Removal**: each batch has a `calendarFileImports` record and stamps `importId` on its activities. Removing an import deletes only activities untouched since the import and not in use elsewhere (`planImportRemoval`).
 
+### Calendar providers
+
+Every calendar capability (push, one-time import, file-import duplicate check, clash check, view-only reads) goes through one provider-neutral `CalendarClient` interface, with events expressed in iCalendar terms (see [ADR-051](adr/051-calendar-providers-behind-one-interface.md)). A provider is one module registered in `services/calendar/providers/registry.ts`; stores and utils reach it with `clientFor(record)` and `authFor(provider)`, chosen from the record they act on, and never import a provider directly (an ESLint zone enforces it). Google is the first provider, in `providers/google/`. A record from a provider this build does not register is skipped, not an error.
+
 ## Observability & Diagnostics
 
 Two complementary telemetry surfaces share one enrichment/redaction core

@@ -28,7 +28,7 @@ import { providerMark } from '@/constants/calendarProviders';
 import { VIEW_CALENDAR_PALETTE } from '@/utils/calendar/externalEvents';
 import type { ViewedCalendarSettingsPatch } from '@/stores/calendarViewStore';
 import type { UIStringKey } from '@/services/translation/uiStrings';
-import type { ViewedCalendar, ViewedCalendarDetailLevel } from '@/types/models';
+import type { CalendarProvider, ViewedCalendar, ViewedCalendarDetailLevel } from '@/types/models';
 import type { ViewCalendarState } from '@/types/externalEvents';
 
 const props = withDefaults(
@@ -36,6 +36,8 @@ const props = withDefaults(
     calendar: ViewedCalendar;
     /** The view account's email; `null` when its record is gone (removed on another device). */
     accountEmail: string | null;
+    /** The view account's provider; `null` when its record is gone (no mark is shown). */
+    provider: CalendarProvider | null;
     /** Per-device health from `calendarViewStore.calendarState`; `null` before the first read. */
     state: ViewCalendarState | null;
     canManage: boolean;
@@ -67,7 +69,8 @@ const detailLevel = computed<ViewedCalendarDetailLevel>(() =>
   busyLocked.value ? 'busy' : props.calendar.detailLevel
 );
 const mayDisconnect = computed(() => props.canDisconnect ?? props.canManage);
-const mark = providerMark('google');
+// `null` (the account record is gone) shows no mark.
+const mark = computed(() => (props.provider ? providerMark(props.provider) : ''));
 const controlsDisabled = computed(() => !props.canManage || props.busyAction !== null);
 
 const detailOptions = computed(() => [

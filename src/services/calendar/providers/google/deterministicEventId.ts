@@ -12,8 +12,6 @@
 // so lowercasing and stripping hyphens yields a valid 32-char id. We prefix `b`
 // (beanies) as a small namespace marker and to keep ids visibly ours.
 
-import type { CalendarEventLink } from '@/types/models';
-
 const BEANIES_PREFIX = 'b';
 
 /** Characters Google permits in an event id (base32hex). */
@@ -38,25 +36,20 @@ export function deterministicEventId(activityId: string): string {
 }
 
 /**
- * Where an activity's MASTER event actually lives in Google.
+ * A beanies-created event id: `deterministicEventId` emits `b` + 32 base32hex chars.
+ * The destination calendar is full of these and they all pass `isOrganizer`, so without
+ * this the import would offer beanies' own events back to the user. The link check catches
+ * the normal case; this catches a beanies event whose link was lost (a partial teardown, a
+ * delete that failed), which would otherwise import a second activity for something
+ * beanies already owns.
  *
- * The LINK is the authority. The derived id is only the fallback for an activity
- * beanies has not pushed yet.
- *
- * Before the one-time import (#94) these were always equal for master links, so
- * the old inline `deterministicEventId(activity.id)` in `planReconcile` read as
- * harmless redundancy. It was not: an ADOPTED link points at a foreign Google id
- * (an event the family already had), and deriving the id there would have made
- * the engine insert a duplicate beside the user's real event, which is the exact
- * thing the import exists to prevent.
- *
- * Provably a no-op for existing data: `recordLink` is the only writer of
- * `googleEventId` for master links, and it is only ever called with the plan's
- * own `u.eventId`. See the migration-safety test in `reconcilePlan.test.ts`.
+ * Exactly the pattern the import has always used, never a re-derivation: an id
+ * `deterministicEventId` padded to 5 characters, or one from a non-UUID activity id, keeps
+ * the import result it had.
  */
-export function masterEventId(
-  link: Pick<CalendarEventLink, 'googleEventId'> | undefined,
-  activityId: string
-): string {
-  return link?.googleEventId ?? deterministicEventId(activityId);
+const BEANIES_EVENT_ID = /^b[0-9a-v]{32}$/;
+
+/** Is this a Google event id beanies derived for an activity (see `BEANIES_EVENT_ID`)? */
+export function isDeterministicEventId(eventId: string): boolean {
+  return BEANIES_EVENT_ID.test(eventId);
 }

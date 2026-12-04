@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { repoFile } from '@/test/repoFile';
 import { uuidFromParts } from '@/utils/uuidFromParts';
-import { googleTimesToActivityFields } from '../../activityToGoogleEvent';
+import { eventTimesToActivityFields } from '../../activityEventBody';
 import { parseRecurrence } from '../../parseRrule';
 import { parseIcs } from '../parseIcs';
 import {
@@ -46,7 +46,7 @@ async function readOne(props: string[], homeZone = NY): Promise<ImportEvent> {
 }
 
 const fields = (ev: Pick<ImportEvent, 'start' | 'end'>, zone = NY) =>
-  googleTimesToActivityFields(ev.start, ev.end, zone);
+  eventTimesToActivityFields(ev.start, ev.end, zone);
 
 describe('toImportEvents: time zones', () => {
   it('Z is UTC, projected into the home zone', async () => {

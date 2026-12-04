@@ -16,18 +16,9 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createGoogleCalendarClient } from '../googleCalendarClient';
-import { type TokenProvider } from '../CalendarClient';
+import { jsonResponse, makeTokenProvider } from '@/services/calendar/__tests__/googleFetchFake';
 
-const provider: TokenProvider = {
-  async getAccessToken() {
-    return 'token-1';
-  },
-  invalidate() {},
-};
-
-function jsonResponse(status: number, body: unknown = {}): Response {
-  return { status, ok: status >= 200 && status < 300, json: async () => body } as Response;
-}
+const { provider } = makeTokenProvider();
 
 describe('googleCalendarClient.listEventsForImport', () => {
   beforeEach(() => vi.restoreAllMocks());
@@ -144,8 +135,9 @@ describe('googleCalendarClient.listEventsForImport', () => {
     );
     expect(url.searchParams.get('fields') ?? '').toContain('iCalUID');
     expect((await callOnce()).url.searchParams.get('fields') ?? '').not.toContain('iCalUID');
-    expect(out[0]!.iCalUid).toBe('swim-1@example.test');
-    expect(out[1]).not.toHaveProperty('iCalUid');
+    // Google's `iCalUID` arrives as the neutral `uid`.
+    expect(out[0]!.uid).toBe('swim-1@example.test');
+    expect(out[1]).not.toHaveProperty('uid');
     expect(truncated).toBe(false);
   });
 
@@ -244,7 +236,7 @@ describe('googleCalendarClient.listEventsForImport', () => {
     expect(out[2]).toEqual({
       id: 'm_20260922',
       status: 'cancelled',
-      recurringEventId: 'm',
+      seriesId: 'm',
       isOrganizer: false,
     });
   });
@@ -257,8 +249,9 @@ describe('googleCalendarClient.listEventsForImport', () => {
       ],
     });
     // No `start` on a cancelled instance, and it still has to survive the read:
-    // the planner needs its `recurringEventId` to refuse the master.
+    // the planner needs its series id (Google's `recurringEventId`) to refuse the master.
     expect(out.map((e) => e.id)).toEqual(['m', 'm_20260922']);
+    expect(out[1]!.seriesId).toBe('m');
   });
 
   it('pages through nextPageToken', async () => {

@@ -1,50 +1,22 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createGoogleCalendarClient } from '../googleCalendarClient';
-import { CalendarApiError, type TokenProvider } from '../CalendarClient';
-import type { GoogleEventResource } from '@/utils/calendar/activityToGoogleEvent';
+import { CalendarApiError, type CalendarEventBody } from '@/services/calendar/CalendarClient';
+import {
+  googleErrorResponse,
+  jsonResponse,
+  makeThrowingTokenProvider,
+  makeTokenProvider,
+  recordingFetch,
+} from '@/services/calendar/__tests__/googleFetchFake';
+import { deterministicEventId } from '../deterministicEventId';
 
-/** Minimal valid event resource — the REST client doesn't inspect it. */
-const RESOURCE: GoogleEventResource = {
+/** Minimal valid event body: the REST client doesn't inspect it. */
+const BODY: CalendarEventBody = {
   summary: 'x',
   start: { date: '2026-06-10' },
   end: { date: '2026-06-11' },
   recurrence: [],
-  reminders: { useDefault: false, overrides: [] },
-  status: 'confirmed',
 };
-
-/** A token provider that mints a fresh token each call and counts invalidations. */
-function makeTokenProvider() {
-  let mints = 0;
-  const invalidated: string[] = [];
-  const provider: TokenProvider = {
-    async getAccessToken() {
-      mints++;
-      return `token-${mints}`;
-    },
-    invalidate(connectionId: string) {
-      invalidated.push(connectionId);
-    },
-  };
-  return { provider, getMints: () => mints, invalidated };
-}
-
-/** A token provider whose mint always throws `err`, counting mint attempts. */
-function makeThrowingTokenProvider(err: unknown) {
-  let mints = 0;
-  const provider: TokenProvider = {
-    async getAccessToken() {
-      mints++;
-      throw err;
-    },
-    invalidate() {},
-  };
-  return { provider, getMints: () => mints };
-}
-
-function jsonResponse(status: number, body: unknown = {}): Response {
-  return { status, ok: status >= 200 && status < 300, json: async () => body } as Response;
-}
 
 describe('googleCalendarClient authedFetch — 401 handling (F4)', () => {
   beforeEach(() => {
@@ -64,7 +36,7 @@ describe('googleCalendarClient authedFetch — 401 handling (F4)', () => {
     const { provider, getMints, invalidated } = makeTokenProvider();
     const client = createGoogleCalendarClient(provider);
 
-    await expect(client.insertEvent('conn-1', 'primary', 'evt', RESOURCE)).resolves.toBeUndefined();
+    await expect(client.updateEvent('conn-1', 'primary', 'evt', BODY)).resolves.toBeUndefined();
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(getMints()).toBe(2); // re-minted after the cached token was invalidated
@@ -78,7 +50,7 @@ describe('googleCalendarClient authedFetch — 401 handling (F4)', () => {
     const { provider } = makeTokenProvider();
     const client = createGoogleCalendarClient(provider);
 
-    await expect(client.insertEvent('conn-1', 'primary', 'evt', RESOURCE)).rejects.toMatchObject({
+    await expect(client.updateEvent('conn-1', 'primary', 'evt', BODY)).rejects.toMatchObject({
       kind: 'auth',
     });
 
@@ -94,7 +66,7 @@ describe('googleCalendarClient authedFetch — 401 handling (F4)', () => {
     const client = createGoogleCalendarClient(provider);
 
     await client
-      .insertEvent('conn-1', 'primary', 'evt', RESOURCE)
+      .updateEvent('conn-1', 'primary', 'evt', BODY)
       .then(() => {
         throw new Error('expected rejection');
       })
@@ -128,7 +100,7 @@ describe('googleCalendarClient authedFetch — mint-failure kind preservation (2
     const { provider, getMints } = makeThrowingTokenProvider(authErr);
     const client = createGoogleCalendarClient(provider);
 
-    await expect(client.insertEvent('conn-1', 'primary', 'evt', RESOURCE)).rejects.toMatchObject({
+    await expect(client.updateEvent('conn-1', 'primary', 'evt', BODY)).rejects.toMatchObject({
       kind: 'auth',
     });
 
@@ -144,7 +116,7 @@ describe('googleCalendarClient authedFetch — mint-failure kind preservation (2
     const { provider, getMints } = makeThrowingTokenProvider(transientErr);
     const client = createGoogleCalendarClient(provider);
 
-    const p = client.insertEvent('conn-1', 'primary', 'evt', RESOURCE);
+    const p = client.updateEvent('conn-1', 'primary', 'evt', BODY);
     const assertion = expect(p).rejects.toMatchObject({ kind: 'transient' });
     await vi.runAllTimersAsync();
     await assertion;
@@ -161,7 +133,7 @@ describe('googleCalendarClient authedFetch — mint-failure kind preservation (2
     const { provider } = makeTokenProvider(); // mint succeeds; fetch is what fails
     const client = createGoogleCalendarClient(provider);
 
-    const p = client.insertEvent('conn-1', 'primary', 'evt', RESOURCE);
+    const p = client.updateEvent('conn-1', 'primary', 'evt', BODY);
     const assertion = expect(p).rejects.toMatchObject({ kind: 'transient' });
     await vi.runAllTimersAsync();
     await assertion;
@@ -193,9 +165,7 @@ describe('googleCalendarClient authedFetch — HTTP 400 classification + reason 
     const { provider } = makeTokenProvider();
     const client = createGoogleCalendarClient(provider);
 
-    await expect(
-      client.patchEventFields('conn-1', 'primary', 'inst_1', { status: 'cancelled' })
-    ).rejects.toMatchObject({
+    await expect(client.cancelOccurrence('conn-1', 'primary', 'inst_1')).rejects.toMatchObject({
       kind: 'invalid',
       status: 400,
       message: expect.stringContaining('invalidParameter: Invalid value for: recurrence'),
@@ -218,9 +188,10 @@ describe('googleCalendarClient authedFetch — HTTP 400 classification + reason 
     const { provider } = makeTokenProvider();
     const client = createGoogleCalendarClient(provider);
 
-    await expect(
-      client.patchEventFields('conn-1', 'primary', 'inst_1', { status: 'cancelled' })
-    ).rejects.toMatchObject({ kind: 'invalid', message: 'Google Calendar HTTP 400' });
+    await expect(client.cancelOccurrence('conn-1', 'primary', 'inst_1')).rejects.toMatchObject({
+      kind: 'invalid',
+      message: 'Google Calendar HTTP 400',
+    });
   });
 });
 
@@ -256,9 +227,7 @@ describe('googleCalendarClient authedFetch — 403 is ambiguous (2026-09-13)', (
       const client = createGoogleCalendarClient(provider);
 
       const err = await withTimers(() =>
-        client
-          .patchEventFields('c1', 'primary', 'inst_1', { status: 'cancelled' })
-          .catch((e: unknown) => e)
+        client.cancelOccurrence('c1', 'primary', 'inst_1').catch((e: unknown) => e)
       );
       expect(err).toBeInstanceOf(CalendarApiError);
       expect((err as CalendarApiError).kind).toBe('rate_limited');
@@ -280,9 +249,7 @@ describe('googleCalendarClient authedFetch — 403 is ambiguous (2026-09-13)', (
       const client = createGoogleCalendarClient(provider);
 
       const err = await withTimers(() =>
-        client
-          .patchEventFields('c1', 'primary', 'inst_1', { status: 'cancelled' })
-          .catch((e: unknown) => e)
+        client.cancelOccurrence('c1', 'primary', 'inst_1').catch((e: unknown) => e)
       );
       expect((err as CalendarApiError).kind).toBe('rate_limited');
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -304,9 +271,7 @@ describe('googleCalendarClient authedFetch — 403 is ambiguous (2026-09-13)', (
     const client = createGoogleCalendarClient(provider);
 
     const err = await withTimers(() =>
-      client
-        .patchEventFields('c1', 'primary', 'inst_1', { status: 'cancelled' })
-        .catch((e: unknown) => e)
+      client.cancelOccurrence('c1', 'primary', 'inst_1').catch((e: unknown) => e)
     );
     expect((err as CalendarApiError).kind).toBe('transient');
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -329,9 +294,7 @@ describe('googleCalendarClient authedFetch — 403 is ambiguous (2026-09-13)', (
     vi.stubGlobal('fetch', fetchMock);
     const client = createGoogleCalendarClient(provider);
     await withTimers(() =>
-      client
-        .patchEventFields('c1', 'primary', 'inst_1', { status: 'cancelled' })
-        .catch((e: unknown) => e)
+      client.cancelOccurrence('c1', 'primary', 'inst_1').catch((e: unknown) => e)
     );
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
@@ -352,9 +315,7 @@ describe('googleCalendarClient authedFetch — 403 is ambiguous (2026-09-13)', (
     const client = createGoogleCalendarClient(provider);
 
     const err = await withTimers(() =>
-      client
-        .patchEventFields('c1', 'primary', 'inst_1', { status: 'cancelled' })
-        .catch((e: unknown) => e)
+      client.cancelOccurrence('c1', 'primary', 'inst_1').catch((e: unknown) => e)
     );
     expect((err as CalendarApiError).kind).toBe('forbidden');
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -378,9 +339,7 @@ describe('googleCalendarClient authedFetch — 403 is ambiguous (2026-09-13)', (
     const client = createGoogleCalendarClient(provider);
 
     const err = await withTimers(() =>
-      client
-        .patchEventFields('c1', 'primary', 'inst_1', { status: 'cancelled' })
-        .catch((e: unknown) => e)
+      client.cancelOccurrence('c1', 'primary', 'inst_1').catch((e: unknown) => e)
     );
     expect((err as CalendarApiError).kind).toBe('forbidden');
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -394,15 +353,13 @@ describe('googleCalendarClient authedFetch — 403 is ambiguous (2026-09-13)', (
     );
     const client = createGoogleCalendarClient(provider);
     const err = await withTimers(() =>
-      client
-        .patchEventFields('c1', 'primary', 'inst_1', { status: 'cancelled' })
-        .catch((e: unknown) => e)
+      client.cancelOccurrence('c1', 'primary', 'inst_1').catch((e: unknown) => e)
     );
     expect((err as Error).message).toContain('rateLimitExceeded: Rate Limit Exceeded');
   });
 });
 
-describe('googleCalendarClient listInstances — renders in the requested zone (2026-10-06)', () => {
+describe('googleCalendarClient listOccurrences: renders in the requested zone (2026-10-06)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -415,7 +372,7 @@ describe('googleCalendarClient listInstances — renders in the requested zone (
     vi.stubGlobal('fetch', fetchMock);
     const client = createGoogleCalendarClient(makeTokenProvider().provider);
 
-    await client.listInstances(
+    await client.listOccurrences(
       'conn-1',
       'primary',
       'master',
@@ -488,6 +445,112 @@ describe('googleCalendarClient — a stalled response body (T6)', () => {
     const client = createGoogleCalendarClient(makeTokenProvider().provider);
     expect(await client.listCalendars('conn-1')).toEqual([
       { id: 'a@b.com', summary: 'A', primary: true, accessRole: undefined },
+    ]);
+  });
+});
+
+/**
+ * The neutral push operations (#157) on the Google wire. The golden wire tests pin the
+ * same bytes through the real stores; these pin each operation on its own.
+ */
+describe('googleCalendarClient neutral push operations (#157)', () => {
+  const ACTIVITY_ID = '0e6f3b4a-1c2d-4e5f-8a9b-0c1d2e3f4a5b';
+  const EVENT_ID = deterministicEventId(ACTIVITY_ID);
+  const EVENTS_URL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('createEvent POSTs the derived id first, then the resource, and returns the id', async () => {
+    const wire = recordingFetch(() => jsonResponse(200, {}));
+    wire.install();
+    const client = createGoogleCalendarClient(makeTokenProvider().provider);
+
+    await expect(client.createEvent('c1', 'primary', ACTIVITY_ID, BODY)).resolves.toBe(EVENT_ID);
+    expect(wire.requests).toEqual([
+      {
+        method: 'POST',
+        url: EVENTS_URL,
+        body:
+          `{"id":"${EVENT_ID}","summary":"x","start":{"date":"2026-06-10"},` +
+          '"end":{"date":"2026-06-11"},"recurrence":[],' +
+          '"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}',
+      },
+    ]);
+  });
+
+  it('createEvent on a 409 PATCHes the same resource, resurrecting the reserved id', async () => {
+    const wire = recordingFetch((r) =>
+      r.method === 'POST'
+        ? googleErrorResponse(409, 'duplicate', 'The requested identifier already exists.')
+        : jsonResponse(200, {})
+    );
+    wire.install();
+    const client = createGoogleCalendarClient(makeTokenProvider().provider);
+
+    await expect(client.createEvent('c1', 'primary', ACTIVITY_ID, BODY)).resolves.toBe(EVENT_ID);
+    expect(wire.requests.map((r) => [r.method, r.url])).toEqual([
+      ['POST', EVENTS_URL],
+      ['PATCH', `${EVENTS_URL}/${EVENT_ID}`],
+    ]);
+    expect(wire.requests[1]!.body).toBe(
+      '{"summary":"x","start":{"date":"2026-06-10"},"end":{"date":"2026-06-11"},' +
+        '"recurrence":[],"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}'
+    );
+  });
+
+  it('createEvent rethrows any other failure without a PATCH', async () => {
+    const wire = recordingFetch(() => googleErrorResponse(400, 'invalid', 'Invalid value'));
+    wire.install();
+    const client = createGoogleCalendarClient(makeTokenProvider().provider);
+
+    await expect(client.createEvent('c1', 'primary', ACTIVITY_ID, BODY)).rejects.toMatchObject({
+      kind: 'invalid',
+    });
+    expect(wire.requests.map((r) => r.method)).toEqual(['POST']);
+  });
+
+  it('createEvent refuses a blank activity id before any request', async () => {
+    const wire = recordingFetch(() => jsonResponse(200, {}));
+    wire.install();
+    const client = createGoogleCalendarClient(makeTokenProvider().provider);
+
+    await expect(client.createEvent('c1', 'primary', '  ', BODY)).rejects.toThrow(
+      'deterministicEventId'
+    );
+    expect(wire.requests).toEqual([]);
+  });
+
+  it('updateEvent PATCHes the event and throws not_found when it is gone', async () => {
+    const wire = recordingFetch(() => googleErrorResponse(404, 'notFound', 'Not Found'));
+    wire.install();
+    const client = createGoogleCalendarClient(makeTokenProvider().provider);
+
+    await expect(client.updateEvent('c1', 'primary', 'evt', BODY)).rejects.toMatchObject({
+      kind: 'not_found',
+    });
+    expect(wire.requests.map((r) => [r.method, r.url])).toEqual([['PATCH', `${EVENTS_URL}/evt`]]);
+  });
+
+  it('cancel, update and restore of one occurrence PATCH the instance id', async () => {
+    const wire = recordingFetch(() => jsonResponse(200, {}));
+    wire.install();
+    const client = createGoogleCalendarClient(makeTokenProvider().provider);
+    const { recurrence: _none, ...occurrence } = BODY;
+
+    await client.cancelOccurrence('c1', 'primary', 'inst_1');
+    await client.updateOccurrence('c1', 'primary', 'inst_1', occurrence);
+    await client.restoreOccurrence('c1', 'primary', 'inst_1', occurrence);
+
+    const instanceBody =
+      '{"summary":"x","start":{"date":"2026-06-10"},"end":{"date":"2026-06-11"},' +
+      '"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}';
+    expect(wire.requests).toEqual([
+      { method: 'PATCH', url: `${EVENTS_URL}/inst_1`, body: '{"status":"cancelled"}' },
+      { method: 'PATCH', url: `${EVENTS_URL}/inst_1`, body: instanceBody },
+      { method: 'PATCH', url: `${EVENTS_URL}/inst_1`, body: instanceBody },
     ]);
   });
 });

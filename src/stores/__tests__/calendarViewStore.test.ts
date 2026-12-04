@@ -29,12 +29,12 @@ import {
 import { beaniesEventIds } from '@/utils/calendar/beaniesEventIds';
 import { createCalendarConnection } from '@/services/automerge/repositories/calendarRepository';
 import { makeCalendarClientStub } from '@/services/calendar/__tests__/fakeCalendarClient';
-import { setCalendarClientForTesting } from '@/services/calendar/clientInstance';
+import { setCalendarClientForTesting } from '@/services/calendar/providers/registry';
 import { pendingCredential } from '@/services/calendar/pendingCredential';
 import {
   CalendarApiError,
   type CalendarClient,
-  type CalendarViewEvent,
+  type ViewSourceEvent,
 } from '@/services/calendar/CalendarClient';
 import { ASSIGNABLE_MEMBER_COLORS, NEUTRAL_MEMBER_COLOR } from '@/constants/memberColors';
 import { addDaysYmd, localToday } from '@/utils/date';
@@ -59,7 +59,7 @@ const h = vi.hoisted(() => ({
   locationLinks: { value: false },
 }));
 
-vi.mock('@/services/calendar/calendarAuth', () => ({
+vi.mock('@/services/calendar/providers/google/calendarAuth', () => ({
   connectGoogleCalendar: h.connectGoogleCalendar,
   startCalendarRedirectAuth: h.startCalendarRedirectAuth,
   completeCalendarRedirectAuth: h.completeCalendarRedirectAuth,
@@ -121,7 +121,7 @@ const SECRETS = [EMAIL, CAL_ID, CAL_NAME, EVENT_ID, TITLE, LOCATION];
 
 const today = localToday();
 
-function eventToday(id = EVENT_ID): CalendarViewEvent {
+function eventToday(id = EVENT_ID): ViewSourceEvent {
   const [y, m, d] = today.split('-').map(Number) as [number, number, number];
   return {
     id,
@@ -129,7 +129,9 @@ function eventToday(id = EVENT_ID): CalendarViewEvent {
     location: LOCATION,
     start: { dateTime: new Date(y, m - 1, d, 15).toISOString() },
     end: { dateTime: new Date(y, m - 1, d, 16).toISOString() },
-    htmlLink: 'https://calendar.google.com/event?eid=x',
+    transparent: false,
+    privacy: 'default',
+    webLink: 'https://calendar.google.com/event?eid=x',
   };
 }
 
@@ -429,7 +431,7 @@ describe('calendarViewStore: windows and cache', () => {
 
 describe('calendarViewStore: meeting links (#150 P4)', () => {
   const MEET = 'https://meet.google.com/abc-defg-hij';
-  const withLinks = (): CalendarViewEvent[] => [
+  const withLinks = (): ViewSourceEvent[] => [
     { ...eventToday('a'), meetingUrl: MEET },
     { ...eventToday('b'), meetingUrlRejected: true },
   ];
@@ -661,7 +663,7 @@ describe('calendarViewStore: which calendars are read', () => {
 describe('calendarViewStore: add, update, remove', () => {
   it('add from a consent creates the account and calendar; a second calendar reuses the account', async () => {
     const store = useCalendarViewStore();
-    expect(await store.beginViewConnect(EMAIL)).toEqual({ status: 'pending' });
+    expect(await store.beginViewConnect('google', EMAIL)).toEqual({ status: 'pending' });
     expect(h.connectGoogleCalendar).toHaveBeenCalledWith({ loginHint: EMAIL, kind: 'view' });
     expect(await getAllCalendarViewAccounts()).toHaveLength(0); // nothing written at consent
 
@@ -694,7 +696,7 @@ describe('calendarViewStore: add, update, remove', () => {
       refreshToken: 'rt-second',
       grantedScopes: [READONLY, LIST],
     });
-    await store.beginViewConnect(EMAIL);
+    await store.beginViewConnect('google', EMAIL);
     const second = await store.addViewedCalendar({
       viewAccountId: 'pending',
       calendar: { id: 'work@example.com', summary: 'Work', primary: false, accessRole: 'reader' },
@@ -740,7 +742,7 @@ describe('calendarViewStore: add, update, remove', () => {
 
   it('a free/busy calendar is added busy only, and "Show details" is refused for it', async () => {
     const store = useCalendarViewStore();
-    await store.beginViewConnect();
+    await store.beginViewConnect('google');
     const added = await store.addViewedCalendar({
       viewAccountId: 'pending',
       calendar: {
@@ -821,7 +823,7 @@ describe('calendarViewStore: add, update, remove', () => {
 
   it('abandoning the add step clears the consent, revokes it through the guard and logs it', async () => {
     const store = useCalendarViewStore();
-    await store.beginViewConnect();
+    await store.beginViewConnect('google');
     expect(store.pendingViewConnect).toEqual({ accountEmail: EMAIL });
     store.abandonViewConnect();
     expect(pendingCredential.peek()).toBeNull();
@@ -837,7 +839,7 @@ describe('calendarViewStore: add, update, remove', () => {
 
   it('a failed save is critical, toasted, typed, and leaves no account without a calendar', async () => {
     const store = useCalendarViewStore();
-    await store.beginViewConnect();
+    await store.beginViewConnect('google');
     h.failCreateCalendar.value = true;
     const result = await store.addViewedCalendar({
       viewAccountId: 'pending',
@@ -861,7 +863,7 @@ describe('calendarViewStore: reconnect and redirect', () => {
   it('a redirect connect hands off with the view intent and the view scopes', async () => {
     h.redirect.value = true;
     const store = useCalendarViewStore();
-    expect(await store.beginViewConnect(EMAIL)).toEqual({ status: 'redirecting' });
+    expect(await store.beginViewConnect('google', EMAIL)).toEqual({ status: 'redirecting' });
     const [returnPath, hint, mode, kind] = h.startCalendarRedirectAuth.mock.calls[0]!;
     expect(new URL(returnPath as string, 'https://x').searchParams.get('calResume')).toBe('view');
     expect([hint, mode, kind]).toEqual([EMAIL, 'create', 'view']);
@@ -914,7 +916,7 @@ describe('calendarViewStore: reconnect and redirect', () => {
 describe('calendarViewStore: privacy', () => {
   it('no calendar id, name, email, event id, title or location in any telemetry', async () => {
     const store = useCalendarViewStore();
-    await store.beginViewConnect(EMAIL);
+    await store.beginViewConnect('google', EMAIL);
     await store.listPendingViewCalendars();
     await store.addViewedCalendar({
       viewAccountId: 'pending',
@@ -1088,7 +1090,7 @@ describe('calendarViewStore: review fixes', () => {
 
   it('L3: a failed list read is reported but not toasted by the store (the add step toasts it with a retry)', async () => {
     const store = useCalendarViewStore();
-    await store.beginViewConnect(EMAIL);
+    await store.beginViewConnect('google', EMAIL);
     installClientWith({
       async listCalendars() {
         throw new CalendarApiError('transient', 'HTTP 503', 503);
@@ -1360,7 +1362,7 @@ describe('calendarViewStore: third review round', () => {
       status: 'ok',
     });
     const store = useCalendarViewStore();
-    await store.beginViewConnect();
+    await store.beginViewConnect('google');
     const result = await store.addViewedCalendar({
       viewAccountId: 'pending',
       calendar: { id: EMAIL, summary: EMAIL, primary: true, accessRole: 'owner' },
@@ -1383,7 +1385,7 @@ describe('calendarViewStore: third review round', () => {
       status: 'disconnecting',
     });
     const store = useCalendarViewStore();
-    await store.beginViewConnect();
+    await store.beginViewConnect('google');
     const result = await store.addViewedCalendar({
       viewAccountId: 'pending',
       calendar: { id: CAL_ID, summary: CAL_NAME, primary: false, accessRole: 'reader' },
@@ -1406,7 +1408,8 @@ describe('calendarViewStore: third review round', () => {
     // The activity must keep a known id (its pushed copy's id is derived from it).
     const { createAutomergeRepository } = await import('@/services/automerge/automergeRepository');
     const activities = createAutomergeRepository('activities');
-    const { deterministicEventId } = await import('@/utils/calendar/deterministicEventId');
+    const { deterministicEventId } =
+      await import('@/services/calendar/providers/google/deterministicEventId');
     const activityId = '6f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b';
     const pushedId = deterministicEventId(activityId);
     reader.mockResolvedValue({

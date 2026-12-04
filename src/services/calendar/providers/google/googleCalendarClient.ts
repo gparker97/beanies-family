@@ -1,19 +1,26 @@
-// Google Calendar REST implementation of the CalendarClient seam (#32 Layer 4).
-// Fetch-based, no SDK. Maps HTTP status → classified CalendarApiError. The Google
-// TokenProvider mints per-connection access tokens from the shared refresh token
-// (in the CRDT), caches them in-memory, and writes back a rotated refresh token.
+// Google Calendar REST implementation of the neutral `CalendarClient` (#32 Layer 4;
+// the Google provider's client since #157). Fetch-based, no SDK. Maps HTTP status →
+// classified CalendarApiError. The Google TokenProvider mints per-connection access
+// tokens from the shared refresh token (in the CRDT), caches them in-memory, and writes
+// back a rotated refresh token. Every translation between the neutral types and Google's
+// JSON lives in `googleWire.ts`; this file owns the requests (URLs, query params, field
+// masks) and the error mapping.
+//
+// Error mapping onto `CalendarErrorKind`: 400 → invalid, 401 → auth, 403 → forbidden
+// (or rate_limited for a throttle reason), 404/410 → not_found, 409 → conflict,
+// 429 → rate_limited, 5xx / network → transient (see `classifyStatus`).
 
 import {
   getCalendarConnectionById,
   updateCalendarConnection,
 } from '@/services/automerge/repositories/calendarRepository';
 import {
-  getAllViewedCalendars,
   getCalendarViewAccountById,
   updateCalendarViewAccount,
 } from '@/services/automerge/repositories/calendarViewRepository';
 import { refreshCalendarToken } from './calendarAuth';
-import { pendingCredential } from './pendingCredential';
+import { pendingCredential } from '../../pendingCredential';
+import { assertViewedPair } from '../../viewReadGuard';
 import { isPermanentRefreshFailure } from '@/services/google/refreshFailure';
 import { delay, withTimeout } from '@/utils/timing';
 import {
@@ -21,20 +28,27 @@ import {
   isGoogleRetryableThrottleReason,
   isGoogleThrottleReason,
 } from '@/utils/googleApiError';
-import { eventItemToMs } from '@/utils/calendar/googleEventTime';
-import { safeHttpsUrl } from '@/utils/url';
 import {
   CalendarApiError,
   type CalendarClient,
   type CalendarErrorKind,
-  type CalendarInstance,
+  type CalendarOccurrenceBody,
   type CalendarSummary,
-  type CalendarEventFull,
-  type CalendarViewEvent,
-  type EventTime,
-  type GoogleEventPatch,
-  type TokenProvider,
-} from './CalendarClient';
+} from '../../CalendarClient';
+import { deterministicEventId } from './deterministicEventId';
+import {
+  GOOGLE_CANCEL_INSTANCE_BODY,
+  toEventOccurrences,
+  toEventTimes,
+  toGoogleInstanceBody,
+  toGoogleResource,
+  toSourceEvents,
+  toViewSourceEvents,
+  type GoogleEventTimeItem,
+  type GoogleImportItem,
+  type GoogleInstanceItem,
+  type GoogleViewItem,
+} from './googleWire';
 
 const CAL_API_BASE = 'https://www.googleapis.com/calendar/v3';
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -51,57 +65,30 @@ const MAX_EVENT_PAGES = 20;
 /**
  * The meeting-link fields both content reads request when `includeMeetingUrl` is set
  * (#150 P4, `locationLinksEnabled()`). Ordinary event fields: no extra scope. Only the
- * one derived `meetingUrl` string is ever kept.
+ * one derived `meetingUrl` string is ever kept (`googleWire.meetingUrlOf`).
  */
 const MEETING_FIELDS = 'hangoutLink,conferenceData(entryPoints(entryPointType,uri))';
 
 /** The mask suffix for the meeting fields: present only when the caller asked for them. */
 const meetingMask = (include: boolean) => (include ? `,${MEETING_FIELDS}` : '');
 
-/** The raw meeting-link fields of an `events.list` item, as `MEETING_FIELDS` masks them. */
-export interface GoogleMeetingFields {
-  hangoutLink?: string;
-  conferenceData?: { entryPoints?: Array<{ entryPointType?: string; uri?: string }> };
-}
-
-/** The candidate join links of an item, best first: the video entry point, then `hangoutLink`. */
-function meetingCandidates(item: GoogleMeetingFields): string[] {
-  const out: string[] = [];
-  for (const entry of item.conferenceData?.entryPoints ?? []) {
-    if (entry?.entryPointType === 'video' && typeof entry.uri === 'string' && entry.uri) {
-      out.push(entry.uri);
-    }
-  }
-  if (typeof item.hangoutLink === 'string' && item.hangoutLink) out.push(item.hangoutLink);
-  return out;
-}
-
 /**
- * The one join link of an event (#150 P4): the video entry point's `uri`, else
- * `hangoutLink`, screened by `safeHttpsUrl` (https only, default port, 2,000 characters).
- * A conference entry point can be written by a third-party add-on on someone else's
- * event, so it is machine-supplied input and gets the machine-URL screen. `null` when
- * the event has no link or every candidate fails the screen.
+ * Mints short-lived access tokens per credential. The Google impl reads the credential's
+ * refresh token from the CRDT (or the pending slot), refreshes via the OAuth proxy, caches
+ * the access token, and writes back a rotated refresh token (never silent). A permanent
+ * refresh failure (`invalid_grant`) surfaces as `CalendarApiError('auth')`.
  */
-export function meetingUrlOf(item: GoogleMeetingFields): string | null {
-  for (const candidate of meetingCandidates(item)) {
-    const screened = safeHttpsUrl(candidate);
-    if (screened) return screened;
-  }
-  return null;
-}
-
-/**
- * The meeting-link part of an explicit pick: `{ meetingUrl }` when the event has a
- * usable link, `{ meetingUrlRejected: true }` when it offered one that failed the
- * screen (the store counts those, so a dropped link is never silent), else nothing.
- */
-function pickMeetingUrl(
-  item: GoogleMeetingFields
-): { meetingUrl: string } | { meetingUrlRejected: true } | Record<string, never> {
-  const meetingUrl = meetingUrlOf(item);
-  if (meetingUrl) return { meetingUrl };
-  return meetingCandidates(item).length ? { meetingUrlRejected: true } : {};
+export interface TokenProvider {
+  getAccessToken(connectionId: string): Promise<string>;
+  /** Drop any cached access token for a connection (e.g. after disconnect / reconnect). */
+  invalidate(connectionId: string): void;
+  /**
+   * Has Google permanently rejected THIS refresh token for this credential this
+   * session (the latched `invalid_grant`)? Read-only. A latch recorded for an older
+   * refresh token (replaced by a reconnect, on any device) reads as `false`.
+   * Optional so a test provider need not implement it (absent reads as `false`).
+   */
+  isPermanentlyFailed?(connectionId: string, refreshToken: string): boolean;
 }
 
 /** Access-token expiry skew — refresh a little early so a request never races expiry. */
@@ -159,20 +146,6 @@ function isRetryable(kind: CalendarErrorKind, reason?: string): boolean {
   return reason === undefined || isGoogleRetryableThrottleReason(reason);
 }
 
-/** One `events.list` item, restricted to the masked fields (times-only read). */
-interface GoogleEventTimeItem {
-  id: string;
-  recurringEventId?: string;
-  status?: string;
-  transparency?: string;
-  start?: { dateTime?: string; date?: string };
-  end?: { dateTime?: string; date?: string };
-}
-
-// The one start/end → ms rule lives in a pure module so the view-only normalizer
-// shares it; re-exported here for existing importers. (#34)
-export { eventItemToMs };
-
 // ── Token provider ───────────────────────────────────────────────────────────
 
 interface CachedToken {
@@ -203,10 +176,12 @@ export type CalendarCredentialResolver = (
   id: string
 ) => CalendarCredential | null | Promise<CalendarCredential | null>;
 
-/** A sync connection in the doc's `calendarConnections`, rotation written back there (as before). */
+/** A sync connection in the doc's `calendarConnections`, rotation written back there (as
+ *  before). Only a GOOGLE connection answers: another provider's record is not Google's
+ *  credential to refresh. */
 async function credentialFromConnections(id: string): Promise<CalendarCredential | null> {
   const connection = await getCalendarConnectionById(id);
-  if (!connection) return null;
+  if (!connection || connection.provider !== 'google') return null;
   return {
     refreshToken: connection.refreshToken,
     saveRotated: async (token) => {
@@ -222,7 +197,8 @@ async function credentialFromConnections(id: string): Promise<CalendarCredential
  */
 async function credentialFromViewAccounts(id: string): Promise<CalendarCredential | null> {
   const account = await getCalendarViewAccountById(id);
-  if (!account) return null;
+  // Only a GOOGLE account answers (see `credentialFromConnections`).
+  if (!account || account.provider !== 'google') return null;
   return {
     refreshToken: account.refreshToken,
     saveRotated: async (token) => {
@@ -234,7 +210,8 @@ async function credentialFromViewAccounts(id: string): Promise<CalendarCredentia
 /** The in-memory pending credential (a consent whose calendar is not chosen yet). */
 function credentialFromPending(id: string): CalendarCredential | null {
   const held = pendingCredential.peek();
-  if (!held || held.id !== id) return null;
+  // Only a GOOGLE consent answers (see `credentialFromConnections`).
+  if (!held || held.id !== id || held.provider !== 'google') return null;
   return {
     refreshToken: held.refreshToken,
     // A rotation is kept with the slot, and only while the slot still holds this
@@ -279,7 +256,7 @@ export function createCredentialResolver(
  *
  * Three per-connection maps guard the OAuth proxy, all keyed on `connectionId`,
  * all cleared together by `invalidate()`, and all discarded wholesale when
- * `resetCalendarClient()` drops this closure:
+ * `resetCalendarClients()` (the registry) drops this closure:
  *
  *  - `cache`    — a live access token (the happy path).
  *  - `inflight` — one shared refresh promise, so N concurrent callers make ONE
@@ -700,6 +677,30 @@ export function createGoogleCalendarClient(tokenProvider: TokenProvider): Calend
     return { items, truncated: false };
   }
 
+  /** PATCH an event or instance id with a JSON body. Throws classified errors. */
+  async function patchEvent(
+    connectionId: string,
+    calendarId: string,
+    eventId: string,
+    body: object
+  ): Promise<void> {
+    await authedFetch(connectionId, `/calendars/${enc(calendarId)}/events/${enc(eventId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** The one PATCH of a single recurring instance, shared by update and restore. The
+   *  body never carries `recurrence` (Google 400s on its presence on an instance). */
+  async function patchOccurrence(
+    connectionId: string,
+    calendarId: string,
+    occurrenceId: string,
+    body: CalendarOccurrenceBody
+  ): Promise<void> {
+    await patchEvent(connectionId, calendarId, occurrenceId, toGoogleInstanceBody(body));
+  }
+
   return {
     invalidateConnection(connectionId) {
       tokenProvider.invalidate(connectionId);
@@ -709,49 +710,63 @@ export function createGoogleCalendarClient(tokenProvider: TokenProvider): Calend
       return tokenProvider.isPermanentlyFailed?.(credentialId, refreshToken) ?? false;
     },
 
-    async insertEvent(connectionId, calendarId, eventId, resource) {
-      await authedFetch(connectionId, `/calendars/${enc(calendarId)}/events`, {
-        method: 'POST',
-        body: JSON.stringify({ id: eventId, ...resource }),
-      });
+    async createEvent(connectionId, calendarId, activityId, body) {
+      // The id is derived from the activity, so two devices pushing the same activity
+      // name the SAME event and the second insert 409s instead of duplicating it.
+      const eventId = deterministicEventId(activityId);
+      const resource = toGoogleResource(body);
+      try {
+        await authedFetch(connectionId, `/calendars/${enc(calendarId)}/events`, {
+          method: 'POST',
+          body: JSON.stringify({ id: eventId, ...resource }),
+        });
+      } catch (e) {
+        // The id already exists: a peer device created it, OR the event was deleted
+        // and Google reserves the id as a `cancelled` event. Patch instead: the
+        // resource's `status: 'confirmed'` RESURRECTS it (otherwise it stays hidden).
+        if (!(e instanceof CalendarApiError && e.kind === 'conflict')) throw e;
+        await patchEvent(connectionId, calendarId, eventId, resource);
+      }
+      return eventId;
     },
 
-    async patchEvent(connectionId, calendarId, eventId, resource) {
-      await authedFetch(connectionId, `/calendars/${enc(calendarId)}/events/${enc(eventId)}`, {
-        method: 'PATCH',
-        body: JSON.stringify(resource),
-      });
+    async updateEvent(connectionId, calendarId, eventId, body) {
+      await patchEvent(connectionId, calendarId, eventId, toGoogleResource(body));
     },
 
-    async patchEventFields(connectionId, calendarId, eventId, patch: GoogleEventPatch) {
-      // Same wire call as patchEvent — a partial body with a widened `status`
-      // (cancel/restore a single recurring instance). `eventId` may be an instance id.
-      await authedFetch(connectionId, `/calendars/${enc(calendarId)}/events/${enc(eventId)}`, {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      });
-    },
-
-    async listInstances(connectionId, calendarId, masterEventId, timeMinIso, timeMaxIso, timeZone) {
+    async listOccurrences(connectionId, calendarId, eventId, timeMinIso, timeMaxIso, timeZone) {
       const params = new URLSearchParams({
         timeMin: timeMinIso,
         timeMax: timeMaxIso,
-        // Render instance times in the family's HOME zone, not the calendar's
-        // (see `CalendarClient.listInstances`).
+        // Render instance times in the family's HOME zone, not the calendar's, so an
+        // instance's date slice (`occurrenceYmd`) is the family's own date.
         timeZone,
-        // Belt-and-suspenders — discovery always runs while the instance is still
-        // confirmed, so cancelled instances are never load-bearing here.
+        // Cancelled instances are returned too, flagged (see `CalendarClient`).
         showDeleted: 'true',
         maxResults: '250',
         fields: 'nextPageToken,items(id,status,start,end,originalStartTime)',
       });
-      const { items } = await pageAll<CalendarInstance>(
+      const { items } = await pageAll<GoogleInstanceItem>(
         connectionId,
-        `/calendars/${enc(calendarId)}/events/${enc(masterEventId)}/instances`,
+        `/calendars/${enc(calendarId)}/events/${enc(eventId)}/instances`,
         params,
         'events.instances'
       );
-      return items;
+      return toEventOccurrences(items);
+    },
+
+    async updateOccurrence(connectionId, calendarId, occurrenceId, body) {
+      await patchOccurrence(connectionId, calendarId, occurrenceId, body);
+    },
+
+    async cancelOccurrence(connectionId, calendarId, occurrenceId) {
+      await patchEvent(connectionId, calendarId, occurrenceId, GOOGLE_CANCEL_INSTANCE_BODY);
+    },
+
+    async restoreOccurrence(connectionId, calendarId, occurrenceId, body) {
+      // The same PATCH as an update: the body's `status: 'confirmed'` un-cancels a
+      // cancelled instance, and its times move a moved one back.
+      await patchOccurrence(connectionId, calendarId, occurrenceId, body);
     },
 
     async deleteEvent(connectionId, calendarId, eventId) {
@@ -816,30 +831,7 @@ export function createGoogleCalendarClient(tokenProvider: TokenProvider): Calend
         params,
         'events.list (times)'
       );
-      const out: EventTime[] = [];
-      for (const it of items) {
-        if (it.status === 'cancelled') continue; // backstop; showDeleted handles most
-        const range = eventItemToMs(it);
-        if (!range) {
-          // Never a silent drop. A malformed item is a data anomaly, so a console.warn
-          // here is the right altitude — the REST client holds no errorReporter
-          // dependency, and genuine fetch failures still bubble as CalendarApiError to
-          // the store's reportError. Should never fire (Google returns one shape).
-          console.warn('[calendarClash] events.list item has no usable start/end; skipping', {
-            calendarId,
-            eventId: it.id,
-          });
-          continue;
-        }
-        out.push({
-          id: it.id,
-          recurringEventId: it.recurringEventId,
-          startMs: range.startMs,
-          endMs: range.endMs,
-          transparent: it.transparency === 'transparent',
-        });
-      }
-      return out;
+      return toEventTimes(items, calendarId);
     },
 
     async listEventsForImport(connectionId, calendarId, timeMinIso, timeMaxIso, options = {}) {
@@ -889,77 +881,20 @@ export function createGoogleCalendarClient(tokenProvider: TokenProvider): Calend
         // (`locationLinksEnabled()`), for the one derived `meetingUrl`.
         fields: `nextPageToken,items(id,${fileCheck ? 'iCalUID,' : ''}summary,description,location,start,end,recurrence,status,recurringEventId,organizer(self),creator(self)${meetingMask(withMeeting)})`,
       });
-      const { items, truncated } = await pageAll<
-        Omit<CalendarEventFull, 'isOrganizer' | 'meetingUrl' | 'meetingUrlRejected' | 'iCalUid'> &
-          GoogleMeetingFields & {
-            iCalUID?: string;
-            organizer?: { self?: boolean };
-            creator?: { self?: boolean };
-          }
-      >(connectionId, `/calendars/${enc(calendarId)}/events`, params, 'events.list (import)');
-      const out: CalendarEventFull[] = [];
-      for (const it of items) {
-        // A cancelled INSTANCE (it carries `recurringEventId`) is meaningful: it
-        // is how Google records a removed occurrence, and the planner refuses to
-        // adopt a master that has any. A cancelled MASTER is genuinely gone.
-        if (it.status === 'cancelled' && !it.recurringEventId) continue;
-        // A cancelled instance carries no `start` — it is a tombstone, not an
-        // event. It is not a data anomaly and must not be warned about or
-        // dropped: the planner reads only its `recurringEventId`.
-        if (it.status === 'cancelled' && it.recurringEventId) {
-          // Picked explicitly, never spread: the mask now carries `conferenceData`,
-          // which must not ride along on the tombstone (#150 P4).
-          out.push({
-            id: it.id,
-            status: it.status,
-            recurringEventId: it.recurringEventId,
-            isOrganizer: false,
-          });
-          continue;
-        }
-        if (!it.start) {
-          // Never a silent drop. An item with no start cannot become an activity.
-          // Same altitude as listEventTimes: the REST client holds no
-          // errorReporter dependency, and real fetch failures still bubble as
-          // CalendarApiError to the store's reportError.
-          console.warn('[calendarImport] events.list item has no start; skipping', {
-            calendarId,
-            eventId: it.id,
-          });
-          continue;
-        }
-        out.push({
-          id: it.id,
-          summary: it.summary,
-          description: it.description,
-          location: it.location,
-          start: it.start,
-          end: it.end,
-          recurrence: it.recurrence,
-          status: it.status,
-          recurringEventId: it.recurringEventId,
-          isOrganizer: it.organizer?.self === true || it.creator?.self === true,
-          ...(it.iCalUID ? { iCalUid: it.iCalUID } : {}),
-          ...(withMeeting ? pickMeetingUrl(it) : {}),
-        });
-      }
-      return { events: out, truncated };
+      const { items, truncated } = await pageAll<GoogleImportItem>(
+        connectionId,
+        `/calendars/${enc(calendarId)}/events`,
+        params,
+        'events.list (import)'
+      );
+      return { events: toSourceEvents(items, calendarId, withMeeting), truncated };
     },
 
     async listEventsForView(credentialId, calendarId, timeMinIso, timeMaxIso, options = {}) {
       const withMeeting = options.includeMeetingUrl === true;
-      // The read guard (plan A3). A view grant can read EVERY calendar on the signed-in
-      // account; beanies only ever reads one the family added, through the account it
-      // was added from. Enforced here, at the one place the request is made, so no
-      // caller can read past it. The message names neither id (a shared calendar's id
-      // is its owner's email address).
-      const viewed = await getAllViewedCalendars();
-      if (!viewed.some((c) => c.viewAccountId === credentialId && c.calendarId === calendarId)) {
-        throw new CalendarApiError(
-          'invalid',
-          'view read refused: the calendar is not a viewed calendar of this account'
-        );
-      }
+      // The read guard (plan A3), shared by every provider: refuses any pair the family
+      // did not add, before any request.
+      await assertViewedPair(credentialId, calendarId);
       const params = new URLSearchParams({
         timeMin: timeMinIso,
         timeMax: timeMaxIso,
@@ -982,26 +917,13 @@ export function createGoogleCalendarClient(tokenProvider: TokenProvider): Calend
       // on the calendar it looks like any other event, so leaving it out reads as a
       // missing event (found in testing, 2026-11-17).
       for (const type of VIEW_EVENT_TYPES) params.append('eventTypes', type);
-      const { items, truncated } = await pageAll<
-        Omit<CalendarViewEvent, 'meetingUrl' | 'meetingUrlRejected'> & GoogleMeetingFields
-      >(credentialId, `/calendars/${enc(calendarId)}/events`, params, 'events.list (view)');
-      // Pick the masked fields explicitly, so nothing Google adds to a response
-      // can ride along into memory.
-      const events = items.map((it): CalendarViewEvent => ({
-        id: it.id,
-        recurringEventId: it.recurringEventId,
-        status: it.status,
-        eventType: it.eventType,
-        summary: it.summary,
-        location: it.location,
-        start: it.start,
-        end: it.end,
-        transparency: it.transparency,
-        visibility: it.visibility,
-        htmlLink: it.htmlLink,
-        ...(withMeeting ? pickMeetingUrl(it) : {}),
-      }));
-      return { events, truncated };
+      const { items, truncated } = await pageAll<GoogleViewItem>(
+        credentialId,
+        `/calendars/${enc(calendarId)}/events`,
+        params,
+        'events.list (view)'
+      );
+      return { events: toViewSourceEvents(items, withMeeting), truncated };
     },
   };
 }

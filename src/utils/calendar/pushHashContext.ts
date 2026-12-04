@@ -15,7 +15,7 @@
 
 import { useSettingsStore } from '@/stores/settingsStore';
 import type { HomeTimeZoneSource } from '@/utils/timeZone';
-import type { PushHashContext } from './activityToGoogleEvent';
+import type { PushHashContext } from './activityEventBody';
 import { makeMemberNameResolver } from './memberNames';
 
 export interface ResolvedPushHashContext extends PushHashContext {

@@ -10,7 +10,7 @@
  * ## The commit writes NOTHING to Google
  *
  * Worth saying loudly because it removes a whole class of failure. Adoption is
- * achieved by recording a link whose `googleEventId` is the REAL Google id and
+ * achieved by recording a link whose remote event id is the REAL Google id and
  * whose `lastPushedHash` is the activity's correct current hash, so the very next
  * reconcile finds the hashes equal and no-ops. No insert, no patch, no network
  * call, nothing to half-succeed.
@@ -19,7 +19,11 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 
-import { getCalendarClient } from '@/services/calendar/clientInstance';
+import {
+  clientFor,
+  destinationCalendarOf,
+  providerFor,
+} from '@/services/calendar/providers/registry';
 import { CalendarApiError, type CalendarSummary } from '@/services/calendar/CalendarClient';
 import {
   createImportedActivities,
@@ -27,9 +31,9 @@ import {
   ImportNotVisibleError,
   type ImportEntry,
 } from '@/services/automerge/repositories/calendarRepository';
-import { computePushHash } from '@/utils/calendar/activityToGoogleEvent';
+import { computePushHash } from '@/utils/calendar/activityEventBody';
 import { makePushHashContext } from '@/utils/calendar/pushHashContext';
-import { pushHashContextForLink } from '@/utils/calendar/linkOwnership';
+import { pushHashContextForLink, remoteEventIdField } from '@/utils/calendar/linkOwnership';
 import {
   planImport,
   redateToOccurrence,
@@ -47,6 +51,7 @@ import { trackFeature } from '@/services/analytics/plausible';
 import { useTranslationStore } from '@/stores/translationStore';
 import { toISODateString } from '@/utils/date';
 import { locationLinksEnabled } from '@/utils/location/locationLinks';
+import type { CalendarConnection } from '@/types/models';
 
 const SURFACE = 'calendar-import';
 
@@ -174,7 +179,8 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
    * start — a weekly swim lesson begun in 2019 arrives dated 2019. Left there the
    * activity lands on a date nobody will ever scroll to, while the chip, the
    * legend and the help article all promise "the next time it happens".
-   * `events.instances` is the only thing that knows when that is.
+   * The provider's occurrence list (`listOccurrences`; Google: `events.instances`) is
+   * the only thing that knows when that is.
    *
    * Bounded and fault-isolated: only unsupported candidates are looked up, at most
    * `MAX_OCCURRENCE_LOOKUPS` of them, and a failed lookup leaves that one candidate
@@ -182,7 +188,7 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
    * is a much smaller harm than losing the whole review list.
    */
   async function withNextOccurrences(
-    id: string,
+    connection: CalendarConnection,
     list: ImportCandidate[],
     timeMin: string,
     timeMax: string,
@@ -207,7 +213,7 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
       .slice(0, MAX_OCCURRENCE_LOOKUPS);
     if (targets.length === 0) return list;
 
-    const client = getCalendarClient();
+    const client = clientFor(connection);
     const out = [...list];
     let failed = 0;
 
@@ -215,15 +221,15 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
       try {
         // `timeZone` is redundant here (the conversion below is instant-based) but
         // the parameter is required, so it is the same home zone, not a second one.
-        const instances = await client.listInstances(
-          id,
+        const occurrences = await client.listOccurrences(
+          connection.id,
           c.calendarId,
           c.googleEventId,
           timeMin,
           timeMax,
           homeTimeZone
         );
-        const next = instances.find((inst) => inst.status !== 'cancelled' && inst.start);
+        const next = occurrences.find((o) => !o.cancelled && o.start);
         if (next) out[i] = redateToOccurrence(c, next.start, next.end, homeTimeZone);
       } catch {
         failed += 1;
@@ -261,6 +267,12 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
     skippedCalendars.value = [];
 
     try {
+      // Resolved ONCE, before any read, through the sync store's guarded `connections`
+      // (the unknown-provider guard, #157): a connection that is gone, or from a newer
+      // build, fails into the outer catch and nothing is read.
+      const connection = useCalendarSyncStore().connections.find((c) => c.id === id);
+      if (!connection) throw new Error('calendar import: the connection is gone or unsupported');
+
       const chosen = readableCalendars.value.filter((c) => chosenCalendarIds.value.has(c.id));
       logEvent({
         level: 'info',
@@ -275,7 +287,7 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
       end.setMonth(end.getMonth() + IMPORT_WINDOW_MONTHS);
       const timeMax = end.toISOString();
 
-      const client = getCalendarClient();
+      const client = clientFor(connection);
       const sources: ImportSource[] = [];
       // #150 P4: one reading for the whole scan, so the fetch and the plan agree.
       const includeMeetingUrl = locationLinksEnabled();
@@ -319,8 +331,6 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
         }
       }
 
-      const syncStore = useCalendarSyncStore();
-      const connection = syncStore.connections.find((c) => c.id === id);
       // No member means no valid creator and no valid assignee, and
       // `createActivity` does not validate either. Importing with `''` would write
       // N activities the rest of the app treats as malformed. Throw into the outer
@@ -334,7 +344,7 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
       const home = useSettingsStore().resolveHomeTimeZoneNow();
       if (home.invalidStored) {
         // The conversion falls back to this device's clock for a zone the engine
-        // cannot format (`googleTimesToActivityFields`); say so, without the id.
+        // cannot format (`eventTimesToActivityFields`); say so, without the id.
         logEvent({
           level: 'warn',
           surface: 'home-time-zone',
@@ -346,9 +356,12 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
       const links = await getAllCalendarEventLinks();
       const plan = planImport(sources, links, {
         memberId,
-        destinationCalendarId: connection?.destinationCalendarId ?? 'primary',
+        destinationCalendarId: destinationCalendarOf(connection),
         homeTimeZone: home.zone,
         includeMeetingUrl,
+        // The connection's OWN provider's rule, never a union (#157).
+        isOwnDerivedEventId:
+          providerFor(connection.provider).ownEventIds?.isDerived ?? (() => false),
       });
 
       if (includeMeetingUrl) {
@@ -399,7 +412,7 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
         capped.push(c);
       }
       truncated.value = beyondCap > 0;
-      candidates.value = await withNextOccurrences(id, capped, timeMin, timeMax, home.zone);
+      candidates.value = await withNextOccurrences(connection, capped, timeMin, timeMax, home.zone);
       // Everything actionable is ticked when the review opens (greg, 2026-09-11).
       selectedIds.value = new Set(
         candidates.value.filter((c) => !c.alreadyImported).map((c) => c.googleEventId)
@@ -518,7 +531,7 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
         activity: c.draft,
         link: {
           connectionId: id,
-          googleEventId: c.googleEventId,
+          ...remoteEventIdField(c.googleEventId),
           lastPushedHash: computePushHash(
             c.draft as never,
             pushHashContextForLink(pushCtx, { origin: c.origin })

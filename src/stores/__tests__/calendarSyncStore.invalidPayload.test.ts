@@ -26,7 +26,7 @@ import { makeCalendarClientStub } from '@/services/calendar/__tests__/fakeCalend
 import type { CreateFamilyActivityInput } from '@/types/models';
 
 vi.mock('@/utils/errorReporter', () => ({ reportError: vi.fn() }));
-vi.mock('@/services/calendar/calendarAuth', () => ({
+vi.mock('@/services/calendar/providers/google/calendarAuth', () => ({
   connectGoogleCalendar: vi.fn(),
   isCalendarConnectSupported: vi.fn(() => true),
 }));
@@ -49,7 +49,7 @@ function activityInput(over: Partial<CreateFamilyActivityInput> = {}) {
   } as unknown as CreateFamilyActivityInput;
 }
 
-/** A client whose insert always fails the way Google fails a malformed body. */
+/** A client whose create always fails the way Google fails a malformed body. */
 function rejectingClient(kind: 'invalid' | 'rate_limited' | 'transient') {
   const attempts: string[] = [];
   const MESSAGES: Record<typeof kind, [string, number]> = {
@@ -58,8 +58,8 @@ function rejectingClient(kind: 'invalid' | 'rate_limited' | 'transient') {
     transient: ['Google Calendar HTTP 503', 503],
   };
   const client = makeCalendarClientStub({
-    async insertEvent(_c, _cal, eventId) {
-      attempts.push(eventId);
+    async createEvent(_c, _cal, activityId): Promise<string> {
+      attempts.push(activityId);
       const [message, status] = MESSAGES[kind];
       throw new CalendarApiError(kind, message, status);
     },

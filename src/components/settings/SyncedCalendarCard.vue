@@ -81,8 +81,7 @@ const title = computed(() => calendarConnectionTitle(props.connection, props.cal
 const accountLine = computed(() =>
   fillTemplate(t('calendars.accountLine'), { account: props.connection.accountEmail })
 );
-// Google is the only provider today; a new one maps its `connection.provider` here.
-const mark = providerMark('google');
+const mark = computed(() => providerMark(props.connection.provider));
 
 // A hidden button is presentation; the handler refuses too, so a card that is made to
 // emit anyway (a stale tap during a permission change) still changes nothing.

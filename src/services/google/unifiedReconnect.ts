@@ -23,7 +23,7 @@ import {
   startRedirectAuth,
   ensureVerifiedGoogleAccountEmail,
 } from '@/services/google/googleAuth';
-import { CALENDAR_SCOPES } from '@/services/calendar/calendarAuth';
+import { CALENDAR_SCOPES } from '@/services/calendar/providers/google/calendarAuth';
 import { getGoogleRefreshToken } from '@/services/sync/fileHandleStore';
 import { getActiveFamilyId } from '@/services/indexeddb/database';
 import { useCalendarSyncStore } from '@/stores/calendarSyncStore';

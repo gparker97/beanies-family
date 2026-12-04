@@ -13,7 +13,7 @@ vi.mock('@/services/google/googleAuth', () => ({
   ensureVerifiedGoogleAccountEmail: vi.fn(async () => 'greg@example.com'),
 }));
 
-vi.mock('@/services/calendar/calendarAuth', () => ({
+vi.mock('@/services/calendar/providers/google/calendarAuth', () => ({
   CALENDAR_SCOPES: [
     'https://www.googleapis.com/auth/calendar.events.owned',
     'https://www.googleapis.com/auth/calendar.calendarlist.readonly',

@@ -25,6 +25,7 @@ import {
 import { useCalendarSyncStore, setCalendarClientForTesting } from '../calendarSyncStore';
 import { CalendarApiError, type CalendarErrorKind } from '@/services/calendar/CalendarClient';
 import { makeCalendarClientStub } from '@/services/calendar/__tests__/fakeCalendarClient';
+import { deterministicEventId } from '@/services/calendar/providers/google/deterministicEventId';
 import type { CalendarConnection, CreateFamilyActivityInput } from '@/types/models';
 
 const { logEventMock } = vi.hoisted(() => ({ logEventMock: vi.fn() }));
@@ -50,8 +51,10 @@ function makeClient() {
   const existing = new Set<string>();
   const state = { failWith: null as CalendarErrorKind | null };
   const client = makeCalendarClientStub({
-    async insertEvent(_c, _cal, eventId) {
+    async createEvent(_c, _cal, activityId) {
+      const eventId = deterministicEventId(activityId);
       existing.add(eventId);
+      return eventId;
     },
     async eventExists(_c, _cal, eventId) {
       if (state.failWith)

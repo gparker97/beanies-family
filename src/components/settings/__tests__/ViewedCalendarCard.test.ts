@@ -37,6 +37,7 @@ function mountCard(
   props: Partial<{
     calendar: ViewedCalendar;
     accountEmail: string | null;
+    provider: 'google' | null;
     state: ViewCalendarState | null;
     canManage: boolean;
     canDisconnect: boolean;
@@ -49,6 +50,7 @@ function mountCard(
     props: {
       calendar: CALENDAR,
       accountEmail: 'family@example.com',
+      provider: 'google',
       state: 'ok',
       canManage: true,
       canReconnect: true,
@@ -169,6 +171,14 @@ describe('ViewedCalendarCard', () => {
         .exists()
     ).toBe(true);
     expect(wrapper.text()).not.toContain('calendarView.card.connected');
+  });
+
+  it('shows the provider mark for a known provider and none when the account is gone', () => {
+    const mark = mountCard().find('[data-testid="calendar-provider-mark"]');
+    expect(mark.text()).toBe('G');
+    expect(
+      mountCard({ provider: null }).find('[data-testid="calendar-provider-mark"]').exists()
+    ).toBe(false);
   });
 
   it('Disconnect sits in the action row at the bottom of the body', () => {

@@ -27,8 +27,12 @@ import {
 import { saveSettings } from '@/services/automerge/repositories/settingsRepository';
 import { useCalendarSyncStore, setCalendarClientForTesting } from '../calendarSyncStore';
 import { makeCalendarClientStub } from '@/services/calendar/__tests__/fakeCalendarClient';
-import { CalendarApiError, type CalendarInstance } from '@/services/calendar/CalendarClient';
-import { computePushHash, type GoogleEventResource } from '@/utils/calendar/activityToGoogleEvent';
+import {
+  CalendarApiError,
+  type CalendarEventBody,
+  type EventOccurrence,
+} from '@/services/calendar/CalendarClient';
+import { computePushHash } from '@/utils/calendar/activityEventBody';
 import type { CreateFamilyActivityInput, FamilyActivity } from '@/types/models';
 
 const { logEventMock } = vi.hoisted(() => ({ logEventMock: vi.fn() }));
@@ -48,28 +52,38 @@ const OWNED = 'https://www.googleapis.com/auth/calendar.events.owned';
 const OCC = addDaysYmd(localToday(), 5);
 const NO_NAMES = { memberName: () => undefined };
 
-type Sent = { eventId: string; resource: GoogleEventResource };
+type Sent = { id: string; body: CalendarEventBody };
 
-function makeClient(instancesFor: (masterId: string) => CalendarInstance[] = () => []) {
+/** An uncancelled occurrence handle on `occurrenceYmd`. */
+const occ = (id: string, occurrenceYmd: string): EventOccurrence => ({
+  id,
+  occurrenceYmd,
+  cancelled: false,
+});
+
+function makeClient(occurrencesFor: (masterId: string) => EventOccurrence[] = () => []) {
   const calls = {
-    insert: [] as Sent[],
-    patch: [] as Sent[],
-    patchFields: [] as Array<{ eventId: string; patch: unknown }>,
-    listInstancesTz: [] as string[],
+    /** `createEvent` calls; `id` is the ACTIVITY id. */
+    create: [] as Sent[],
+    /** `updateEvent` calls (masters); `id` is the event id. */
+    update: [] as Sent[],
+    occurrenceUpdates: [] as Array<{ eventId: string }>,
+    listOccurrencesTz: [] as string[],
   };
   const client = makeCalendarClientStub({
-    async insertEvent(_c, _cal, eventId, resource) {
-      calls.insert.push({ eventId, resource });
+    async createEvent(_c, _cal, activityId, body) {
+      calls.create.push({ id: activityId, body });
+      return `${activityId}__event`;
     },
-    async patchEvent(_c, _cal, eventId, resource) {
-      calls.patch.push({ eventId, resource });
+    async updateEvent(_c, _cal, eventId, body) {
+      calls.update.push({ id: eventId, body });
     },
-    async patchEventFields(_c, _cal, eventId, patch) {
-      calls.patchFields.push({ eventId, patch });
+    async updateOccurrence(_c, _cal, eventId) {
+      calls.occurrenceUpdates.push({ eventId });
     },
-    async listInstances(_c, _cal, masterEventId, _min, _max, timeZone) {
-      calls.listInstancesTz.push(timeZone);
-      return instancesFor(masterEventId);
+    async listOccurrences(_c, _cal, masterEventId, _min, _max, timeZone) {
+      calls.listOccurrencesTz.push(timeZone);
+      return occurrencesFor(masterEventId);
     },
   });
   return { client, calls };
@@ -128,8 +142,8 @@ describe('calendarSyncStore — family home time zone', () => {
 
     await useCalendarSyncStore().syncNow();
 
-    expect(calls.insert).toHaveLength(1);
-    expect(calls.insert[0]!.resource.start).toEqual({
+    expect(calls.create).toHaveLength(1);
+    expect(calls.create[0]!.body.start).toEqual({
       dateTime: `${localToday()}T10:45:00`,
       timeZone: SG,
     });
@@ -143,7 +157,7 @@ describe('calendarSyncStore — family home time zone', () => {
 
     await useCalendarSyncStore().syncNow();
 
-    expect(calls.insert[0]!.resource.start).toMatchObject({ timeZone: LA });
+    expect(calls.create[0]!.body.start).toMatchObject({ timeZone: LA });
     const link = await getCalendarEventLink(connection.id, activity.id);
     // The pre-home-zone hash: a device zone is NEVER hashed (it would ping-pong).
     expect(link?.lastPushedHash).toBe(computePushHash(activity, { ...NO_NAMES, hashZone: '' }));
@@ -157,15 +171,15 @@ describe('calendarSyncStore — family home time zone', () => {
     const store = useCalendarSyncStore();
 
     await store.syncNow(); // stamped LA (fallback) — the incident's state
-    expect(calls.patch).toHaveLength(0);
+    expect(calls.update).toHaveLength(0);
 
     await saveSettings({ homeTimeZone: SG });
     await store.syncNow(); // the repair
-    expect(calls.patch).toHaveLength(1);
-    expect(calls.patch[0]!.resource.start).toMatchObject({ timeZone: SG });
+    expect(calls.update).toHaveLength(1);
+    expect(calls.update[0]!.body.start).toMatchObject({ timeZone: SG });
 
     await store.syncNow(); // converged: no oscillation
-    expect(calls.patch).toHaveLength(1);
+    expect(calls.update).toHaveLength(1);
   });
 
   it('an ADOPTED link is NOT re-pushed when the home zone is persisted', async () => {
@@ -182,7 +196,7 @@ describe('calendarSyncStore — family home time zone', () => {
     await store.syncNow();
 
     // A re-push would replace the family's own description and clear their reminders.
-    expect(calls.patch).toHaveLength(0);
+    expect(calls.update).toHaveLength(0);
   });
 
   it('a stored zone this engine does not know is STILL stamped and hashed as stored', async () => {
@@ -197,12 +211,12 @@ describe('calendarSyncStore — family home time zone', () => {
     await store.syncNow();
     await store.syncNow();
 
-    expect(calls.insert[0]!.resource.start).toMatchObject({ timeZone: 'Mars/Olympus_Mons' });
+    expect(calls.create[0]!.body.start).toMatchObject({ timeZone: 'Mars/Olympus_Mons' });
     const link = await getCalendarEventLink(connection.id, activity.id);
     expect(link?.lastPushedHash).toBe(
       computePushHash(activity, { ...NO_NAMES, hashZone: 'Mars/Olympus_Mons' })
     );
-    expect(calls.patch).toHaveLength(0); // stable: no ping-pong on this engine either
+    expect(calls.update).toHaveLength(0); // stable: no ping-pong on this engine either
     // Warned once per session, and the raw id never reaches telemetry.
     expect(logged('invalid-stored')).toHaveLength(1);
     // `resolve` reports `unknown`, not a false `device-same` from the formatter throwing.
@@ -263,10 +277,8 @@ describe('calendarSyncStore — home zone and recurring-instance exceptions', ()
     return { master: master as FamilyActivity, child: child as FamilyActivity };
   }
 
-  it('listInstances is asked to render in the resolved home zone', async () => {
-    const { client, calls } = makeClient((m) => [
-      { id: `${m}__inst`, originalStartTime: { date: OCC } },
-    ]);
+  it('listOccurrences is asked to date occurrences in the resolved home zone', async () => {
+    const { client, calls } = makeClient((m) => [occ(`${m}__inst`, OCC)]);
     setCalendarClientForTesting(client);
     await saveSettings({ homeTimeZone: SG });
     await seedConnection();
@@ -274,15 +286,13 @@ describe('calendarSyncStore — home zone and recurring-instance exceptions', ()
 
     await useCalendarSyncStore().syncNow();
 
-    expect(calls.listInstancesTz).toEqual([SG]);
-    expect(calls.patchFields).toHaveLength(1);
+    expect(calls.listOccurrencesTz).toEqual([SG]);
+    expect(calls.occurrenceUpdates).toHaveLength(1);
   });
 
   it('"no Google instance matches" logs ONCE per exception hash, while the retry still runs', async () => {
-    // An instance on a different day never matches the occurrence.
-    const { client, calls } = makeClient((m) => [
-      { id: `${m}__other`, originalStartTime: { date: addDaysYmd(OCC, 1) } },
-    ]);
+    // An occurrence on a different day never matches.
+    const { client, calls } = makeClient((m) => [occ(`${m}__other`, addDaysYmd(OCC, 1))]);
     setCalendarClientForTesting(client);
     await seedConnection();
     const { child } = await seedSeries();
@@ -292,7 +302,7 @@ describe('calendarSyncStore — home zone and recurring-instance exceptions', ()
 
     await store.syncNow();
     await store.syncNow();
-    expect(calls.listInstancesTz).toHaveLength(2); // retried every pass
+    expect(calls.listOccurrencesTz).toHaveLength(2); // retried every pass
     expect(deferrals()).toHaveLength(1); // logged once
 
     await updateActivity(child.id, { title: 'Piano (moved again)' }); // new hash
@@ -302,17 +312,15 @@ describe('calendarSyncStore — home zone and recurring-instance exceptions', ()
 
   it('a zone change that kills the stored instance id recovers via drop-and-defer', async () => {
     let instanceId = 'inst-la';
-    const { client, calls } = makeClient(() => [
-      { id: instanceId, originalStartTime: { date: OCC } },
-    ]);
+    const { client, calls } = makeClient(() => [occ(instanceId, OCC)]);
     // Re-pushing the master in a new zone moves its UTC instant, and Google mints new
     // instance ids: the stored one now 404s.
-    const original = client.patchEventFields.bind(client);
-    client.patchEventFields = async (c, cal, eventId, patch) => {
+    const original = client.updateOccurrence.bind(client);
+    client.updateOccurrence = async (c, cal, eventId, body) => {
       if (eventId === 'inst-la' && instanceId !== 'inst-la') {
         throw new CalendarApiError('not_found', 'Google Calendar HTTP 404', 404);
       }
-      return original(c, cal, eventId, patch);
+      return original(c, cal, eventId, body);
     };
     setCalendarClientForTesting(client);
     const connection = await seedConnection();
@@ -326,15 +334,15 @@ describe('calendarSyncStore — home zone and recurring-instance exceptions', ()
     instanceId = 'inst-sg';
     await store.syncNow(); // master repaired; the exception's stored id is dead → dropped
     expect(
-      calls.patch.some((p) => 'timeZone' in p.resource.start && p.resource.start.timeZone === SG)
+      calls.update.some((p) => 'timeZone' in p.body.start && p.body.start.timeZone === SG)
     ).toBe(true);
     expect(await getCalendarEventLink(connection.id, child.id)).toBeUndefined();
     expect(logged('exception-instance-not-found')).toHaveLength(1);
 
     await store.syncNow(); // re-discovered in the home zone and re-patched
-    expect(calls.listInstancesTz).toEqual([LA, SG]);
+    expect(calls.listOccurrencesTz).toEqual([LA, SG]);
     expect((await getCalendarEventLink(connection.id, child.id))?.googleEventId).toBe('inst-sg');
-    expect(calls.patchFields.at(-1)!.eventId).toBe('inst-sg');
+    expect(calls.occurrenceUpdates.at(-1)!.eventId).toBe('inst-sg');
     // Nothing else in the pod was left behind.
     expect((await getAllActivities()).length).toBe(2);
   });

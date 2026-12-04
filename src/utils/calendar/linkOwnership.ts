@@ -13,7 +13,7 @@
  */
 
 import type { CalendarEventLink } from '@/types/models';
-import type { PushHashContext } from './activityToGoogleEvent';
+import type { PushHashContext } from './activityEventBody';
 
 /**
  * May beanies DELETE this event from Google?
@@ -66,4 +66,23 @@ export function pushHashContextForLink<T extends PushHashContext>(
   link?: Pick<CalendarEventLink, 'origin'>
 ): T {
   return hashFoldsHomeZone(link) ? ctx : { ...ctx, hashZone: '' };
+}
+
+/**
+ * The remote event id a link points at: the PROVIDER's opaque event id (master link) or
+ * occurrence handle (exception link).
+ *
+ * Stored under the historical name `googleEventId` for every provider (#157, decision D5):
+ * no field is added or renamed, because a second field would drift the first time an
+ * older build wrote only the old one. Read it ONLY through this accessor, and write it
+ * only through {@link remoteEventIdField}, so the stored name lives in one place.
+ */
+export function remoteEventIdOf(link: Pick<CalendarEventLink, 'googleEventId'>): string {
+  return link.googleEventId;
+}
+
+/** The link fields that record a remote event id (see {@link remoteEventIdOf}). Spread it
+ *  where the id is written, at the position the field has always had. */
+export function remoteEventIdField(id: string): Pick<CalendarEventLink, 'googleEventId'> {
+  return { googleEventId: id };
 }

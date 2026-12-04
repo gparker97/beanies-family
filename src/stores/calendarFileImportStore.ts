@@ -44,8 +44,13 @@ import {
   ImportNotVisibleError,
 } from '@/services/automerge/repositories/calendarRepository';
 import { trackFeature } from '@/services/analytics/plausible';
-import { CalendarApiError, type CalendarEventFull } from '@/services/calendar/CalendarClient';
-import { getCalendarClient } from '@/services/calendar/clientInstance';
+import { CalendarApiError, type SourceEvent } from '@/services/calendar/CalendarClient';
+import {
+  clientFor,
+  destinationCalendarOf,
+  ownEventIdRules,
+  supportedCalendarRecords,
+} from '@/services/calendar/providers/registry';
 import { logEvent } from '@/services/telemetry';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 import { useActivityStore } from '@/stores/activityStore';
@@ -160,7 +165,7 @@ interface CheckedRemote {
   connectionIds: string[];
   timeMin: string;
   timeMax: string;
-  remote: Record<string, CalendarEventFull[]>;
+  remote: Record<string, SourceEvent[]>;
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
@@ -361,7 +366,7 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
       return wallClockInZone(new Date(), homeZone).ymd;
     } catch {
       // Classified: an engine without this zone falls back to the device date, as
-      // `googleTimesToActivityFields` does for event times.
+      // `eventTimesToActivityFields` does for event times.
       return toISODateString(new Date()).slice(0, 10);
     }
   }
@@ -446,13 +451,17 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
 
   // ── Checking and planning ────────────────────────────────────────────────
 
+  /** The connections the remote check reads: not mid-disconnect, and of a provider this
+   *  build registers (the unknown-provider guard, #157). */
   async function nonDisconnectingConnections(): Promise<CalendarConnection[]> {
-    return (await getAllCalendarConnections()).filter((c) => c.status !== 'disconnecting');
+    return supportedCalendarRecords(await getAllCalendarConnections(), 'connection').filter(
+      (c) => c.status !== 'disconnecting'
+    );
   }
 
   /** Plan from what the pod holds now and what `remote` says the calendars hold. Sync
    *  apart from the projection reads. */
-  async function buildPlan(remote: Record<string, CalendarEventFull[]>): Promise<FileImportPlan> {
+  async function buildPlan(remote: Record<string, SourceEvent[]>): Promise<FileImportPlan> {
     if (!readEvents) throw new Error('no events read');
     if (!memberId) throw new Error('no family member to own the imported activities');
     const [activities, links] = await Promise.all([getAllActivities(), getAllCalendarEventLinks()]);
@@ -461,6 +470,7 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
       existingActivityIds: new Set(activities.map((a) => a.id)),
       existingLinks: links,
       remoteEventsByConnection: remote,
+      ownEventIdRules: ownEventIdRules(),
       defaults: { memberId, homeTimeZone: homeZone },
       oneTimeReasons: oneTimeReasons.value,
     });
@@ -563,14 +573,13 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
 
       phase.value = 'checking';
       const window = remoteCheckWindow(base, currentRangeStart(), todayYmd());
-      const client = getCalendarClient();
-      const remote: Record<string, CalendarEventFull[]> = {};
+      const remote: Record<string, SourceEvent[]> = {};
       let failed: { connection: CalendarConnection; code: string } | null = null;
       for (const connection of connections) {
         try {
-          const read = await client.listEventsForImport(
+          const read = await clientFor(connection).listEventsForImport(
             connection.id,
-            connection.destinationCalendarId || 'primary',
+            destinationCalendarOf(connection),
             window.timeMin,
             window.timeMax,
             // Every event type: a file exported from Google holds out-of-office,

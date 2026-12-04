@@ -4,13 +4,13 @@ import { ImportIdError, toImportEvents } from '../toImportEvents';
 
 // Make the shared converter THROW for one specific date, to prove a throw inside one
 // VEVENT is contained to that event (the per-event try/catch), not just a null return.
-vi.mock('../../activityToGoogleEvent', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../activityToGoogleEvent')>();
+vi.mock('../../activityEventBody', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../activityEventBody')>();
   return {
     ...real,
-    googleTimesToActivityFields: (...args: Parameters<typeof real.googleTimesToActivityFields>) => {
+    eventTimesToActivityFields: (...args: Parameters<typeof real.eventTimesToActivityFields>) => {
       if (args[0]?.dateTime?.startsWith('2026-01-13')) throw new Error('boom');
-      return real.googleTimesToActivityFields(...args);
+      return real.eventTimesToActivityFields(...args);
     },
   };
 });

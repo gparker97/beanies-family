@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest';
 
 import { planImport, redateToOccurrence, type ImportSource } from '../planImport';
-import type { CalendarEventFull } from '@/services/calendar/CalendarClient';
+import type { SourceEvent } from '@/services/calendar/CalendarClient';
 import type { CalendarEventLink } from '@/types/models';
-import { deterministicEventId } from '../deterministicEventId';
+import {
+  deterministicEventId,
+  isDeterministicEventId,
+} from '@/services/calendar/providers/google/deterministicEventId';
 
 const ME = 'member-1';
 const DEST = 'primary-cal';
@@ -11,9 +14,14 @@ const DEST = 'primary-cal';
 // The family's home zone. Explicit, so every date/time below is the same on any
 // device (`TZ`) the suite runs under.
 const HOME = 'Asia/Singapore';
-const defaults = { memberId: ME, destinationCalendarId: DEST, homeTimeZone: HOME };
+const defaults = {
+  memberId: ME,
+  destinationCalendarId: DEST,
+  homeTimeZone: HOME,
+  isOwnDerivedEventId: isDeterministicEventId,
+};
 
-function ev(overrides: Partial<CalendarEventFull> = {}): CalendarEventFull {
+function ev(overrides: Partial<SourceEvent> = {}): SourceEvent {
   return {
     id: 'g-1',
     summary: 'Joey swimming',
@@ -24,11 +32,11 @@ function ev(overrides: Partial<CalendarEventFull> = {}): CalendarEventFull {
   };
 }
 
-function source(events: CalendarEventFull[], calendarId = DEST): ImportSource {
+function source(events: SourceEvent[], calendarId = DEST): ImportSource {
   return { connectionId: 'c1', calendarId, calendarLabel: 'Greg Brambleworth', events };
 }
 
-const plan = (events: CalendarEventFull[], links: CalendarEventLink[] = [], calendarId = DEST) =>
+const plan = (events: SourceEvent[], links: CalendarEventLink[] = [], calendarId = DEST) =>
   planImport([source(events, calendarId)], links, defaults);
 
 describe('the outcome a row promises', () => {
@@ -60,7 +68,7 @@ describe('an occurrence the family deleted in Google', () => {
   // therefore looks perfectly clean, and adopting it verbatim would put the deleted
   // lesson back on the family's planner.
   const master = ev({ id: 'm', recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=TU'] });
-  const tombstone = ev({ id: 'm_20260922T080000Z', status: 'cancelled', recurringEventId: 'm' });
+  const tombstone = ev({ id: 'm_20260922T080000Z', status: 'cancelled', seriesId: 'm' });
 
   it('refuses to adopt the series as recurring', () => {
     const { candidates } = plan([master, tombstone]);
@@ -234,14 +242,14 @@ describe('field mapping', () => {
   it('never carries an attendee list into the draft, even if one somehow arrives', () => {
     // The fixture MUST carry attendee-shaped data or this test proves nothing: with
     // a clean fixture "no @ in the draft" is true however the planner is written.
-    // `CalendarEventFull` has no `attendees` field by design (the client's field
+    // `SourceEvent` has no `attendees` field by design (the client's field
     // mask is the real guarantee, tested there); this asserts the second line of
-    // defence — the planner copies named fields and never spreads the event.
+    // defence: the planner copies named fields and never spreads the event.
     const withGuests = {
       ...ev(),
       attendees: [{ email: 'another.parent@example.com' }],
       organizer: { email: 'head@school.example.com' },
-    } as unknown as CalendarEventFull;
+    } as unknown as SourceEvent;
 
     const { draft } = plan([withGuests]).candidates[0];
     expect(JSON.stringify(draft)).not.toMatch(/@/);
@@ -255,7 +263,7 @@ describe('field mapping', () => {
 
 describe('the event’s meeting link (#150 P4, D6)', () => {
   const MEET = 'https://meet.google.com/abc-defg-hij';
-  const withFlag = (events: CalendarEventFull[]) =>
+  const withFlag = (events: SourceEvent[]) =>
     planImport([source(events)], [], { ...defaults, includeMeetingUrl: true });
 
   it('appends the join link to the location with includeMeetingUrl', () => {
@@ -300,7 +308,7 @@ describe('what never reaches the review list', () => {
   });
 
   it('skips a modified INSTANCE of a series, because the master carries it', () => {
-    const { candidates, skipped } = plan([ev({ recurringEventId: 'master-1' })]);
+    const { candidates, skipped } = plan([ev({ seriesId: 'master-1' })]);
     expect(candidates).toHaveLength(0);
     expect(skipped[0].reason).toBe('series-instance');
   });
@@ -310,6 +318,15 @@ describe('what never reaches the review list', () => {
     const { candidates, skipped } = plan([ev({ id: ownId })]);
     expect(candidates).toHaveLength(0);
     expect(skipped[0].reason).toBe('beanies-own-event');
+  });
+
+  it("asks the provider's own-id rule, and never guesses one itself", () => {
+    const ownId = deterministicEventId('11111111-2222-3333-4444-555555555555');
+    const result = planImport([source([ev({ id: ownId })])], [], {
+      ...defaults,
+      isOwnDerivedEventId: () => false,
+    });
+    expect(result.candidates).toHaveLength(1);
   });
 
   it('skips an event with no usable start', () => {

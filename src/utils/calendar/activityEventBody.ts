@@ -1,41 +1,27 @@
-// Pure mapper: a beanies activity → a Google Calendar event resource (the subset
-// of fields beanies sets). No I/O — exhaustively unit-tested. This mapper produces
-// a base event + native RRULE for a whole activity; the reconcile engine (Layer 5)
-// also uses `startEndForDate` / `masterOccurrenceBody` here to emit per-occurrence
-// recurring-instance EXCEPTIONS (reschedule / edit-one / delete-one) and restore
-// them, keyed by the master's deterministic id + the occurrence instance.
+// Pure mapper: a beanies activity → the provider-neutral event body beanies writes
+// (`CalendarEventBody`, iCalendar semantics). No I/O, exhaustively unit-tested. Each
+// provider turns the body into its own wire format (Google: `googleWire.ts`, which adds
+// Google's reminders and status fields). This mapper produces a base event + native RRULE
+// for a whole activity; the reconcile engine (Layer 5) also uses `startEndForDate` /
+// `masterOccurrenceBody` here to emit per-occurrence EXCEPTIONS (reschedule / edit-one /
+// delete-one) and restore them.
 //
-// This module is no longer one-directional: `googleTimesToActivityFields` (at the
-// foot) is the INVERSE of `startEndForDate`, added for the one-time import (#94).
-// The two live together on purpose, so a change to one is made staring at the other.
+// This module is no longer one-directional: `eventTimesToActivityFields` (at the foot) is
+// the INVERSE of `startEndForDate`, added for the one-time import (#94). The two live
+// together on purpose, so a change to one is made staring at the other.
 
 import type { FamilyActivity } from '@/types/models';
+import type {
+  CalendarEventBody,
+  CalendarOccurrenceBody,
+  EventDateTime,
+} from '@/services/calendar/CalendarClient';
 import { normalizeAssignees } from '@/utils/assignees';
 import { addDaysYmd, toDateInputValue, toTimeInputValue } from '@/utils/date';
 import { wallClockInZone } from '@/utils/timeZone';
 import { resolveActivityDays, isAllDayActivity } from './activityDays';
 import { buildRecurrenceRule } from './recurrenceRrule';
 import { buildEventDescription, type EventDescriptionContext } from './eventDescription';
-
-/** Minimal Google Calendar event resource — only the fields beanies writes. */
-export interface GoogleEventResource {
-  summary: string;
-  description?: string;
-  location?: string;
-  start: GoogleEventDateTime;
-  end: GoogleEventDateTime;
-  /** Always present (`[]` when non-recurring) so a `patch` can CLEAR a stale RRULE. */
-  recurrence: string[];
-  reminders: { useDefault: false; overrides: Array<{ method: 'popup'; minutes: number }> };
-  /** Always 'confirmed' — on a patch this resurrects an event that was previously
-   *  deleted (Google marks deleted events `cancelled` and reserves their id, so a
-   *  re-inserted deterministic id 409s and must be patched back to confirmed). */
-  status: 'confirmed';
-}
-
-export type GoogleEventDateTime =
-  | { date: string } // all-day (YYYY-MM-DD); `end.date` is EXCLUSIVE
-  | { dateTime: string; timeZone: string }; // timed (local wall time + IANA tz)
 
 export interface ActivityMapContext extends EventDescriptionContext {
   /** IANA timezone for timed events: the family's resolved HOME zone
@@ -63,23 +49,22 @@ export interface PushHashContext {
 }
 
 /**
- * Google start/end for an activity anchored to ONE date (`ymd`). The single
- * formatter for both the whole-activity event (`buildStartEnd` delegates here with
- * the activity's own start day) and a re-anchored recurring occurrence
- * (`masterOccurrenceBody`, which passes the occurrence date). The end day is the
- * occurrence date shifted by the activity's own `endDayOffset` (overnight / multi-
- * day preserved). Pure.
+ * The start/end for an activity anchored to ONE date (`ymd`). The single formatter for
+ * both the whole-activity event (`buildStartEnd` delegates here with the activity's own
+ * start day) and a re-anchored recurring occurrence (`masterOccurrenceBody`, which passes
+ * the occurrence date). The end day is the occurrence date shifted by the activity's own
+ * `endDayOffset` (overnight / multi-day preserved). Pure.
  */
 export function startEndForDate(
   activity: FamilyActivity,
   ymd: string,
   timeZone: string
-): { start: GoogleEventDateTime; end: GoogleEventDateTime } {
+): { start: EventDateTime; end: EventDateTime } {
   const days = resolveActivityDays(activity);
   const endYmd = addDaysYmd(ymd, days.endDayOffset);
 
   if (days.allDay) {
-    // Google all-day end.date is EXCLUSIVE → add one day past the (inclusive) last day.
+    // An all-day end date is EXCLUSIVE → add one day past the (inclusive) last day.
     return { start: { date: ymd }, end: { date: addDaysYmd(endYmd, 1) } };
   }
 
@@ -92,64 +77,44 @@ export function startEndForDate(
 function buildStartEnd(
   activity: FamilyActivity,
   timeZone: string
-): { start: GoogleEventDateTime; end: GoogleEventDateTime } {
+): { start: EventDateTime; end: EventDateTime } {
   return startEndForDate(activity, resolveActivityDays(activity).startYmd, timeZone);
 }
 
 /**
- * Synced events carry NO reminder — deliberately, and permanently (greg,
- * 2026-07-23). Reminders live in beanies, where they are more configurable; a
- * reminder on both surfaces means duplicate alerts from two apps for the same
- * event.
+ * Assemble the shared event body (summary/description/location) around a resolved
+ * start/end + recurrence. The one place these fields are set, reused by
+ * `activityToEventBody` (whole event) and `masterOccurrenceBody` (restore body). Pure.
  *
- * `useDefault: false` with an empty `overrides` explicitly means "no reminders",
- * and also suppresses the CALENDAR's own default popup — which is the point:
- * beanies owns the alert.
- *
- * Caveat worth knowing: `reminders` is per-authenticated-user, so this silences
- * the connected account only. Another Google user who has *subscribed* to the
- * calendar still gets their own calendar-level defaults, which no field we write
- * can override.
- *
- * Takes no argument on purpose — a parameter would invite "just read
- * reminderMinutes again". See also `computePushHash`, which deliberately
- * excludes `reminderMinutes` because of this.
+ * No reminder field, on purpose and permanently (see `CalendarEventBody`): beanies owns
+ * the alert. See also `computePushHash`, which deliberately excludes `reminderMinutes`
+ * for that reason.
  */
-function buildReminders(): GoogleEventResource['reminders'] {
-  return { useDefault: false, overrides: [] };
-}
-
-/** Assemble the shared event body (summary/description/reminders/status/location)
- *  around a resolved start/end + recurrence. The one place these fields are set,
- *  reused by `activityToGoogleEvent` (whole event) and `masterOccurrenceBody`
- *  (restore body). Pure. */
 function assembleEvent(
   activity: FamilyActivity,
-  start: GoogleEventDateTime,
-  end: GoogleEventDateTime,
+  start: EventDateTime,
+  end: EventDateTime,
   recurrence: string[],
   ctx: ActivityMapContext
-): GoogleEventResource {
-  const resource: GoogleEventResource = {
+): CalendarEventBody {
+  const body: CalendarEventBody = {
     summary: activity.title,
     description: buildEventDescription(activity, ctx),
     start,
     end,
     recurrence,
-    reminders: buildReminders(),
-    status: 'confirmed',
   };
-  if (activity.location && activity.location.trim()) resource.location = activity.location;
-  return resource;
+  if (activity.location && activity.location.trim()) body.location = activity.location;
+  return body;
 }
 
-/** Map an activity to the Google event resource beanies will insert/patch. Pure.
- *  A `recurrence:'none'` activity (incl. every override child) yields `recurrence:[]`,
- *  so patching an instance id with this body keeps it a single instance (no RRULE). */
-export function activityToGoogleEvent(
+/** Map an activity to the event body beanies will create/update. Pure.
+ *  A `recurrence:'none'` activity (incl. every override child) yields `recurrence:[]`;
+ *  `toOccurrenceBody` turns such a body into one for a single occurrence. */
+export function activityToEventBody(
   activity: FamilyActivity,
   ctx: ActivityMapContext
-): GoogleEventResource {
+): CalendarEventBody {
   const { start, end } = buildStartEnd(activity, ctx.timeZone);
   const recurrence = buildRecurrenceRule({
     recurrence: activity.recurrence,
@@ -162,36 +127,26 @@ export function activityToGoogleEvent(
   return assembleEvent(activity, start, end, recurrence, ctx);
 }
 
-/**
- * A body that PATCHes a recurring-instance id. Identical to `GoogleEventResource`
- * minus `recurrence`: instances never carry that field, and Google rejects its
- * PRESENCE on an instance patch with HTTP 400 "Invalid value" — even an empty
- * array. (The empty-array-clears-stale-RRULE trick from #32 F2 applies to MASTER
- * patches only.)
- */
-export type GoogleInstanceBody = Omit<GoogleEventResource, 'recurrence'>;
-
-/** Strip the `recurrence` field from an event body so it can PATCH an instance id.
- *  See {@link GoogleInstanceBody} for why the field must be absent, not `[]`. */
-export function toInstanceBody(resource: GoogleEventResource): GoogleInstanceBody {
-  const { recurrence: _neverOnAnInstance, ...body } = resource;
-  return body;
+/** Strip the `recurrence` field from an event body so it can update a single occurrence.
+ *  See {@link CalendarOccurrenceBody} for why the field must be absent, not `[]`. */
+export function toOccurrenceBody(body: CalendarEventBody): CalendarOccurrenceBody {
+  const { recurrence: _neverOnAnOccurrence, ...occurrence } = body;
+  return occurrence;
 }
 
 /**
- * The Google body for a recurring MASTER's occurrence on `occurrenceYmd`, as a
- * single instance (`status:'confirmed'`, no `recurrence` — see
- * {@link GoogleInstanceBody}). Used to RESTORE a Google instance to the master's
- * generated value after an override is deleted — patched onto the stored instance
- * id (un-cancels a cancelled instance / moves a moved one back). Pure.
+ * The body for a recurring MASTER's occurrence on `occurrenceYmd`, as a single occurrence
+ * (no `recurrence`, see {@link CalendarOccurrenceBody}). Used to RESTORE an occurrence to
+ * the master's generated value after an override is deleted (un-cancels a cancelled
+ * occurrence / moves a moved one back). Pure.
  */
 export function masterOccurrenceBody(
   master: FamilyActivity,
   occurrenceYmd: string,
   ctx: ActivityMapContext
-): GoogleInstanceBody {
+): CalendarOccurrenceBody {
   const { start, end } = startEndForDate(master, occurrenceYmd, ctx.timeZone);
-  return toInstanceBody(assembleEvent(master, start, end, [], ctx));
+  return toOccurrenceBody(assembleEvent(master, start, end, [], ctx));
 }
 
 /**
@@ -214,7 +169,7 @@ export function computePushHash(activity: FamilyActivity, hash: PushHashContext)
     recurrence: activity.recurrence,
     daysOfWeek: activity.daysOfWeek,
     recurrenceEndDate: activity.recurrenceEndDate,
-    // #70: the RULE is what `activityToGoogleEvent` actually serializes, and the
+    // #70: the RULE is what `activityToEventBody` actually serializes, and the
     // legacy shadow above is LOSSY — changing monthlyDay 15 -> 20, every-2 ->
     // every-3 weeks, or never -> after-10-times all leave the shadow
     // byte-identical. Without this the hash matches, `reconcilePlan` skips the
@@ -234,7 +189,7 @@ export function computePushHash(activity: FamilyActivity, hash: PushHashContext)
     link: activity.link,
     isActive: activity.isActive,
     // NOTE: `reminderMinutes` is deliberately EXCLUDED — it is not exported
-    // (`buildReminders` always emits empty overrides), so a field that cannot
+    // (every provider writes "no reminders", see `CalendarEventBody`), so a field that cannot
     // affect the pushed event must not dirty its hash. Including it made every
     // reminder-time edit re-push a byte-identical event to Google, forever.
     // Do not restore it as "obviously push-relevant"; it is not.
@@ -302,8 +257,9 @@ export function computeExceptionHash(
 }
 
 /**
- * The INVERSE of {@link startEndForDate}: a Google event's start/end → the activity
- * fields that describe the same span. Added for the one-time import (#94).
+ * The INVERSE of {@link startEndForDate}: an event's start/end (a `SourceEvent`'s, from
+ * any provider or a calendar file) → the activity fields that describe the same span.
+ * Added for the one-time import (#94).
  *
  * Returns the ACTIVITY-shaped subset, not `ActivityDays`. `ActivityDays` is the
  * internal day-math shape (`startYmd` / `endYmd` / `endDayOffset` / `allDay`), and
@@ -313,11 +269,11 @@ export function computeExceptionHash(
  *
  * Timezone: `FamilyActivity` has no timezone field. `startTime`/`endTime` are bare
  * wall-clock `HH:mm` in the family's HOME zone, and the push stamps that zone on the
- * way out. So an offset-bearing Google `dateTime` is converted to wall clock in
+ * way out. So an offset-bearing `dateTime` is converted to wall clock in
  * `zone` (the resolved home zone), wherever the importing device is: a Singapore
  * 10:45 imported on a Los Angeles laptop stays 10:45, not 19:45 the day before.
  */
-export function googleTimesToActivityFields(
+export function eventTimesToActivityFields(
   start: { date?: string; dateTime?: string } | undefined,
   end: { date?: string; dateTime?: string } | undefined,
   zone: string
@@ -325,7 +281,7 @@ export function googleTimesToActivityFields(
   if (!start) return null;
 
   if (start.date) {
-    // All-day. Google's `end.date` is EXCLUSIVE; beanies' `endDate` is inclusive,
+    // All-day. The `end.date` is EXCLUSIVE; beanies' `endDate` is inclusive,
     // so step back a day. A missing or equal end is a single-day event.
     const startYmd = start.date.slice(0, 10);
     const exclusiveEnd = end?.date?.slice(0, 10);
@@ -342,7 +298,7 @@ export function googleTimesToActivityFields(
   if (!start.dateTime) return null;
   const startAt = new Date(start.dateTime);
   if (Number.isNaN(startAt.getTime())) return null;
-  // A timed event with no end is not something Google returns, but the type allows
+  // A timed event with no end is not something a provider returns, but the type allows
   // it; treat it as zero-length rather than inventing a duration.
   const endAt = end?.dateTime ? new Date(end.dateTime) : startAt;
   if (Number.isNaN(endAt.getTime())) return null;

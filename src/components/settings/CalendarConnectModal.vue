@@ -270,7 +270,9 @@ async function onContinue(): Promise<void> {
   const owner = claimBusy();
   try {
     // First statement, no await before it: the consent popup must open inside the tap.
-    const result = await store.beginConnect();
+    // This modal IS the Google consent ("Continue with Google"), so it names Google;
+    // #160 generalises the connect UI with a provider-aware modal.
+    const result = await store.beginConnect('google');
     if (result.status === 'pending') {
       releaseBusy(owner);
       await loadCalendars();
@@ -384,7 +386,8 @@ async function onViewContinue(loginHint?: string): Promise<void> {
     // A sync consent must not linger in the one slot (synchronous, so the popup
     // below still opens inside the tap).
     store.abandonConnect();
-    const result = await viewStore.beginViewConnect(loginHint);
+    // The Google consent modal (see `onContinue`); #160 generalises the connect UI.
+    const result = await viewStore.beginViewConnect('google', loginHint);
     if (result.status === 'pending') {
       releaseBusy(owner);
       await loadPendingView();

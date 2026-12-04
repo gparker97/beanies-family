@@ -1,7 +1,7 @@
 /**
  * Reading a Google API error body, and telling a THROTTLE from a REFUSAL.
  *
- * Shared by the two Google clients — `services/calendar/googleCalendarClient.ts`
+ * Shared by the two Google clients: `services/calendar/providers/google/googleCalendarClient.ts`
  * and `services/google/driveService.ts` — because both hit the same trap and only
  * one of them had been fixed.
  *

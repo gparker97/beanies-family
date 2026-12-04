@@ -29,7 +29,7 @@ const {
   connectGoogleCalendar: vi.fn(),
 }));
 
-vi.mock('@/services/calendar/calendarAuth', () => ({
+vi.mock('@/services/calendar/providers/google/calendarAuth', () => ({
   connectGoogleCalendar,
   startCalendarRedirectAuth,
   completeCalendarRedirectAuth,
@@ -71,7 +71,7 @@ describe('calendarSyncStore — redirect handoff + resume (P2)', () => {
       redirectSurface.value = true;
       const store = useCalendarSyncStore();
 
-      const result = await store.beginConnect();
+      const result = await store.beginConnect('google');
 
       expect(result).toEqual({ status: 'redirecting' });
       expect(connectGoogleCalendar).not.toHaveBeenCalled();
@@ -112,7 +112,7 @@ describe('calendarSyncStore — redirect handoff + resume (P2)', () => {
       connectGoogleCalendar.mockResolvedValue(connected);
       const store = useCalendarSyncStore();
 
-      const result = await store.beginConnect();
+      const result = await store.beginConnect('google');
 
       expect(startCalendarRedirectAuth).not.toHaveBeenCalled();
       expect(connectGoogleCalendar).toHaveBeenCalledOnce();

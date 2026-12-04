@@ -24,13 +24,13 @@ import {
 
 // Same seam the sibling store test stubs: `reconnect()` drives a real OAuth
 // consent, and what is under test here is the bookkeeping that follows it.
-vi.mock('@/services/calendar/calendarAuth', () => ({
+vi.mock('@/services/calendar/providers/google/calendarAuth', () => ({
   connectGoogleCalendar: vi.fn(),
   isCalendarConnectSupported: vi.fn(() => true),
 }));
 
 import { useCalendarSyncStore } from '@/stores/calendarSyncStore';
-import { connectGoogleCalendar } from '@/services/calendar/calendarAuth';
+import { connectGoogleCalendar } from '@/services/calendar/providers/google/calendarAuth';
 
 const SCOPES = ['https://www.googleapis.com/auth/calendar.events.owned'];
 

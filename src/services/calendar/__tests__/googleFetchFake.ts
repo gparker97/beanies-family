@@ -10,7 +10,7 @@
 // never parsed JSON: a change of key order is a change on the wire.
 
 import { vi } from 'vitest';
-import type { TokenProvider } from '../CalendarClient';
+import type { TokenProvider } from '../providers/google/googleCalendarClient';
 
 /** A token provider that mints a fresh token on each call and records invalidations. */
 export function makeTokenProvider() {

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { CalendarEventLink, FamilyActivity } from '@/types/models';
 import { planReconcile } from '../reconcilePlan';
-import { computeExceptionHash } from '../activityToGoogleEvent';
+import { computeExceptionHash } from '../activityEventBody';
 import { TEST_HASH_CTX } from './helpers/hashContext';
 
 const TODAY = '2026-06-10';

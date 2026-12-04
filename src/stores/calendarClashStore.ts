@@ -27,7 +27,11 @@ import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { isFlagEnabled } from '@/config/flags';
 import { reportError } from '@/utils/errorReporter';
-import { getCalendarClient } from '@/services/calendar/clientInstance';
+import {
+  clientFor,
+  destinationCalendarOf,
+  ownEventIdRules,
+} from '@/services/calendar/providers/registry';
 import { runPooled } from '@/utils/calendar/runPooled';
 import {
   computeClashes,
@@ -111,9 +115,9 @@ export const useCalendarClashStore = defineStore('calendarClash', () => {
     timeMinIso: string,
     timeMaxIso: string
   ): Promise<void> {
-    const calendarId = connection.destinationCalendarId || 'primary';
+    const calendarId = destinationCalendarOf(connection);
     try {
-      const events = await getCalendarClient().listEventTimes(
+      const events = await clientFor(connection).listEventTimes(
         connection.id,
         calendarId,
         timeMinIso,
@@ -146,15 +150,16 @@ export const useCalendarClashStore = defineStore('calendarClash', () => {
     windowKey: string,
     occurrences: ActivityOccurrence[]
   ): void {
-    // `deterministicEventId` THROWS on a blank/corrupt activity id. recompute runs
+    // A provider's `derive` THROWS on a blank/corrupt activity id. recompute runs
     // from a fire-and-forget `void ensureBusyForWindow(...)`, so an uncaught throw
     // would become a silent unhandled rejection. `beaniesEventIds` skips that
     // occurrence from the self-exclusion set and hands it here to be reported,
     // rather than aborting the pass. The links add adopted and imported events,
-    // whose Google ids are not derived from the activity id.
+    // whose remote ids are not derived from the activity id.
     const beanieEventIds = beaniesEventIds(
       occurrences.map((o) => o.activity.id),
       isDocLoaded() ? projectionList('calendarEventLinks') : [],
+      ownEventIdRules(),
       (activityId, e) =>
         reportError({
           surface: 'calendar-clash',

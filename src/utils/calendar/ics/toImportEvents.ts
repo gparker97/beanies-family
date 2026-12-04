@@ -1,7 +1,7 @@
 /**
  * Turn the tokenizer's {@link IcsEvent}s into {@link ImportEvent}s: provider-neutral events in
- * the SAME shape as the Google one-time import's `CalendarEventFull`, so the existing
- * `googleTimesToActivityFields` and `parseRecurrence` read them with no new conversion code.
+ * the SAME shape as every provider's import read (`SourceEvent`), so the existing
+ * `eventTimesToActivityFields` and `parseRecurrence` read them with no new conversion code.
  * Pure: no logging, no store, no DOM. The caller logs.
  *
  * Two steps, so a change of look-back never re-reads the file:
@@ -13,7 +13,7 @@
  * ## Time
  * Activity times have no zone: `date` + `startTime` are wall clock in the family HOME zone.
  * So every time here becomes an INSTANT (`dateTime`, ISO UTC) plus the zone it was written in
- * (`timeZone`), exactly as Google returns them, and `googleTimesToActivityFields` projects it
+ * (`timeZone`), exactly as Google returns them, and `eventTimesToActivityFields` projects it
  * into the home zone:
  * - `Z` is UTC; `TZID` is an IANA zone, or a Windows zone name through the CLDR map, or an
  *   `/vendor/.../Area/City` path whose tail is IANA;
@@ -45,7 +45,7 @@
  * start and end. See the plan's section 3 for why the family id is salted in.
  */
 
-import type { CalendarEventFull } from '@/services/calendar/CalendarClient';
+import type { SourceEvent } from '@/services/calendar/CalendarClient';
 import type { UUID } from '@/types/models';
 import type { RecurrenceRule } from '@/types/recurrence';
 import {
@@ -63,7 +63,7 @@ import { addDaysYmd, daysBetweenYmd, getWeekdayOrdinalInMonth, parseLocalDate } 
 import { sha256HexOfParts } from '@/utils/encoding';
 import { uuidFromParts } from '@/utils/uuidFromParts';
 import { deviceTimeZone, isValidTimeZone, wallClockInZone, zonedInstant } from '@/utils/timeZone';
-import { googleTimesToActivityFields } from '../activityToGoogleEvent';
+import { eventTimesToActivityFields } from '../activityEventBody';
 import { parseRecurrence, type RruleRefusal } from '../parseRrule';
 import type { IcsEvent, IcsProperty } from './parseIcs';
 import { windowsZoneToIana } from './windowsZones';
@@ -85,12 +85,13 @@ export type RepeatRefusal =
 export const ICAL_UID_ID_PREFIX = 'ical-uid';
 
 /**
- * One event from a calendar file, ready for the planner. A superset of `CalendarEventFull`:
+ * One event from a calendar file, ready for the planner. A superset of `SourceEvent`:
  * `id` is the derived activity id, `isOrganizer` is always false (a file import never adopts),
  * `status` is `'cancelled'` for a canceled event.
  */
-export interface ImportEvent extends CalendarEventFull {
-  /** The event's UID (or a derived `beanies-derived-...` one when the file had none). */
+export interface ImportEvent extends SourceEvent {
+  /** The event's UID (or a derived `beanies-derived-...` one when the file had none).
+   *  Always present here, unlike on a provider's `SourceEvent`. */
   uid: string;
   /** True when the file had no UID and {@link uid} was derived from title, start and end. */
   uidDerived: boolean;
@@ -406,14 +407,14 @@ function parseDuration(raw: string): Duration | null {
   return any && !digits ? { days, ms } : null;
 }
 
-type GoogleTime = NonNullable<CalendarEventFull['start']>;
+type SourceTime = NonNullable<SourceEvent['start']>;
 
-/** The start and end as Google shapes them, or a problem. */
+/** The start and end as a `SourceEvent` shapes them, or a problem. */
 function eventTimes(
   ev: IcsEvent,
   start: IcsTime,
   ctx: Ctx
-): { start: GoogleTime; end: GoogleTime; guessed: boolean } | null {
+): { start: SourceTime; end: SourceTime; guessed: boolean } | null {
   if (start.kind === 'date') {
     let endYmd = addDaysYmd(start.ymd, 1);
     if (ev.dtend) {
@@ -671,7 +672,7 @@ function convertOne(ics: IcsEvent, ctx: Ctx): Working {
   }
   const start = parseTimeValue(ics.dtstart.value, ics.dtstart.params, ctx);
   const times = start ? eventTimes(ics, start, ctx) : null;
-  const fields = times ? googleTimesToActivityFields(times.start, times.end, ctx.zone) : null;
+  const fields = times ? eventTimesToActivityFields(times.start, times.end, ctx.zone) : null;
   if (!start || !times || !fields) {
     setProblem(w, 'unreadable-times');
     return w;
@@ -973,7 +974,7 @@ export async function toImportEvents(
 // ---------------------------------------------------------------------------
 
 /** Shift a Google-shaped time by whole calendar days in its own zone, or null. */
-function shiftTime(t: GoogleTime | undefined, days: number): GoogleTime | null | undefined {
+function shiftTime(t: SourceTime | undefined, days: number): SourceTime | null | undefined {
   if (!t) return t;
   if (t.date) return { ...t, date: addDaysYmd(t.date, days) };
   if (!t.dateTime || !t.timeZone) return null;
@@ -1026,7 +1027,7 @@ function rangeOne(ev: ImportEvent, rangeStartYmd: string, homeZone: string): Ran
     const days = daysBetweenYmd(startYmd, first);
     const start = shiftTime(ev.start, days);
     const end = shiftTime(ev.end, days);
-    const fields = start && end ? googleTimesToActivityFields(start, end, homeZone) : null;
+    const fields = start && end ? eventTimesToActivityFields(start, end, homeZone) : null;
     if (!start || !end || !fields) {
       return { ...ev, rule: undefined, problem: 'unreadable-times', outOfRange: false };
     }

@@ -69,8 +69,9 @@ describe('calendarSyncStore — token keep-warm parity (P3)', () => {
     const inserts: string[] = [];
     setCalendarClientForTesting(
       makeCalendarClientStub({
-        async insertEvent(_c, _cal, eventId) {
-          inserts.push(eventId);
+        async createEvent(_c, _cal, activityId) {
+          inserts.push(activityId);
+          return `${activityId}__event`;
         },
         async eventExists() {
           return false;

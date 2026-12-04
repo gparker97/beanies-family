@@ -2,10 +2,10 @@
 //
 // The single source of truth for resolving a beanies activity's start/end DAYS
 // (all-day vs timed, overnight roll, multi-day endDate). Consumed by:
-//  - `activityToGoogleEvent.buildStartEnd` (sync — formats into Google date/dateTime)
+//  - `activityEventBody.buildStartEnd` (sync: formats into the date/dateTime shape)
 //  - `clashDetection.activityTimeRange` (clash — builds absolute ms for overlap)
 // Keeping this in its own leaf keeps the dependency direction one-way:
-// `activityToGoogleEvent → activityDays ← clashDetection` (the shipped sync mapper
+// `activityEventBody → activityDays ← clashDetection` (the shipped sync mapper
 // never depends on clash code).
 
 import type { FamilyActivity } from '@/types/models';
@@ -87,7 +87,7 @@ export function pushBlockReason(activity: FamilyActivity): PushBlockReason | nul
   // Serialized into `UNTIL=` by `recurrenceRrule.untilClause` behind only a
   // `.trim()` guard, so a malformed value is just as certainly a 400 — it simply
   // arrives with a different message, about the RRULE rather than the start time.
-  // Serialized by `overrideOccurrenceYmd` into the `listInstances` window bounds
+  // Serialized by `overrideOccurrenceYmd` into the `listOccurrences` window bounds
   // (`${addDaysYmd(ymd, -1)}T00:00:00Z`), so a malformed value is another certain
   // 400 — one the device-local memo would otherwise have to learn the hard way,
   // once per device per session, forever.

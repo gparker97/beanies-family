@@ -14,7 +14,7 @@ const CALENDAR_CODE_KEY = 'beanies_redirect_auth_code:calendar';
 vi.mock('@/services/google/googleAuth', () => ({
   REDIRECT_AUTH_CODE_KEY: 'beanies_redirect_auth_code',
 }));
-vi.mock('@/services/calendar/calendarAuth', () => ({
+vi.mock('@/services/calendar/providers/google/calendarAuth', () => ({
   CALENDAR_REDIRECT_CODE_KEY: 'beanies_redirect_auth_code:calendar',
 }));
 vi.mock('@/composables/useTranslation', () => ({

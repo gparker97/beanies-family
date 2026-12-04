@@ -18,6 +18,7 @@ import { useCalendarSyncStore } from '@/stores/calendarSyncStore';
 import { useCalendarClashStore } from '@/stores/calendarClashStore';
 import { useCalendarViewStore } from '@/stores/calendarViewStore';
 import { pendingCredential } from '@/services/calendar/pendingCredential';
+import { resetCalendarClients } from '@/services/calendar/providers/registry';
 import { isFlagEnabled } from '@/config/flags';
 import { clearDemoSession } from '@/utils/reviewDemo';
 import { clearChoreAddDraft } from '@/composables/useChoreAddDraft';
@@ -60,6 +61,10 @@ export function resetAllAppStores(): void {
   // A consented-but-unconfirmed calendar credential (memory only) belongs to this
   // session's family: it must not survive into the next one.
   pendingCredential.clear();
+  // Every calendar provider's client and token cache (and the unknown-provider guard's
+  // once-per-session log memory) belong to this session too. Unconditional, so a
+  // view-only device with push sync off drops its client as well.
+  resetCalendarClients();
   // REVIEW-DEMO: drop the demo-session flag. Sign-out here does NOT reload the
   // page (AppHeader does router.replace), so a demo banner would otherwise
   // follow the user to /login and onto the next real pod in this JS session.

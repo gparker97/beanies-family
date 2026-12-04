@@ -12,7 +12,7 @@
 // eslint.security.config.js, so the pre-commit `eslint --fix` strips the directive as
 // unused and the gate then fails in CI instead.)
 //
-// `computePushHash` in `activityToGoogleEvent` and `stableNotificationId` in
+// `computePushHash` in `activityEventBody` and `stableNotificationId` in
 // `useLocalNotifications` both PERSIST their output — as `lastPushedHash` on a calendar
 // link and as a scheduled notification id respectively. Changing the algorithm behind
 // either would re-push every activity in every family's calendar or orphan scheduled

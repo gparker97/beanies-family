@@ -19,6 +19,7 @@ import {
 import { createCalendarViewAccount } from '@/services/automerge/repositories/calendarViewRepository';
 import { makeCalendarClientStub } from '@/services/calendar/__tests__/fakeCalendarClient';
 import { pendingCredential } from '@/services/calendar/pendingCredential';
+import { deterministicEventId } from '@/services/calendar/providers/google/deterministicEventId';
 import type { CreateFamilyActivityInput } from '@/types/models';
 
 const h = vi.hoisted(() => ({
@@ -31,7 +32,7 @@ const h = vi.hoisted(() => ({
   reportError: vi.fn(),
 }));
 
-vi.mock('@/services/calendar/calendarAuth', () => ({
+vi.mock('@/services/calendar/providers/google/calendarAuth', () => ({
   connectGoogleCalendar: h.connectGoogleCalendar,
   startCalendarRedirectAuth: vi.fn(async () => {}),
   completeCalendarRedirectAuth: vi.fn(),
@@ -125,8 +126,9 @@ beforeEach(async () => {
   listedWith = [];
   setCalendarClientForTesting(
     makeCalendarClientStub({
-      async insertEvent(credential, calendar) {
+      async createEvent(credential, calendar, activityId) {
         inserted.push({ credential, calendar });
+        return deterministicEventId(activityId);
       },
       async listCalendars(credential) {
         listedWith.push(credential);
@@ -150,7 +152,7 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
   it('beginConnect holds the consent as pending and creates no connection', async () => {
     const store = useCalendarSyncStore();
 
-    const result = await store.beginConnect();
+    const result = await store.beginConnect('google');
 
     expect(result).toEqual({ status: 'pending' });
     expect(store.connections).toHaveLength(0);
@@ -161,7 +163,7 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
 
   it('lists the pending account’s calendars through the pending credential id', async () => {
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     const calendars = await store.listPendingCalendars();
 
@@ -175,7 +177,7 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
   it('offers primary only when the calendar-list scope was not granted', async () => {
     h.connectGoogleCalendar.mockResolvedValue({ ...consent, grantedScopes: [OWNED] });
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     const calendars = await store.listPendingCalendars();
 
@@ -186,7 +188,7 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
   it('confirmConnect creates the connection on the CHOSEN calendar and reconciles onto it', async () => {
     await createActivity(activityInput());
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     const result = await store.confirmConnect('kids@group.calendar.google.com');
 
@@ -207,7 +209,7 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
 
   it('a failed write is critical and keeps the pending consent so the member can retry', async () => {
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
     h.failCreate.value = true;
 
     const result = await store.confirmConnect('mum@example.com');
@@ -237,7 +239,7 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
       status: 'ok',
     });
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     expect(await store.confirmConnect('kids@group.calendar.google.com')).toEqual({
       status: 'failed',
@@ -251,7 +253,6 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
     const activity = await createActivity(activityInput());
     const { createCalendarEventLink, getCalendarEventLinksForConnection } =
       await import('@/services/automerge/repositories/calendarRepository');
-    const { deterministicEventId } = await import('@/utils/calendar/deterministicEventId');
     const eventId = deterministicEventId(activity.id);
     // The old connection's grant is dead, so its teardown's deletes all fail.
     const stuck = await createCalendarConnection({
@@ -272,8 +273,9 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
     const deleted: Array<{ credential: string; eventId: string }> = [];
     setCalendarClientForTesting(
       makeCalendarClientStub({
-        async insertEvent(credential, calendar) {
+        async createEvent(credential, calendar, activityId) {
           inserted.push({ credential, calendar });
+          return deterministicEventId(activityId);
         },
         async deleteEvent(credential, _calendar, id) {
           deleted.push({ credential, eventId: id });
@@ -281,7 +283,7 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
       })
     );
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     expect(await store.confirmConnect('kids@group.calendar.google.com')).toEqual({
       status: 'connected',
@@ -318,7 +320,7 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
     });
     const store = useCalendarSyncStore();
 
-    const result = await store.beginConnect();
+    const result = await store.beginConnect('google');
 
     expect(result).toMatchObject({ status: 'failed', code: 'missing_scope' });
     expect(store.pendingConnect).toBeNull();
@@ -329,7 +331,7 @@ describe('fresh connect: consent writes nothing until a calendar is confirmed', 
 describe('abandoning the add step', () => {
   it('clears the slot, revokes the unused token (another account than Drive) and logs abandoned', async () => {
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     store.abandonConnect();
 
@@ -342,7 +344,7 @@ describe('abandoning the add step', () => {
   it('skips the revoke when Drive uses the same Google account', async () => {
     h.driveEmail.value = 'mum@example.com';
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     store.abandonConnect();
 
@@ -355,7 +357,7 @@ describe('abandoning the add step', () => {
   it('skips the revoke when a sync connection already uses that account', async () => {
     await connection('mum@example.com');
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     store.abandonConnect();
 
@@ -370,11 +372,11 @@ describe('abandoning the add step', () => {
 
   it('a second beginConnect abandons the first consent before minting', async () => {
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
     const firstId = pendingCredential.peek()!.id;
     h.connectGoogleCalendar.mockResolvedValue({ ...consent, refreshToken: 'rt-second' });
 
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     expect(h.revokeGrant).toHaveBeenCalledWith('rt-pending', expect.anything());
     expect(pendingCredential.peek()).toMatchObject({ refreshToken: 'rt-second' });
@@ -482,7 +484,7 @@ describe('T2: confirmConnect uses the one already-used rule, viewed calendars in
   it('refuses a calendar the family already views (any account), so it is never synced and viewed', async () => {
     await viewed('kids@group.calendar.google.com');
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     expect(await store.confirmConnect('kids@group.calendar.google.com')).toEqual({
       status: 'failed',
@@ -499,7 +501,7 @@ describe('T2: confirmConnect uses the one already-used rule, viewed calendars in
     // Old code compared viewed ids raw, so 'primary' never matched 'mum@example.com'.
     await viewed('mum@example.com');
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
 
     expect(await store.confirmConnect('primary')).toEqual({
       status: 'failed',
@@ -519,14 +521,14 @@ describe('T2: confirmConnect uses the one already-used rule, viewed calendars in
 describe('T7: the destination name is stored when chosen', () => {
   it('confirmConnect stores the name the add step listed', async () => {
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
     await store.confirmConnect('kids@group.calendar.google.com', 'Kids');
     expect(store.connections[0]).toMatchObject({ destinationCalendarName: 'Kids' });
   });
 
   it('a stored name is returned without any Google read', async () => {
     const store = useCalendarSyncStore();
-    await store.beginConnect();
+    await store.beginConnect('google');
     await store.confirmConnect('kids@group.calendar.google.com', 'Kids');
     listedWith = [];
     expect(await store.resolveDestinationName(store.connections[0]!.id)).toBe('Kids');
@@ -574,7 +576,6 @@ describe('T5/T9: finishDisconnect and its siblings', () => {
     const activity = await createActivity(activityInput());
     const { createCalendarEventLink } =
       await import('@/services/automerge/repositories/calendarRepository');
-    const { deterministicEventId } = await import('@/utils/calendar/deterministicEventId');
     const eventId = deterministicEventId(activity.id);
     const make = (status: 'ok' | 'needs_reconnect' | 'error' | 'disconnecting', rt: string) =>
       createCalendarConnection({

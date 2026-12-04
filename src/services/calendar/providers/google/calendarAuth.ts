@@ -36,6 +36,13 @@ import { isNative } from '@/services/sync/capabilities';
 import type { RedirectMode } from '@/services/google/redirectState';
 import { reportError } from '@/utils/errorReporter';
 import { useTranslationStore } from '@/stores/translationStore';
+import type {
+  CalendarAuthErrorCode,
+  CalendarConnectFailure,
+  CalendarConnectResult,
+  CalendarConnectSuccess,
+  CalendarGrantKind,
+} from '../types';
 
 /** Translate a key, falling back to English if Pinia isn't ready (this runs during
  * OAuth flows where the store is normally initialized, but never throw over copy). */
@@ -63,17 +70,14 @@ export const CALENDAR_SCOPES = [
 /** The one scope without which the feature cannot function — validated post-consent. */
 const REQUIRED_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
 
-/**
- * Which Google grant a calendar consent asks for (view-only calendars, plan
- * 2026-11-17).
+/*
+ * The Google scopes per grant kind (`CalendarGrantKind`, `providers/types.ts`):
  *
- *  - `sync`: push beanies' own events to a calendar the account owns. Today's
- *    scopes, byte-identical, and the default everywhere, so every existing call
- *    site keeps asking for exactly what it asked for before.
- *  - `view`: read events on calendars someone else owns and has shared with the
- *    account. `calendar.events.readonly` is the narrowest scope that can, and it is
- *    NOT a superset of `calendar.events.owned` (it cannot write), so a view consent
- *    never doubles as a sync consent and the reverse.
+ *  - `sync`: today's scopes, byte-identical, and the default everywhere, so every
+ *    existing call site keeps asking for exactly what it asked for before.
+ *  - `view`: `calendar.events.readonly` is the narrowest scope that can read events on
+ *    calendars someone else owns, and it is NOT a superset of `calendar.events.owned` (it
+ *    cannot write), so a view consent never doubles as a sync consent and the reverse.
  *
  * ⚠️ Production must not request `view` until Google has verified the scope (an
  * unverified sensitive scope shows the warning screen and counts against the
@@ -83,7 +87,6 @@ const REQUIRED_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
  * No `include_granted_scopes` for either kind: each grant stays independent of
  * Drive and of the other kind.
  */
-export type CalendarGrantKind = 'sync' | 'view';
 
 /** Scopes for a view-only consent. `userinfo.email` labels the account, as for sync. */
 export const VIEW_CALENDAR_SCOPES = [
@@ -127,39 +130,6 @@ export const CALENDAR_GRANTS: Readonly<Record<CalendarGrantKind, CalendarGrantSp
 export const CALENDAR_REDIRECT_CODE_KEY = REDIRECT_AUTH_CODE_KEY_CALENDAR;
 
 const POPUP_AUTH_TIMEOUT_MS = 120_000;
-
-export type CalendarAuthErrorCode =
-  | 'not_configured' // VITE_GOOGLE_CLIENT_ID missing
-  | 'popup_blocked' // browser blocked the consent window
-  | 'cancelled' // user closed the window / declined
-  | 'missing_scope' // granular consent dropped calendar.events.owned
-  | 'no_refresh_token' // no offline access granted (should not happen with prompt=consent)
-  | 'exchange_failed' // token exchange / network error
-  | 'account_mismatch'; // re-consented as a DIFFERENT Google account than the connection holds
-
-export interface CalendarConnectSuccess {
-  status: 'connected';
-  email: string | null;
-  refreshToken: string;
-  grantedScopes: string[];
-}
-export interface CalendarConnectFailure {
-  status: 'failed';
-  code: CalendarAuthErrorCode;
-  message: string;
-}
-/**
- * The consent flow handed off to a full-page/system-browser redirect (P2). The
- * page is navigating away (web) or the system browser is open (native); there is
- * no synchronous result — completion resumes post-redirect via
- * `completeCalendarRedirectAuth` + the store's resume. Callers must treat this as
- * "in flight": no success toast, no error toast.
- */
-export interface CalendarConnectRedirecting {
-  status: 'redirecting';
-}
-export type CalendarConnectResult =
-  CalendarConnectSuccess | CalendarConnectFailure | CalendarConnectRedirecting;
 
 function getClientId(): string {
   return import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';

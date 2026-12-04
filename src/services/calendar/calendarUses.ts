@@ -7,6 +7,10 @@
 // `guardedRevoke.ts`). The view collections are read whatever the
 // `viewOnlyCalendars` flag says on this device: a calendar another device views is
 // still in use, and reading it starts no poll, fetch or write.
+//
+// Unfiltered on purpose (the unknown-provider guard, #157): a record of a provider this
+// build does not register is still counted. It can only make "already used" more
+// cautious (a row disabled, a confirm refused), never cause a read or a write.
 
 import { isDocLoaded } from '@/services/automerge/docService';
 import { list as projectionList } from '@/services/automerge/projection';

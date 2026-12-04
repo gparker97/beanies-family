@@ -4,8 +4,8 @@
 // and the calendar dedupe, all testable without Pinia or fake timers. No timers, no
 // I/O, no reporter: `calendarViewStore` owns those.
 
-import { CalendarApiError, type CalendarViewEvent } from '@/services/calendar/CalendarClient';
-import { eventItemToMs } from '@/utils/calendar/googleEventTime';
+import { CalendarApiError, type ViewSourceEvent } from '@/services/calendar/CalendarClient';
+import { eventDateTimeToMs } from '@/utils/calendar/eventDateTime';
 import { ASSIGNABLE_MEMBER_COLORS, NEUTRAL_MEMBER_COLOR } from '@/constants/memberColors';
 import {
   addDaysYmd,
@@ -47,9 +47,9 @@ export function isBusyOnlyCalendar(
 }
 
 /**
- * May an event whose details show only by the email-created exception (see
- * `isKeptPrivate`) keep them on this calendar? Only when the connected Google
- * account OWNS the calendar.
+ * May an event whose details show only by the provider-made-private exception (see
+ * `isKeptPrivate`) keep them on this calendar? Only when the connected account OWNS the
+ * calendar.
  */
 function ownsCalendar(calendar: Pick<ViewedCalendar, 'accessRole'>): boolean {
   return calendar.accessRole === 'owner';
@@ -89,37 +89,34 @@ export function restripForCalendar(
   return { ...rest, busyOnly: true };
 }
 
-/** Visibilities Google uses for an event its owner wants kept to themselves. */
-const PRIVATE_VISIBILITIES = new Set(['private', 'confidential']);
-
-/** Did Google mark this event private or confidential? */
-function isMarkedPrivate(raw: CalendarViewEvent): boolean {
-  return raw.visibility !== undefined && PRIVATE_VISIBILITIES.has(raw.visibility);
+/** Is this event marked private at all (by its owner, or by the provider)? */
+function isMarkedPrivate(raw: ViewSourceEvent): boolean {
+  return raw.privacy !== 'default';
 }
 
 /**
- * A private event that keeps its details only because Google made it from an email
- * (`eventType: 'fromGmail'`: a dinner booking, a flight) and the connected account
- * OWNS the calendar. Google marks those private by default, so on the family's own
- * calendar the mark is not a choice, and hiding them made a family's own dinner read
- * as "Busy" (found in testing; greg's decision, 2026-11-17: "on a view-only calendar
- * that the connected Google account owns").
+ * A private event that keeps its details only because the PROVIDER made it private
+ * (`privacy: 'private-auto'`; Google: an event made from an email, a dinner booking or a
+ * flight) and the connected account OWNS the calendar. Such events are private by
+ * default, so on the family's own calendar the mark is not a choice, and hiding them made
+ * a family's own dinner read as "Busy" (found in testing; greg's decision, 2026-11-17: "on
+ * a view-only calendar that the connected Google account owns").
  *
  * ONLY `accessRole: 'owner'`. Google returns a private event's details to any account
  * that may change the calendar (`writer` too), so a partner's email-created dinner
  * shared with "make changes" access would otherwise be shown to the whole family.
  */
-function isOwnEmailEvent(raw: CalendarViewEvent, calendar: NormalizeCalendar): boolean {
-  return raw.eventType === 'fromGmail' && ownsCalendar(calendar);
+function isOwnAutoPrivateEvent(raw: ViewSourceEvent, calendar: NormalizeCalendar): boolean {
+  return raw.privacy === 'private-auto' && ownsCalendar(calendar);
 }
 
 /**
- * Did the owner choose to keep this event to themselves? `private` / `confidential`
- * means yes, except an email-created event on a calendar the account owns
- * (`isOwnEmailEvent`).
+ * Did the owner choose to keep this event to themselves? `private` means yes;
+ * `private-auto` means yes too, except on a calendar the account owns
+ * (`isOwnAutoPrivateEvent`).
  */
-function isKeptPrivate(raw: CalendarViewEvent, calendar: NormalizeCalendar): boolean {
-  return isMarkedPrivate(raw) && !isOwnEmailEvent(raw, calendar);
+function isKeptPrivate(raw: ViewSourceEvent, calendar: NormalizeCalendar): boolean {
+  return isMarkedPrivate(raw) && !isOwnAutoPrivateEvent(raw, calendar);
 }
 
 /**
@@ -127,10 +124,10 @@ function isKeptPrivate(raw: CalendarViewEvent, calendar: NormalizeCalendar): boo
  *
  * Any one of these is enough: the family chose "Show as busy only"; the account can
  * only see free/busy on the calendar (Google returns no titles, the spike confirmed);
- * the owner marked the event private or confidential (see `isKeptPrivate`); or the
- * event simply has no title (the spike's busy-only shape has no `summary`).
+ * the owner marked the event private (see `isKeptPrivate`); or the event simply has no
+ * title (the spike's busy-only shape has no `summary`).
  */
-function isBusyOnly(raw: CalendarViewEvent, calendar: NormalizeCalendar): boolean {
+function isBusyOnly(raw: ViewSourceEvent, calendar: NormalizeCalendar): boolean {
   return isBusyOnlyCalendar(calendar) || isKeptPrivate(raw, calendar) || !raw.summary;
 }
 
@@ -140,19 +137,18 @@ function ymdOfMs(ms: number): string {
 }
 
 /**
- * Raw Google events -> what the family is shown. Applies, in order:
+ * Raw provider events -> what the family is shown. Applies, in order:
  *  1. drop `status: 'cancelled'`;
- *  2. drop beanies-origin events (`id` or `recurringEventId` in `beaniesIds`), so a
+ *  2. drop beanies-origin events (`id` or `seriesId` in `beaniesIds`), so a
  *     calendar beanies also pushes to never doubles an activity;
  *  3. convert times: timed events to device-local instants, all-day events to their
- *     calendar dates (Google's exclusive end resolved, so a multi-day all-day event
+ *     calendar dates (the exclusive end resolved, so a multi-day all-day event
  *     keeps its real first and last day);
  *  4. strip `title` and `location` for a busy-only event (see `isBusyOnly`);
  *  5. keep the client's screened `meetingUrl` (#150 P4) only when `includeMeetingUrl`
  *     is true (the caller passes `locationLinksEnabled()`) and the event is not busy-only.
  *
- * `transparent` is true only for `transparency: 'transparent'`; a missing value is
- * busy (a free/busy calendar returns no `transparency` at all).
+ * `transparent` is the provider's "free" mark; without it an event is busy.
  */
 /**
  * Did beanies itself put this event on the calendar (pushed, adopted or imported)?
@@ -176,7 +172,7 @@ export interface NormalizeOptions {
 }
 
 export function normalizeViewEvents(
-  raw: readonly CalendarViewEvent[],
+  raw: readonly ViewSourceEvent[],
   calendar: NormalizeCalendar,
   beaniesIds: ReadonlySet<string>,
   { includeMeetingUrl = false }: NormalizeOptions = {}
@@ -186,11 +182,11 @@ export function normalizeViewEvents(
   let malformed = 0;
   for (const item of raw) {
     if (item.status === 'cancelled') continue;
-    if (isBeaniesOrigin({ id: item.id, seriesId: item.recurringEventId }, beaniesIds)) {
+    if (isBeaniesOrigin({ id: item.id, seriesId: item.seriesId }, beaniesIds)) {
       droppedAsBeanies++;
       continue;
     }
-    const range = eventItemToMs(item);
+    const range = eventDateTimeToMs(item);
     if (!range || !Number.isFinite(range.startMs) || !Number.isFinite(range.endMs)) {
       malformed++;
       continue;
@@ -219,7 +215,7 @@ export function normalizeViewEvents(
       startYmd,
       endYmd,
       busyOnly,
-      transparent: item.transparency === 'transparent',
+      transparent: item.transparent,
     };
     if (!busyOnly) {
       event.title = item.summary;
@@ -229,8 +225,8 @@ export function normalizeViewEvents(
       // the calendar ever stops being one the account owns.
       if (isMarkedPrivate(item)) event.detailsNeedOwner = true;
     }
-    if (item.recurringEventId !== undefined) event.seriesId = item.recurringEventId;
-    if (item.htmlLink) event.htmlLink = item.htmlLink;
+    if (item.seriesId !== undefined) event.seriesId = item.seriesId;
+    if (item.webLink) event.htmlLink = item.webLink;
     events.push(event);
   }
   return { events, droppedAsBeanies, malformed };

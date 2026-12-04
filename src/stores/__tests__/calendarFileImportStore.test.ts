@@ -33,8 +33,10 @@ vi.mock('@/constants/calendarFileImport', async (importOriginal) => ({
   COMMIT_CHUNK_SIZE: 4,
   MAX_IMPORT_ACTIVITIES: 10,
 }));
-vi.mock('@/services/calendar/clientInstance', () => ({
-  getCalendarClient: () => ({ listEventsForImport: listEventsForImportMock }),
+// The registry's client for every connection's provider (Google) is this stand-in.
+vi.mock('@/services/calendar/providers/registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/calendar/providers/registry')>()),
+  clientFor: () => ({ listEventsForImport: listEventsForImportMock }),
 }));
 vi.mock('@/services/automerge/repositories/calendarRepository', async (importOriginal) => {
   const actual =
@@ -163,7 +165,7 @@ describe('calendarFileImportStore', () => {
   it('reads each connected calendar over the window and links matches', async () => {
     connectionsMock.mockResolvedValue([CONN, { ...CONN, id: 'c-gone', status: 'disconnecting' }]);
     listEventsForImportMock.mockResolvedValue({
-      events: [{ id: 'g-0', iCalUid: 'evt-0@example.test', isOrganizer: true, start: {} }],
+      events: [{ id: 'g-0', uid: 'evt-0@example.test', isOrganizer: true, start: {} }],
       truncated: false,
     });
     const store = useCalendarFileImportStore();
@@ -178,6 +180,28 @@ describe('calendarFileImportStore', () => {
     expect(store.candidates.find((c) => c.links.length)?.links).toEqual([
       { connectionId: 'c1', googleEventId: 'g-0', origin: 'external' },
     ]);
+  });
+
+  it('never reads a connection of a provider this build does not register (#157 guard)', async () => {
+    connectionsMock.mockResolvedValue([
+      { ...CONN, id: 'c-newer', provider: 'unregistered-test-provider' },
+      CONN,
+    ]);
+    listEventsForImportMock.mockResolvedValue({ events: [], truncated: false });
+    const store = useCalendarFileImportStore();
+    await store.chooseFile(calendarFile(2));
+    expect(listEventsForImportMock).toHaveBeenCalledTimes(1);
+    expect(listEventsForImportMock.mock.calls[0]![0]).toBe('c1');
+    expect(logEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        surface: 'calendar-provider',
+        context: {
+          action: 'unsupported-provider-skipped',
+          kind: 'connection',
+          detail: 'unregistered-test-provider',
+        },
+      })
+    );
   });
 
   it.each([

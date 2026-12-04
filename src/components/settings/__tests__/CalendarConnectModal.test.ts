@@ -142,6 +142,7 @@ describe('CalendarConnectModal', () => {
     await flushPromises();
 
     expect(store.beginConnect).toHaveBeenCalledOnce();
+    expect(store.beginConnect).toHaveBeenCalledWith('google');
     expect(store.listPendingCalendars).toHaveBeenCalledOnce();
     expect(wrapper.find('[data-testid="calendar-connect-list"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="save"]').text()).toBe('calendarSync.connect.confirm');
@@ -380,7 +381,7 @@ describe('CalendarConnectModal, view only (flag on)', () => {
     await wrapper.get('[data-testid="save"]').trigger('click');
     await flushPromises();
 
-    expect(viewStore.beginViewConnect).toHaveBeenCalledWith(undefined);
+    expect(viewStore.beginViewConnect).toHaveBeenCalledWith('google', undefined);
     expect(store.beginConnect).not.toHaveBeenCalled();
     expect(viewStore.listPendingViewCalendars).toHaveBeenCalledOnce();
     // Every access level can be viewed, and each row says which it is.

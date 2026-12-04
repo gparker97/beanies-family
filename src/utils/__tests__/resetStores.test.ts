@@ -103,6 +103,7 @@ describe('resetAllAppStores', () => {
     const { resetAllAppStores } = await import('@/utils/resetStores');
     pendingCredential.set({
       id: 'pending-1',
+      provider: 'google',
       kind: 'view',
       accountEmail: 'me@example.com',
       refreshToken: 'rt',

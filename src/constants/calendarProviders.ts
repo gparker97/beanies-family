@@ -5,11 +5,12 @@
  * literal text. Google is the only provider today.
  */
 import type { UIStringKey } from '@/services/translation/uiStrings';
-
-export type CalendarProviderId = 'google';
+import type { CalendarProvider } from '@/types/models';
 
 export interface CalendarProviderOption {
-  id: CalendarProviderId;
+  /** Equals a registered provider module's id (`services/calendar/providers/registry.ts`);
+   *  a test pins the two lists together. */
+  id: CalendarProvider;
   nameKey: UIStringKey;
   descKey: UIStringKey;
   /** The glyph drawn in the provider mark (a brand letter, not translated). */
@@ -26,6 +27,6 @@ export const CALENDAR_PROVIDERS: readonly CalendarProviderOption[] = [
 ];
 
 /** The mark for a provider id (the connection rows read this). */
-export function providerMark(id: CalendarProviderId): string {
+export function providerMark(id: CalendarProvider): string {
   return CALENDAR_PROVIDERS.find((p) => p.id === id)?.mark ?? '';
 }

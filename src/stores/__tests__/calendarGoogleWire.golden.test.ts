@@ -59,7 +59,7 @@ import {
 } from '@/services/automerge/repositories/calendarViewRepository';
 import { saveSettings } from '@/services/automerge/repositories/settingsRepository';
 import { setGoogleAccountEmail } from '@/services/google/googleAuth';
-import { createGoogleCalendarClient } from '@/services/calendar/googleCalendarClient';
+import { createGoogleCalendarClient } from '@/services/calendar/providers/google/googleCalendarClient';
 import {
   googleErrorResponse,
   jsonResponse,

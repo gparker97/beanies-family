@@ -4,9 +4,9 @@ import {
   startEndForDate,
   masterOccurrenceBody,
   computeExceptionHash,
-  activityToGoogleEvent,
-  toInstanceBody,
-} from '../activityToGoogleEvent';
+  activityToEventBody,
+  toOccurrenceBody,
+} from '../activityEventBody';
 import { TEST_HASH_CTX } from './helpers/hashContext';
 
 const ctx = {
@@ -42,7 +42,7 @@ describe('startEndForDate', () => {
     expect(end).toEqual({ dateTime: '2026-06-17T16:00:00', timeZone: 'Asia/Singapore' });
   });
 
-  it('re-anchors an all-day activity (exclusive Google end.date = day + 1)', () => {
+  it('re-anchors an all-day activity (exclusive end.date = day + 1)', () => {
     const allDay = makeActivity({ isAllDay: true, startTime: undefined, endTime: undefined });
     const { start, end } = startEndForDate(allDay, '2026-06-17', 'Asia/Singapore');
     expect(start).toEqual({ date: '2026-06-17' });
@@ -58,22 +58,21 @@ describe('startEndForDate', () => {
 });
 
 describe('masterOccurrenceBody', () => {
-  it('produces a single-instance body (no recurrence key, confirmed) anchored to the occurrence', () => {
+  it('produces a single-occurrence body (no recurrence key) anchored to the occurrence', () => {
     const body = masterOccurrenceBody(makeActivity(), '2026-06-17', ctx);
-    // Google 400s on the PRESENCE of `recurrence` in an instance patch — even `[]`
+    // Google 400s on the PRESENCE of `recurrence` in an instance patch, even `[]`
     // (the 2026-08-28 prod reconcile loop). The key must be absent, not empty.
     expect('recurrence' in body).toBe(false);
-    expect(body.status).toBe('confirmed');
     expect(body.summary).toBe('Piano');
     expect(body.start).toEqual({ dateTime: '2026-06-17T15:00:00', timeZone: 'Asia/Singapore' });
   });
 });
 
-describe('toInstanceBody', () => {
+describe('toOccurrenceBody', () => {
   it('strips only the recurrence key and keeps every other field', () => {
-    const resource = activityToGoogleEvent(makeActivity({ recurrence: 'weekly' }), ctx);
+    const resource = activityToEventBody(makeActivity({ recurrence: 'weekly' }), ctx);
     expect(resource.recurrence.length).toBeGreaterThan(0);
-    const body = toInstanceBody(resource);
+    const body = toOccurrenceBody(resource);
     expect('recurrence' in body).toBe(false);
     const { recurrence: _r, ...rest } = resource;
     expect(body).toEqual(rest);

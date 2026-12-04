@@ -21,10 +21,11 @@ import type {
   FamilyActivity,
   UUID,
 } from '@/types/models';
-import type { CalendarEventFull } from '@/services/calendar/CalendarClient';
+import type { SourceEvent } from '@/services/calendar/CalendarClient';
 import type { RecurrenceRule } from '@/types/recurrence';
 import { parseRecurrence } from './parseRrule';
-import { googleTimesToActivityFields } from './activityToGoogleEvent';
+import { eventTimesToActivityFields } from './activityEventBody';
+import { remoteEventIdOf } from './linkOwnership';
 import { activityShadowFromRule } from '@/services/recurrence/adapters';
 import { wallClockInZone } from '@/utils/timeZone';
 import { withMeetingUrl } from '@/utils/location/locationLinks';
@@ -39,16 +40,6 @@ export type ImportSkipReason =
   | 'beanies-own-event'
   | 'unreadable-times'
   | 'duplicate-across-calendars';
-
-/**
- * A beanies-created event id: `deterministicEventId` emits `b` + 32 base32hex
- * chars. The destination calendar is full of these and they all pass `isOrganizer`,
- * so without this the import would offer beanies' own events back to the user. The
- * link check catches the normal case; this catches a beanies event whose link was
- * lost (a partial teardown, a delete that failed), which would otherwise import a
- * second activity for something beanies already owns.
- */
-const BEANIES_EVENT_ID = /^b[0-9a-v]{32}$/;
 
 export interface ImportCandidate {
   googleEventId: string;
@@ -75,7 +66,7 @@ export interface ImportCandidate {
  * years in the past. These candidates import as one-offs, so left on the DTSTART
  * they would land on a date the family will never scroll to — while the row, the
  * legend and the help article all promise "the next time it happens". The caller
- * resolves the occurrence via `listInstances`; this applies it.
+ * resolves the occurrence via `listOccurrences`; this applies it.
  *
  * Pure, and deliberately narrow: it re-dates and nothing else, so the title, notes,
  * location, assignees and every other field stay exactly as planned. `zone` is the
@@ -87,7 +78,7 @@ export function redateToOccurrence(
   end: { date?: string; dateTime?: string } | undefined,
   zone: string
 ): ImportCandidate {
-  const times = googleTimesToActivityFields(start, end, zone);
+  const times = eventTimesToActivityFields(start, end, zone);
   if (!times) return candidate;
   // Drop the OLD span fields before spreading the new ones, or a master that had
   // an `endDate` would keep it while `date` moved forward.
@@ -117,13 +108,23 @@ export interface ImportDefaults {
    * text to Google as the event location (D6, accepted).
    */
   includeMeetingUrl?: boolean;
+  /**
+   * Is this event id one beanies derived for an activity (an event of beanies' own whose
+   * link was lost)? The connection's provider's `ownEventIds.isDerived`, or `() => false`
+   * for a provider that assigns its own ids. The destination calendar is full of beanies'
+   * own events and they all pass `isOrganizer`, so without this the import would offer
+   * them back to the user. The link check catches the normal case; this catches a beanies
+   * event whose link was lost (a partial teardown, a delete that failed), which would
+   * otherwise import a second activity for something beanies already owns.
+   */
+  isOwnDerivedEventId: (eventId: string) => boolean;
 }
 
 export interface ImportSource {
   connectionId: string;
   calendarId: string;
   calendarLabel: string;
-  events: CalendarEventFull[];
+  events: SourceEvent[];
 }
 
 export interface ImportPlan {
@@ -168,7 +169,7 @@ function activityDefaults(
  * `parseRecurrence` have to use this rather than the device-local date.
  * All-day events carry a bare `date`, which is already zone-free.
  */
-function recurrenceAnchorYmd(ev: CalendarEventFull): string | null {
+function recurrenceAnchorYmd(ev: SourceEvent): string | null {
   if (ev.start?.date) return ev.start.date.slice(0, 10);
   const dt = ev.start?.dateTime;
   if (!dt) return null;
@@ -229,11 +230,11 @@ export type DraftFromEvent =
  * Pure. Origin and outcome are the caller's: they depend on where the event lives.
  */
 export function draftFromEvent(
-  ev: CalendarEventFull,
+  ev: SourceEvent,
   defaults: DraftDefaults,
   opts: { forceUnsupported?: boolean; rule?: RecurrenceRule } = {}
 ): DraftFromEvent {
-  const times = googleTimesToActivityFields(ev.start, ev.end, defaults.homeTimeZone);
+  const times = eventTimesToActivityFields(ev.start, ev.end, defaults.homeTimeZone);
   if (!times) return { ok: false, reason: 'unreadable-times' };
 
   // ⚠️ The recurrence anchor is the event's OWN start date, not the importing
@@ -304,7 +305,7 @@ export function planImport(
   existingLinks: CalendarEventLink[],
   defaults: ImportDefaults
 ): ImportPlan {
-  const linkedGoogleIds = new Set(existingLinks.map((l) => l.googleEventId));
+  const linkedGoogleIds = new Set(existingLinks.map(remoteEventIdOf));
   /** Event ids whose draft location carries the join link (#150 P4), for telemetry. */
   const joinable = new Set<string>();
   const candidates: ImportCandidate[] = [];
@@ -317,8 +318,8 @@ export function planImport(
   const mastersWithRemovedOccurrences = new Set<string>();
   for (const source of sources) {
     for (const ev of source.events) {
-      if (ev.status === 'cancelled' && ev.recurringEventId) {
-        mastersWithRemovedOccurrences.add(ev.recurringEventId);
+      if (ev.status === 'cancelled' && ev.seriesId) {
+        mastersWithRemovedOccurrences.add(ev.seriesId);
       }
     }
   }
@@ -331,11 +332,11 @@ export function planImport(
       }
       // A modified or cancelled INSTANCE of a series. The master carries the whole
       // series, so importing an instance too would double it.
-      if (ev.recurringEventId) {
+      if (ev.seriesId) {
         skipped.push({ id: ev.id, reason: 'series-instance' });
         continue;
       }
-      if (BEANIES_EVENT_ID.test(ev.id)) {
+      if (defaults.isOwnDerivedEventId(ev.id)) {
         skipped.push({ id: ev.id, reason: 'beanies-own-event' });
         continue;
       }
@@ -364,7 +365,7 @@ export function planImport(
         origin = adoptable ? 'adopted' : 'external';
       } else if (converted.repeatingInSource) {
         // 🔴 NEVER adopted, whoever organizes it. This imports as a ONE-OFF, and
-        // `GoogleEventResource.recurrence` is a REQUIRED field that a non-recurring
+        // `CalendarEventBody.recurrence` is a REQUIRED field that a non-recurring
         // activity fills with `[]`. So if this were adopted, the user's first
         // ordinary edit in beanies would PATCH the Google master with an empty
         // recurrence and collapse their entire series into a single event, silently

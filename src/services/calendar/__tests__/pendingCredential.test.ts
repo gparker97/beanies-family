@@ -4,6 +4,7 @@ import { pendingCredential, type PendingCalendarCredential } from '../pendingCre
 function credential(overrides: Partial<PendingCalendarCredential> = {}): PendingCalendarCredential {
   return {
     id: 'pending-1',
+    provider: 'google',
     kind: 'view',
     accountEmail: 'me@example.com',
     refreshToken: 'rt-1',

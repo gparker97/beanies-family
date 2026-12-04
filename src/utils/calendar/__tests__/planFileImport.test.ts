@@ -16,11 +16,14 @@ import {
   suggestedFileCategory,
   type PlanFileImportInput,
 } from '../planFileImport';
-import { computePushHash } from '../activityToGoogleEvent';
-import { deterministicEventId } from '../deterministicEventId';
+import { computePushHash } from '../activityEventBody';
+import {
+  deterministicEventId,
+  isDeterministicEventId,
+} from '@/services/calendar/providers/google/deterministicEventId';
 import { planReconcile } from '../reconcilePlan';
 import { NOTES_MAX_CHARS } from '@/constants/calendarFileImport';
-import type { CalendarEventFull } from '@/services/calendar/CalendarClient';
+import type { SourceEvent } from '@/services/calendar/CalendarClient';
 import type { CalendarEventLink, CreateFamilyActivityInput, FamilyActivity } from '@/types/models';
 import type { FinalizedCandidate } from '../planFileImport';
 import { TEST_HASH_CTX } from './helpers/hashContext';
@@ -48,6 +51,7 @@ function input(
     existingLinks: [],
     remoteEventsByConnection: {},
     defaults: { memberId: 'm-me', homeTimeZone: ZONE },
+    ownEventIdRules: [{ derive: deterministicEventId, isDerived: isDeterministicEventId }],
     ...over,
   };
 }
@@ -59,7 +63,7 @@ const ONE_OFF = (uid: string, title: string, day = '20260310') => [
   `DTEND:${day}T160000Z`,
 ];
 
-const remote = (over: Partial<CalendarEventFull>): CalendarEventFull => ({
+const remote = (over: Partial<SourceEvent>): SourceEvent => ({
   id: 'g-1',
   isOrganizer: true,
   start: { dateTime: '2026-03-10T15:00:00Z' },
@@ -339,9 +343,9 @@ describe('planFileImport: remote matches (UID only, always external)', () => {
       input(events, {
         remoteEventsByConnection: {
           c1: [
-            remote({ id: 'g-match', iCalUid: 'match@example.test', summary: 'Match me' }),
+            remote({ id: 'g-match', uid: 'match@example.test', summary: 'Match me' }),
             // Same title and time but a different UID: NOT a match.
-            remote({ id: 'g-other', iCalUid: 'zzz@example.test', summary: 'Same title elsewhere' }),
+            remote({ id: 'g-other', uid: 'zzz@example.test', summary: 'Same title elsewhere' }),
           ],
         },
       })
@@ -359,8 +363,8 @@ describe('planFileImport: remote matches (UID only, always external)', () => {
     const plan = planFileImport(
       input(events, {
         remoteEventsByConnection: {
-          c1: [remote({ id: 'g-a', iCalUid: 'both@example.test' })],
-          c2: [remote({ id: 'g-b', iCalUid: 'both@example.test' })],
+          c1: [remote({ id: 'g-a', uid: 'both@example.test' })],
+          c2: [remote({ id: 'g-b', uid: 'both@example.test' })],
         },
       })
     );
@@ -376,8 +380,8 @@ describe('planFileImport: remote matches (UID only, always external)', () => {
       input(events, {
         remoteEventsByConnection: {
           c1: [
-            remote({ id: 'g-i', iCalUid: 'inst@example.test', recurringEventId: 'g-master' }),
-            remote({ id: 'g-x', iCalUid: 'inst@example.test', status: 'cancelled' }),
+            remote({ id: 'g-i', uid: 'inst@example.test', seriesId: 'g-master' }),
+            remote({ id: 'g-x', uid: 'inst@example.test', status: 'cancelled' }),
           ],
         },
       })
@@ -392,7 +396,7 @@ describe('planFileImport: remote matches (UID only, always external)', () => {
         existingActivityIds: new Set(['a-live']),
         existingLinks: [{ googleEventId: 'g-linked', activityId: 'a-live', origin: 'external' }],
         remoteEventsByConnection: {
-          c1: [remote({ id: 'g-linked', iCalUid: 'linked@example.test' })],
+          c1: [remote({ id: 'g-linked', uid: 'linked@example.test' })],
         },
       })
     );
@@ -410,7 +414,7 @@ describe('planFileImport: remote matches (UID only, always external)', () => {
       input(events, {
         existingLinks: [{ googleEventId: 'g-again', activityId: id, origin: 'external' }],
         remoteEventsByConnection: {
-          c1: [remote({ id: 'g-again', iCalUid: 'again@example.test' })],
+          c1: [remote({ id: 'g-again', uid: 'again@example.test' })],
         },
       })
     );
@@ -481,7 +485,7 @@ describe('finalizeCandidates and remoteCheckWindow', () => {
     const events = await eventsFrom([ONE_OFF('fin@example.test', 'Soccer practice')]);
     const plan = planFileImport(
       input(events, {
-        remoteEventsByConnection: { c1: [remote({ id: 'g-fin', iCalUid: 'fin@example.test' })] },
+        remoteEventsByConnection: { c1: [remote({ id: 'g-fin', uid: 'fin@example.test' })] },
       })
     );
     const c = plan.candidates[0]!;
@@ -601,12 +605,12 @@ describe('what reconcile does with a file import (plan section 3)', () => {
       input(events, {
         remoteEventsByConnection: {
           c1: [
-            remote({ id: 'g1-series', iCalUid: 'recon-series@example.test' }),
-            remote({ id: 'g1-one', iCalUid: 'recon-one@example.test' }),
+            remote({ id: 'g1-series', uid: 'recon-series@example.test' }),
+            remote({ id: 'g1-one', uid: 'recon-one@example.test' }),
           ],
           c2: [
-            remote({ id: 'g2-series', iCalUid: 'recon-series@example.test' }),
-            remote({ id: 'g2-one', iCalUid: 'recon-one@example.test' }),
+            remote({ id: 'g2-series', uid: 'recon-series@example.test' }),
+            remote({ id: 'g2-one', uid: 'recon-one@example.test' }),
           ],
         },
       })
@@ -642,7 +646,7 @@ describe('what reconcile does with a file import (plan section 3)', () => {
     const plan = planFileImport(
       input(events, {
         remoteEventsByConnection: {
-          c1: [remote({ id: 'g-m', iCalUid: 'recon-match@example.test' })],
+          c1: [remote({ id: 'g-m', uid: 'recon-match@example.test' })],
         },
       })
     );

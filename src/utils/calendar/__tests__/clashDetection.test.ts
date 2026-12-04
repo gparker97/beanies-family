@@ -281,9 +281,9 @@ describe('externalBusyIntervals', () => {
     expect(out).toEqual([]);
   });
 
-  it('drops a beanies recurring instance matched by recurringEventId', () => {
+  it('drops a beanies recurring instance matched by seriesId', () => {
     const out = externalBusyIntervals(
-      [ev({ id: 'bself_20260610T060000Z', recurringEventId: 'bself' })],
+      [ev({ id: 'bself_20260610T060000Z', seriesId: 'bself' })],
       new Set(['bself'])
     );
     expect(out).toEqual([]);
@@ -291,7 +291,7 @@ describe('externalBusyIntervals', () => {
 
   it('keeps an external recurring instance whose master is NOT a beanies id', () => {
     const out = externalBusyIntervals(
-      [ev({ id: 'work_x', recurringEventId: 'workmaster' })],
+      [ev({ id: 'work_x', seriesId: 'workmaster' })],
       new Set(['bself'])
     );
     expect(out).toEqual([{ startMs: 1000, endMs: 2000 }]);

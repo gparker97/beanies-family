@@ -1,4 +1,4 @@
-import type { PushHashContext } from '../../activityToGoogleEvent';
+import type { PushHashContext } from '../../activityEventBody';
 
 /**
  * The neutral push-hash context for tests that are not ABOUT the context: no member

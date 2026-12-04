@@ -20,7 +20,7 @@ const {
   loadActivitiesMock,
   logEventMock,
   reportErrorMock,
-  listInstancesMock,
+  listOccurrencesMock,
   homeZoneMock,
   locationLinksOn,
 } = vi.hoisted(() => ({
@@ -31,7 +31,7 @@ const {
   loadActivitiesMock: vi.fn(),
   logEventMock: vi.fn(),
   reportErrorMock: vi.fn(),
-  listInstancesMock: vi.fn(),
+  listOccurrencesMock: vi.fn(),
   homeZoneMock: vi.fn(),
   /** `locationLinksEnabled()` (#150), off by default. */
   locationLinksOn: { value: false },
@@ -57,10 +57,10 @@ const client = new Proxy({} as Record<string, unknown>, {
         return Array.isArray(events) ? { events, truncated: false } : events;
       };
     }
-    if (prop === 'listInstances') {
+    if (prop === 'listOccurrences') {
       return (...args: unknown[]) => {
-        clientCalls.push('listInstances');
-        return listInstancesMock(...args);
+        clientCalls.push('listOccurrences');
+        return listOccurrencesMock(...args);
       };
     }
     return () => {
@@ -70,7 +70,11 @@ const client = new Proxy({} as Record<string, unknown>, {
   },
 });
 
-vi.mock('@/services/calendar/clientInstance', () => ({ getCalendarClient: () => client }));
+// The registry's client for the connection's provider (Google) is this proxy.
+vi.mock('@/services/calendar/providers/registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/calendar/providers/registry')>()),
+  clientFor: () => client,
+}));
 vi.mock('@/services/automerge/repositories/calendarRepository', async (importOriginal) => {
   // The REAL `ImportNotVisibleError`, because `commit()` narrows its catch on it
   // and a stand-in class would make that branch untestable (and untested).
@@ -87,7 +91,7 @@ vi.mock('@/stores/activityStore', () => ({
 }));
 vi.mock('@/stores/calendarSyncStore', () => ({
   useCalendarSyncStore: () => ({
-    connections: [{ id: 'c1', destinationCalendarId: 'dest' }],
+    connections: [{ id: 'c1', provider: 'google', destinationCalendarId: 'dest' }],
     listCalendarsFor: listCalendarsForMock,
   }),
 }));
@@ -110,7 +114,7 @@ vi.mock('@/stores/settingsStore', () => ({
 
 import { useCalendarImportStore, IMPORT_MAX_CANDIDATES } from '../calendarImportStore';
 import { ImportNotVisibleError } from '@/services/automerge/repositories/calendarRepository';
-import { computePushHash } from '@/utils/calendar/activityToGoogleEvent';
+import { computePushHash } from '@/utils/calendar/activityEventBody';
 import { planReconcile } from '@/utils/calendar/reconcilePlan';
 import type { CalendarEventLink, FamilyActivity } from '@/types/models';
 
@@ -136,7 +140,7 @@ beforeEach(() => {
   createImportedActivitiesMock.mockImplementation(async (entries: unknown[]) =>
     entries.map((_e, i) => ({ id: `a${i}` }))
   );
-  listInstancesMock.mockResolvedValue([]);
+  listOccurrencesMock.mockResolvedValue([]);
   homeZoneMock.mockReturnValue(SG_PERSISTED);
   locationLinksOn.value = false;
 });
@@ -263,7 +267,7 @@ describe('the family home zone (2026-10-06)', () => {
     });
   });
 
-  it('re-dates a past unsupported series via listInstances in the HOME zone', async () => {
+  it('re-dates a past unsupported series via listOccurrences in the HOME zone', async () => {
     listEventsForImportMock.mockResolvedValue([
       timedEvent({
         id: 'series',
@@ -272,10 +276,11 @@ describe('the family home zone (2026-10-06)', () => {
         recurrence: ['RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1'],
       }),
     ]);
-    listInstancesMock.mockResolvedValue([
+    listOccurrencesMock.mockResolvedValue([
       {
         id: 'series_1',
-        status: 'confirmed',
+        occurrenceYmd: '2026-10-30',
+        cancelled: false,
         start: { dateTime: '2026-10-30T16:00:00+08:00' },
         end: { dateTime: '2026-10-30T16:45:00+08:00' },
       },
@@ -285,8 +290,8 @@ describe('the family home zone (2026-10-06)', () => {
     await store.scan();
 
     // The REQUIRED zone param carries the resolved home zone.
-    expect(listInstancesMock).toHaveBeenCalledTimes(1);
-    expect(listInstancesMock.mock.calls[0][5]).toBe('Asia/Singapore');
+    expect(listOccurrencesMock).toHaveBeenCalledTimes(1);
+    expect(listOccurrencesMock.mock.calls[0][5]).toBe('Asia/Singapore');
     expect(store.candidates[0].draft).toMatchObject({ date: '2026-10-30', startTime: '16:00' });
   });
 

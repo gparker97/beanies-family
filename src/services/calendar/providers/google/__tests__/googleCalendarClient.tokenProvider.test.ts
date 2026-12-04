@@ -2,7 +2,7 @@
  * `createGoogleTokenProvider` — dedupe + permanent-failure latch.
  *
  * Regression suite for the 2026-07-09 calendar refresh storm: with a dead
- * refresh token, every queued calendar op (`eventExists`, `insertEvent`,
+ * refresh token, every queued calendar op (`eventExists`, `createEvent`,
  * `deleteEvent`) independently re-asked Google about the same token, producing
  * HUNDREDS of `POST /oauth/google/refresh` 400s per page load. `googleAuth` had
  * dedupe + a permanent short-circuit all along; the calendar client did not.
@@ -15,8 +15,11 @@ import {
   createGoogleTokenProvider,
   DEFAULT_CREDENTIAL_SOURCES,
 } from '../googleCalendarClient';
-import { CalendarApiError } from '../CalendarClient';
-import { pendingCredential, type PendingCalendarCredential } from '../pendingCredential';
+import { CalendarApiError } from '@/services/calendar/CalendarClient';
+import {
+  pendingCredential,
+  type PendingCalendarCredential,
+} from '@/services/calendar/pendingCredential';
 
 const CONNECTION_ID = 'conn-1';
 const OTHER_CONNECTION_ID = 'conn-2';
@@ -24,11 +27,12 @@ const PENDING_ID = 'pending-1';
 const VIEW_ACCOUNT_ID = 'view-account-1';
 
 const defaultConnectionLookup = async (id: string) =>
-  ({ id, refreshToken: 'stored-refresh-token' }) as never;
+  ({ id, provider: 'google', refreshToken: 'stored-refresh-token' }) as never;
 
 vi.mock('@/services/automerge/repositories/calendarRepository', () => ({
   getCalendarConnectionById: vi.fn(async (id: string) => ({
     id,
+    provider: 'google',
     refreshToken: 'stored-refresh-token',
   })),
   updateCalendarConnection: vi.fn(async () => {}),
@@ -71,6 +75,7 @@ async function viewRepoMock() {
 function pending(overrides: Partial<PendingCalendarCredential> = {}): PendingCalendarCredential {
   return {
     id: PENDING_ID,
+    provider: 'google',
     kind: 'view',
     accountEmail: 'me@example.com',
     refreshToken: 'pending-refresh-token',
@@ -244,7 +249,8 @@ describe('createGoogleTokenProvider', () => {
 
       // Another device reconnected: only the synced record changed on this one.
       getCalendarConnectionById.mockImplementation(
-        async (id: string) => ({ id, refreshToken: 'reconnected-token' }) as never
+        async (id: string) =>
+          ({ id, provider: 'google', refreshToken: 'reconnected-token' }) as never
       );
       refresh.mockResolvedValue({ access_token: 'access-fresh', expires_in: 3600 } as never);
 
@@ -261,7 +267,7 @@ describe('createGoogleTokenProvider', () => {
       await expect(provider.getAccessToken(CONNECTION_ID)).resolves.toBe('access-1');
 
       getCalendarConnectionById.mockImplementation(
-        async (id: string) => ({ id, refreshToken: 'replaced-token' }) as never
+        async (id: string) => ({ id, provider: 'google', refreshToken: 'replaced-token' }) as never
       );
       refresh.mockResolvedValue({ access_token: 'access-2', expires_in: 3600 } as never);
 
@@ -274,7 +280,7 @@ describe('createGoogleTokenProvider', () => {
       const { getCalendarConnectionById, updateCalendarConnection } = await repoMock();
       let stored = 'stored-refresh-token';
       getCalendarConnectionById.mockImplementation(
-        async (id: string) => ({ id, refreshToken: stored }) as never
+        async (id: string) => ({ id, provider: 'google', refreshToken: stored }) as never
       );
       updateCalendarConnection.mockImplementation(async (_id, patch) => {
         stored = (patch as { refreshToken: string }).refreshToken;
@@ -463,6 +469,29 @@ describe('credential resolver (view-only calendars, A3)', () => {
     expect(await refreshMock()).not.toHaveBeenCalled();
   });
 
+  it("never answers for another provider's records (#157): connection, view account or pending", async () => {
+    (await repoMock()).getCalendarConnectionById.mockResolvedValue({
+      id: CONNECTION_ID,
+      provider: 'test-device',
+      refreshToken: 'not-a-google-token',
+    } as never);
+    (await viewRepoMock()).getCalendarViewAccountById.mockResolvedValue({
+      id: VIEW_ACCOUNT_ID,
+      provider: 'test-device',
+      refreshToken: 'not-a-google-token',
+    } as never);
+    pendingCredential.set(pending({ id: PENDING_ID, provider: 'test-device' as never }));
+    const resolve = createCredentialResolver();
+
+    await expect(resolve(CONNECTION_ID)).resolves.toBeNull();
+    await expect(resolve(VIEW_ACCOUNT_ID)).resolves.toBeNull();
+    await expect(resolve(PENDING_ID)).resolves.toBeNull();
+
+    const err = await settle(createGoogleTokenProvider().getAccessToken(CONNECTION_ID));
+    expect(err).toBeInstanceOf(CalendarApiError);
+    expect(await refreshMock()).not.toHaveBeenCalled();
+  });
+
   it('an injected resolver replaces the default lookups entirely', async () => {
     const saveRotated = vi.fn();
     const resolver = vi.fn(async () => ({ refreshToken: 'injected', saveRotated }));
@@ -485,6 +514,7 @@ describe('credential resolver (view-only calendars, A3)', () => {
     const { getCalendarViewAccountById, updateCalendarViewAccount } = await viewRepoMock();
     getCalendarViewAccountById.mockResolvedValue({
       id: VIEW_ACCOUNT_ID,
+      provider: 'google',
       refreshToken: 'view-refresh-token',
     } as never);
     const refresh = await refreshMock();
@@ -511,6 +541,7 @@ describe('credential resolver (view-only calendars, A3)', () => {
     const { getCalendarViewAccountById, updateCalendarViewAccount } = await viewRepoMock();
     getCalendarViewAccountById.mockResolvedValue({
       id: VIEW_ACCOUNT_ID,
+      provider: 'google',
       refreshToken: 'view-refresh-token',
     } as never);
     (await refreshMock()).mockResolvedValue({

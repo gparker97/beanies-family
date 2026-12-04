@@ -1,6 +1,7 @@
 // The one guarded revoke for calendar refresh tokens (view-only calendars plan
 // 2026-11-17). Lifted out of the sync store so the view-only store can call it
-// without either store importing the other.
+// without either store importing the other. Since #157 it is the Google provider's
+// `releaseCredential`, which the stores reach through the registry.
 //
 // Google's revoke is whole-grant per (user, client id), and Drive, every calendar
 // sync connection and every view-only account share this client id. So revoking is
@@ -13,9 +14,7 @@ import { list as projectionList } from '@/services/automerge/projection';
 import { getGoogleAccountEmail } from '@/services/google/googleAuth';
 import { revokeGrant, logTokenLifecycle } from '@/services/google/googleRevoke';
 import { anotherGrantSharesAccount } from '@/utils/calendar/grantGuard';
-
-/** Why a calendar token is being revoked (the `token_trigger` telemetry value). */
-export type CalendarRevokeTrigger = 'reconnect' | 'disconnect' | 'abandon';
+import type { ReleaseCredentialInput } from '../types';
 
 /**
  * Revoke a calendar refresh token unless another holder shares its Google account.
@@ -24,14 +23,14 @@ export type CalendarRevokeTrigger = 'reconnect' | 'disconnect' | 'abandon';
  * never counts as sharing with itself. Fire-and-forget: `revokeGrant` logs its own
  * outcome and never throws.
  */
-export function revokeCalendarGrantGuarded(input: {
-  refreshToken: string | undefined;
-  accountEmail: string | null | undefined;
-  trigger: CalendarRevokeTrigger;
-  exceptId?: string;
-}): void {
+export function revokeCalendarGrantGuarded(input: ReleaseCredentialInput): void {
   // The lists are only trustworthy once the doc is loaded; an empty projection must
   // never read as "nothing else uses this account".
+  //
+  // UNFILTERED ON PURPOSE (#157): these lists include records whose provider this build
+  // does not know (the unknown-provider guard filters only the stores' reads). Such a
+  // record can only make "another grant shares this account, skip the revoke" MORE
+  // cautious, never cause a revoke or any other write.
   const shared =
     !isDocLoaded() ||
     anotherGrantSharesAccount({

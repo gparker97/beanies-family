@@ -11,6 +11,16 @@ import pluginSDL from '@microsoft/eslint-plugin-sdl';
 import tseslint from 'typescript-eslint';
 import noBareRenderStrings from './eslint-rules/no-bare-render-strings.js';
 
+// ⚠️ ONE pattern, spread into EVERY `no-restricted-imports` zone. A later
+// flat-config block's rule options REPLACE an earlier block's for files both
+// match, so a zone that does not repeat this pattern silently drops it.
+const PODLINEAGE_PATTERN = {
+  group: ['**/podLineage', '**/podLineage.ts'],
+  importNames: ['guardLineage', 'compareLineage', 'lineageAction'],
+  message:
+    'The lineage guard runs in the worker (applyAndProject.mergeRemoteEnvelope) — the only place BOTH documents exist. Pass a LineageBasis instead of comparing envelopes here; see ADR-036.',
+};
+
 export default [
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -405,14 +415,7 @@ export default [
       'no-restricted-imports': [
         'error',
         {
-          patterns: [
-            {
-              group: ['**/podLineage', '**/podLineage.ts'],
-              importNames: ['guardLineage', 'compareLineage', 'lineageAction'],
-              message:
-                'The lineage guard runs in the worker (applyAndProject.mergeRemoteEnvelope) — the only place BOTH documents exist. Pass a LineageBasis instead of comparing envelopes here; see ADR-036.',
-            },
-          ],
+          patterns: [PODLINEAGE_PATTERN],
         },
       ],
     },
@@ -448,6 +451,7 @@ export default [
         'error',
         {
           patterns: [
+            PODLINEAGE_PATTERN,
             {
               group: [
                 '**/stores/accountsStore',
@@ -460,6 +464,63 @@ export default [
               ],
               message:
                 'The beanie wall must never show money. It is a shared screen kids and guests can read, so finance imports are banned here by design — surface the data on a private route instead.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
+  {
+    // CALENDAR PROVIDER BOUNDARY (ADR-051, #157). Calendar-feature code talks to
+    // a calendar app only through `providers/registry` (clientFor, authFor,
+    // providerFor), never to Google directly, so a second provider cannot be
+    // bypassed by a feature that still imports the Google one. ESLint matches
+    // the import SPECIFIER string, so the bare `providers/google` index import
+    // needs its own pattern next to the `/**` one.
+    files: [
+      'src/stores/calendar*.ts',
+      'src/utils/calendar/**',
+      'src/composables/*Calendar*',
+      'src/composables/useClash*',
+      'src/composables/useExternalEvents*',
+      'src/components/settings/*Calendar*',
+      'src/components/planner/External*.vue',
+    ],
+    ignores: ['**/__tests__/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            PODLINEAGE_PATTERN,
+            {
+              group: ['**/providers/google', '**/providers/google/**', '**/services/google/**'],
+              message:
+                'Calendar-feature code must not import Google modules. Go through services/calendar/providers/registry (clientFor, authFor, providerFor) so every calendar app is reached the same way; see ADR-051.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
+  {
+    // The Google provider must not reach back into the registry or pendingConsent
+    // (pendingConsent imports the registry, which imports Google: a cycle). It
+    // uses its own client accessor and the neutral modules only.
+    files: ['src/services/calendar/providers/google/**'],
+    ignores: ['**/__tests__/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            PODLINEAGE_PATTERN,
+            {
+              group: ['**/registry', '**/registry.ts', '**/pendingConsent'],
+              message:
+                "The Google provider must not import the registry or pendingConsent (import cycle). Use the provider module's own client accessor and the neutral providers/types, CalendarClient, pendingCredential and viewReadGuard modules; see ADR-051.",
             },
           ],
         },

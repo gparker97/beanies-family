@@ -12,7 +12,7 @@ import {
   getCalendarConnectionById,
   getCalendarEventLink,
 } from '@/services/automerge/repositories/calendarRepository';
-import { deterministicEventId } from '@/utils/calendar/deterministicEventId';
+import { deterministicEventId } from '@/services/calendar/providers/google/deterministicEventId';
 import { useCalendarSyncStore, setCalendarClientForTesting } from '../calendarSyncStore';
 import { CalendarApiError } from '@/services/calendar/CalendarClient';
 import { makeCalendarClientStub } from '@/services/calendar/__tests__/fakeCalendarClient';
@@ -24,21 +24,24 @@ vi.mock('@/utils/errorReporter', () => ({ reportError: vi.fn() }));
 
 // `reconnect()` drives a real OAuth consent flow; stub the seam so the store's
 // post-consent bookkeeping (which is what we're testing) can run headless.
-vi.mock('@/services/calendar/calendarAuth', () => ({
+vi.mock('@/services/calendar/providers/google/calendarAuth', () => ({
   connectGoogleCalendar: vi.fn(),
   isCalendarConnectSupported: vi.fn(() => true),
 }));
 
 function makeFakeClient() {
-  const calls = { insert: [] as string[], patch: [] as string[], delete: [] as string[] };
+  const calls = { create: [] as string[], update: [] as string[], delete: [] as string[] };
   const existing = new Set<string>();
   const client = makeCalendarClientStub({
-    async insertEvent(_c, _cal, eventId) {
-      calls.insert.push(eventId);
+    // The provider picks the id; this fake picks Google's derived one.
+    async createEvent(_c, _cal, activityId) {
+      const eventId = deterministicEventId(activityId);
+      calls.create.push(eventId);
       existing.add(eventId);
+      return eventId;
     },
-    async patchEvent(_c, _cal, eventId) {
-      calls.patch.push(eventId);
+    async updateEvent(_c, _cal, eventId) {
+      calls.update.push(eventId);
     },
     async deleteEvent(_c, _cal, eventId) {
       calls.delete.push(eventId);
@@ -98,15 +101,15 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
     const eventId = deterministicEventId(activity.id);
     const store = useCalendarSyncStore();
 
-    // 1. First sync → INSERT + link created.
+    // 1. First sync → CREATE + link created under the id the provider returned.
     await store.syncNow();
-    expect(calls.insert).toContain(eventId);
-    expect(await getCalendarEventLink(connection.id, activity.id)).toBeDefined();
+    expect(calls.create).toContain(eventId);
+    expect((await getCalendarEventLink(connection.id, activity.id))?.googleEventId).toBe(eventId);
 
-    // 2. Edit the activity → PATCH (hash changed).
+    // 2. Edit the activity → UPDATE by the link's id (hash changed).
     await updateActivity(activity.id, { title: 'Soccer — new field' });
     await store.syncNow();
-    expect(calls.patch).toContain(eventId);
+    expect(calls.update).toContain(eventId);
 
     // 3. Deactivate → DELETE + link removed (GC).
     await updateActivity(activity.id, { isActive: false });
@@ -124,7 +127,8 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
   // so if `reconnect()` forgets the call, a user who re-consents sees calendar
   // sync stay dead until they reload the page. Strictly worse than the storm.
   it('reconnect() invalidates the connection so the permanent-failure latch clears', async () => {
-    const { connectGoogleCalendar } = await import('@/services/calendar/calendarAuth');
+    const { connectGoogleCalendar } =
+      await import('@/services/calendar/providers/google/calendarAuth');
     const { client } = makeFakeClient();
     const invalidateSpy = vi.spyOn(client, 'invalidateConnection');
     setCalendarClientForTesting(client);
@@ -192,8 +196,8 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
   it('aborts the reconcile run on the first auth failure instead of running every task', async () => {
     const attempted: string[] = [];
     const deadToken = makeCalendarClientStub({
-      async insertEvent(_c: string, _cal: string, eventId: string) {
-        attempted.push(eventId);
+      async createEvent(_c: string, _cal: string, activityId: string): Promise<string> {
+        attempted.push(activityId);
         throw new CalendarApiError('auth', 'token refresh failed: invalid_grant');
       },
       async eventExists() {
@@ -235,9 +239,9 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
     const mockReport = vi.mocked(reportError);
     mockReport.mockClear();
 
-    // insertEvent always 403s → every reconcile ends in a non-auth error.
+    // createEvent always 403s → every reconcile ends in a non-auth error.
     const failing = makeCalendarClientStub({
-      async insertEvent() {
+      async createEvent(): Promise<string> {
         throw new CalendarApiError('forbidden', 'Google Calendar HTTP 403', 403);
       },
       async eventExists() {
@@ -288,7 +292,7 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
     mockReport.mockClear();
 
     const throttled = makeCalendarClientStub({
-      async insertEvent() {
+      async createEvent(): Promise<string> {
         throw new CalendarApiError('rate_limited', 'Google Calendar HTTP 403', 403);
       },
       async eventExists() {
@@ -339,7 +343,7 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
     let kind: 'rate_limited' | 'forbidden' = 'rate_limited';
     setCalendarClientForTesting(
       makeCalendarClientStub({
-        async insertEvent() {
+        async createEvent(): Promise<string> {
           throw new CalendarApiError(kind, `Google Calendar HTTP 403`, 403);
         },
         async eventExists() {
@@ -382,7 +386,7 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
     // Settings row went red for a self-healing condition.
     setCalendarClientForTesting(
       makeCalendarClientStub({
-        async insertEvent() {
+        async createEvent(): Promise<string> {
           throw new CalendarApiError('rate_limited', 'Google Calendar HTTP 403', 403);
         },
         async eventExists() {
@@ -418,7 +422,7 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
     let first = true;
     setCalendarClientForTesting(
       makeCalendarClientStub({
-        async insertEvent() {
+        async createEvent(): Promise<string> {
           const kind = first ? 'rate_limited' : 'forbidden';
           first = false;
           throw new CalendarApiError(kind, 'Google Calendar HTTP 403', 403);
@@ -456,7 +460,7 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
     mockReport.mockClear();
 
     const deadToken = makeCalendarClientStub({
-      async insertEvent() {
+      async createEvent(): Promise<string> {
         throw new CalendarApiError(
           'auth',
           'token refresh failed: Token has been expired or revoked.'
@@ -512,7 +516,7 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
     const store = useCalendarSyncStore();
 
     await store.syncNow();
-    expect(calls.insert).toContain(eventId);
+    expect(calls.create).toContain(eventId);
 
     await store.disconnect(connection.id);
     expect(calls.delete).toContain(eventId);

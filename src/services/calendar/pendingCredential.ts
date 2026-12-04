@@ -17,13 +17,17 @@
 // fills it). Readers still get the credential only through `peek`/`take`.
 
 import { shallowRef } from 'vue';
-import type { CalendarGrantKind } from './calendarAuth';
+import type { CalendarProvider } from '@/types/models';
+import type { CalendarGrantKind } from './providers/types';
 
 export interface PendingCalendarCredential {
   /** Opaque id the token provider is asked for. Never a record id in the doc. */
   id: string;
+  /** The provider that issued the credential (memory only, never persisted): the stores
+   *  pick its client with `clientFor(held)`. */
+  provider: CalendarProvider;
   kind: CalendarGrantKind;
-  /** The consenting account's email, when Google's userinfo returned one. */
+  /** The consenting account's email, when the provider returned one. */
   accountEmail: string | null;
   refreshToken: string;
   grantedScopes: string[];

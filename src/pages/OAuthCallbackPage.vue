@@ -10,7 +10,7 @@
  */
 import { onMounted } from 'vue';
 import { REDIRECT_AUTH_CODE_KEY } from '@/services/google/googleAuth';
-import { CALENDAR_REDIRECT_CODE_KEY } from '@/services/calendar/calendarAuth';
+import { CALENDAR_REDIRECT_CODE_KEY } from '@/services/calendar/providers/google/calendarAuth';
 import { decodeRedirectState } from '@/services/google/redirectState';
 import { stashPickerSelection } from '@/services/google/pickerRedirect';
 import { classifyOAuthError } from '@/services/google/oauthError';

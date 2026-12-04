@@ -59,7 +59,7 @@ export interface BusySource {
 /**
  * From a busy source's raw event times, keep only the OTHER, busy commitments:
  * drop transparent (owner-marked "free") and beanies-OWNED events (whose `id` or
- * `recurringEventId` is in the supplied set — the self-clash fix). Returns
+ * `seriesId` is in the supplied set: the self-clash fix). Returns
  * absolute-ms intervals ready for `computeClashes`. Pure. (#34)
  */
 export function externalBusyIntervals(
@@ -70,8 +70,7 @@ export function externalBusyIntervals(
     .filter((e) => !e.transparent)
     .filter(
       (e) =>
-        !beanieEventIds.has(e.id) &&
-        !(e.recurringEventId !== undefined && beanieEventIds.has(e.recurringEventId))
+        !beanieEventIds.has(e.id) && !(e.seriesId !== undefined && beanieEventIds.has(e.seriesId))
     )
     .map((e) => ({ startMs: e.startMs, endMs: e.endMs }));
 }

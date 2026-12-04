@@ -657,6 +657,7 @@ async function onDisconnect(connection: CalendarConnection) {
           :open="isRowOpen(viewRowKey(calendar.id))"
           :calendar="calendar"
           :account-email="viewAccountOf(calendar)?.accountEmail ?? null"
+          :provider="viewAccountOf(calendar)?.provider ?? null"
           :state="viewStore?.calendarState(calendar.id) ?? null"
           :can-manage="canManage"
           :can-disconnect="canDisconnectViewed(calendar)"

@@ -9,39 +9,59 @@ import {
 } from '@/services/automerge/repositories/activityRepository';
 import { createCalendarConnection } from '@/services/automerge/repositories/calendarRepository';
 import { useCalendarSyncStore, setCalendarClientForTesting } from '../calendarSyncStore';
+import {
+  registerCalendarProviderForTesting,
+  unregisterCalendarProviderForTesting,
+} from '@/services/calendar/providers/registry';
 import { makeCalendarClientStub } from '@/services/calendar/__tests__/fakeCalendarClient';
-import { CalendarApiError } from '@/services/calendar/CalendarClient';
+import { CalendarApiError, type CalendarOccurrenceBody } from '@/services/calendar/CalendarClient';
 import type { CreateFamilyActivityInput } from '@/types/models';
 
-// P2 exceptions — the two-phase reconcile applies per-occurrence overrides as Google
-// recurring-instance exceptions (reschedule / edit-one / delete-one) + restores.
+// P2 exceptions — the two-phase reconcile applies per-occurrence overrides as
+// recurring-occurrence exceptions (reschedule / edit-one / delete-one) + restores,
+// through the neutral occurrence operations (#157).
 
 vi.mock('@/utils/errorReporter', () => ({ reportError: vi.fn() }));
 
 const OWNED = 'https://www.googleapis.com/auth/calendar.events.owned';
 const OCC = addDaysYmd(localToday(), 5); // the occurrence being overridden
 
+/** One single-occurrence write, in call order (update / cancel / restore). */
+interface OccurrenceWrite {
+  op: 'update' | 'cancel' | 'restore';
+  eventId: string;
+  body?: CalendarOccurrenceBody;
+}
+
 function makeExceptionClient() {
   const calls = {
-    insert: [] as string[],
-    listInstances: [] as string[],
-    patch: [] as Array<{ eventId: string }>,
-    patchFields: [] as Array<{ eventId: string; patch: unknown }>,
+    create: [] as string[],
+    listOccurrences: [] as string[],
+    /** Whole-event updates: for MASTERS only. */
+    update: [] as Array<{ eventId: string }>,
+    occurrence: [] as OccurrenceWrite[],
   };
   const client = makeCalendarClientStub({
-    async insertEvent(_c, _cal, eventId) {
-      calls.insert.push(eventId);
+    async createEvent(_c, _cal, activityId) {
+      calls.create.push(activityId);
+      return `${activityId}__event`;
     },
-    async listInstances(_c, _cal, masterEventId) {
-      calls.listInstances.push(masterEventId);
-      // One instance, original start on the overridden occurrence day.
-      return [{ id: `${masterEventId}__inst`, originalStartTime: { date: OCC } }];
+    async listOccurrences(_c, _cal, masterEventId) {
+      calls.listOccurrences.push(masterEventId);
+      // One occurrence, originally on the overridden occurrence day.
+      return [{ id: `${masterEventId}__inst`, occurrenceYmd: OCC, cancelled: false }];
     },
-    async patchEvent(_c, _cal, eventId) {
-      calls.patch.push({ eventId });
+    async updateEvent(_c, _cal, eventId) {
+      calls.update.push({ eventId });
     },
-    async patchEventFields(_c, _cal, eventId, patch) {
-      calls.patchFields.push({ eventId, patch });
+    async updateOccurrence(_c, _cal, eventId, body) {
+      calls.occurrence.push({ op: 'update', eventId, body });
+    },
+    async cancelOccurrence(_c, _cal, eventId) {
+      calls.occurrence.push({ op: 'cancel', eventId });
+    },
+    async restoreOccurrence(_c, _cal, eventId, body) {
+      calls.occurrence.push({ op: 'restore', eventId, body });
     },
   });
   return { client, calls };
@@ -85,7 +105,7 @@ describe('calendarSyncStore — recurring-instance exceptions', () => {
     localStorage.clear();
   });
 
-  it('edit-one → discovers the instance once and patches it (modify)', async () => {
+  it('edit-one → discovers the occurrence once and updates it (modify)', async () => {
     const { client, calls } = makeExceptionClient();
     setCalendarClientForTesting(client);
     await seedConnection();
@@ -98,16 +118,17 @@ describe('calendarSyncStore — recurring-instance exceptions', () => {
 
     await useCalendarSyncStore().syncNow();
 
-    expect(calls.listInstances).toHaveLength(1);
-    expect(calls.patchFields).toHaveLength(1);
-    expect(calls.patchFields[0]!.eventId).toContain('__inst'); // patched the INSTANCE, not the master
+    expect(calls.listOccurrences).toHaveLength(1);
+    expect(calls.occurrence).toHaveLength(1);
+    expect(calls.occurrence[0]!.op).toBe('update');
+    expect(calls.occurrence[0]!.eventId).toContain('__inst'); // the OCCURRENCE, not the master
     // Google 400s on the PRESENCE of `recurrence` in an instance patch (even `[]`) —
-    // the instance body must omit the key entirely (2026-08-28 prod loop).
-    expect('recurrence' in (calls.patchFields[0]!.patch as Record<string, unknown>)).toBe(false);
-    expect(calls.patch).toHaveLength(0); // full-resource patch is for MASTERS only
+    // the occurrence body must omit the key entirely (2026-08-28 prod loop).
+    expect('recurrence' in calls.occurrence[0]!.body!).toBe(false);
+    expect(calls.update).toHaveLength(0); // whole-event update is for MASTERS only
   });
 
-  it('delete-one → cancels the instance via patchEventFields', async () => {
+  it('delete-one → cancels the occurrence via cancelOccurrence', async () => {
     const { client, calls } = makeExceptionClient();
     setCalendarClientForTesting(client);
     await seedConnection();
@@ -118,9 +139,10 @@ describe('calendarSyncStore — recurring-instance exceptions', () => {
 
     await useCalendarSyncStore().syncNow();
 
-    expect(calls.patchFields).toHaveLength(1);
-    expect(calls.patchFields[0]!.patch).toEqual({ status: 'cancelled' });
-    expect(calls.patch).toHaveLength(0);
+    expect(calls.occurrence).toHaveLength(1);
+    expect(calls.occurrence[0]!.op).toBe('cancel');
+    expect(calls.occurrence[0]!.eventId).toContain('__inst');
+    expect(calls.update).toHaveLength(0);
   });
 
   it('is idempotent — a second reconcile with no change writes no exception', async () => {
@@ -134,12 +156,12 @@ describe('calendarSyncStore — recurring-instance exceptions', () => {
 
     const store = useCalendarSyncStore();
     await store.syncNow();
-    const patchesAfterFirst = calls.patchFields.length;
+    const writesAfterFirst = calls.occurrence.length;
     await store.syncNow();
-    expect(calls.patchFields.length).toBe(patchesAfterFirst); // no new writes
+    expect(calls.occurrence.length).toBe(writesAfterFirst); // no new writes
   });
 
-  it('reschedule → then delete the override → RESTORE patches by the STORED instance id (no re-discovery)', async () => {
+  it('reschedule → then delete the override → RESTORE by the STORED occurrence id (no re-discovery)', async () => {
     const { client, calls } = makeExceptionClient();
     setCalendarClientForTesting(client);
     await seedConnection();
@@ -151,19 +173,20 @@ describe('calendarSyncStore — recurring-instance exceptions', () => {
     );
 
     const store = useCalendarSyncStore();
-    await store.syncNow(); // creates the exception + stores the instance id
-    expect(calls.patchFields).toHaveLength(1);
+    await store.syncNow(); // creates the exception + stores the occurrence id
+    expect(calls.occurrence).toHaveLength(1);
 
-    const listCallsBefore = calls.listInstances.length;
-    // Delete the override → next reconcile restores the instance.
+    const listCallsBefore = calls.listOccurrences.length;
+    // Delete the override → next reconcile restores the occurrence.
     await deleteActivity(child!.id);
     await store.syncNow();
 
-    // Restore patched by the stored instance id, WITHOUT another listInstances discovery.
-    expect(calls.listInstances.length).toBe(listCallsBefore);
-    const restore = calls.patchFields.at(-1)!;
-    expect(restore.eventId).toContain('__inst'); // the stored instance id, un-cancelled/moved back
-    expect('recurrence' in (restore.patch as Record<string, unknown>)).toBe(false);
+    // Restored by the stored occurrence id, WITHOUT another listOccurrences discovery.
+    expect(calls.listOccurrences.length).toBe(listCallsBefore);
+    const restore = calls.occurrence.at(-1)!;
+    expect(restore.op).toBe('restore');
+    expect(restore.eventId).toContain('__inst'); // the stored id, un-cancelled/moved back
+    expect('recurrence' in restore.body!).toBe(false);
   });
 
   it('deleting a session (active override → isActive:false) flips the exception to a cancel', async () => {
@@ -178,19 +201,19 @@ describe('calendarSyncStore — recurring-instance exceptions', () => {
 
     const store = useCalendarSyncStore();
     await store.syncNow(); // first sync → modify exception
-    expect(calls.patchFields).toHaveLength(1);
-    expect(calls.patch).toHaveLength(0);
+    expect(calls.occurrence).toHaveLength(1);
+    expect(calls.update).toHaveLength(0);
 
     // "Delete this session" = mark the override inactive.
     await updateActivity(child!.id, { isActive: false });
     await store.syncNow();
 
-    // The exception flips to a cancel (by the stored instance id).
-    expect(calls.patchFields.at(-1)!.patch).toEqual({ status: 'cancelled' });
-    expect(calls.patchFields.at(-1)!.eventId).toContain('__inst');
+    // The exception flips to a cancel (by the stored occurrence id).
+    expect(calls.occurrence.at(-1)!.op).toBe('cancel');
+    expect(calls.occurrence.at(-1)!.eventId).toContain('__inst');
   });
 
-  it('a child whose master is NOT synced is skipped — no listInstances, no patch, no orphan event', async () => {
+  it('a child whose master is NOT synced is skipped — no listOccurrences, no write, no orphan event', async () => {
     const { client, calls } = makeExceptionClient();
     setCalendarClientForTesting(client);
     await seedConnection();
@@ -199,10 +222,50 @@ describe('calendarSyncStore — recurring-instance exceptions', () => {
 
     await useCalendarSyncStore().syncNow();
 
-    expect(calls.listInstances).toHaveLength(0);
-    expect(calls.patch).toHaveLength(0);
-    expect(calls.patchFields).toHaveLength(0);
-    expect(calls.insert).toHaveLength(0); // never a standalone top-level event for the child
+    expect(calls.listOccurrences).toHaveLength(0);
+    expect(calls.update).toHaveLength(0);
+    expect(calls.occurrence).toHaveLength(0);
+    expect(calls.create).toHaveLength(0); // never a standalone top-level event for the child
+  });
+
+  it('a provider that assigns its own ids: the override waits for the master, then discovers against the id createEvent returned', async () => {
+    // No `ownEventIds`: with no master link there is no id to discover against, so the
+    // exception defers (`master-missing`) instead of guessing one, and the next pass
+    // uses the master link recorded from `createEvent`'s return value.
+    const { client, calls } = makeExceptionClient();
+    registerCalendarProviderForTesting({
+      id: 'test-own-ids',
+      client: () => client,
+      defaultCalendarId: 'device-default',
+      releaseCredential() {},
+      canListCalendars: () => true,
+    });
+    try {
+      await createCalendarConnection({
+        provider: 'test-own-ids' as never,
+        accountEmail: 'device@example.com',
+        destinationCalendarId: '',
+        refreshToken: '',
+        grantedScopes: [],
+        status: 'ok',
+      });
+      const master = await createActivity(
+        base({ recurrence: 'daily', date: addDaysYmd(localToday(), -1) })
+      );
+      await createActivity(base({ parentActivityId: master!.id, date: OCC }));
+
+      const store = useCalendarSyncStore();
+      await store.syncNow();
+      expect(calls.create).toEqual([master!.id]);
+      expect(calls.listOccurrences).toHaveLength(0);
+      expect(calls.occurrence).toHaveLength(0);
+
+      await store.syncNow();
+      expect(calls.listOccurrences).toEqual([`${master!.id}__event`]);
+      expect(calls.occurrence.map((w) => w.op)).toEqual(['update']);
+    } finally {
+      unregisterCalendarProviderForTesting('test-own-ids');
+    }
   });
 });
 
@@ -215,16 +278,16 @@ describe('calendarSyncStore — deterministic 400 recovery (2026-08-29)', () => 
     vi.restoreAllMocks();
   });
 
-  it("a modify patch rejected with 'invalid' drops the link and re-discovers next cycle — no identical retry loop", async () => {
+  it("a modify update rejected with 'invalid' drops the link and re-discovers next cycle — no identical retry loop", async () => {
     const { client, calls } = makeExceptionClient();
     let failNext = true;
-    const original = client.patchEventFields.bind(client);
-    client.patchEventFields = async (c, cal, eventId, patch) => {
-      if (failNext && 'summary' in (patch as Record<string, unknown>)) {
+    const original = client.updateOccurrence.bind(client);
+    client.updateOccurrence = async (c, cal, eventId, body) => {
+      if (failNext) {
         failNext = false;
         throw new CalendarApiError('invalid', 'Google Calendar HTTP 400 (invalidParameter)', 400);
       }
-      return original(c, cal, eventId, patch);
+      return original(c, cal, eventId, body);
     };
     setCalendarClientForTesting(client);
     await seedConnection();
@@ -234,13 +297,13 @@ describe('calendarSyncStore — deterministic 400 recovery (2026-08-29)', () => 
     await createActivity(base({ parentActivityId: master!.id, date: OCC }));
 
     const store = useCalendarSyncStore();
-    await store.syncNow(); // patch rejected 'invalid' → link dropped, NOT thrown into `errors`
-    expect(calls.patchFields).toHaveLength(0);
+    await store.syncNow(); // update rejected 'invalid' → link dropped, NOT thrown into `errors`
+    expect(calls.occurrence).toHaveLength(0);
 
-    const listCallsAfterFirst = calls.listInstances.length;
-    await store.syncNow(); // link is gone → re-discovers and re-patches with the (fixed) body
-    expect(calls.listInstances.length).toBe(listCallsAfterFirst + 1);
-    expect(calls.patchFields).toHaveLength(1);
+    const listCallsAfterFirst = calls.listOccurrences.length;
+    await store.syncNow(); // link is gone → re-discovers and re-updates with the (fixed) body
+    expect(calls.listOccurrences.length).toBe(listCallsAfterFirst + 1);
+    expect(calls.occurrence).toHaveLength(1);
   });
 
   it("a restore rejected with 'invalid' drops the link instead of re-planning forever", async () => {
@@ -257,14 +320,10 @@ describe('calendarSyncStore — deterministic 400 recovery (2026-08-29)', () => 
     await store.syncNow(); // exception recorded
 
     await deleteActivity(child!.id);
-    const original = client.patchEventFields.bind(client);
     let restoreAttempts = 0;
-    client.patchEventFields = async (c, cal, eventId, patch) => {
-      if ('summary' in (patch as Record<string, unknown>)) {
-        restoreAttempts++;
-        throw new CalendarApiError('invalid', 'Google Calendar HTTP 400 (invalidParameter)', 400);
-      }
-      return original(c, cal, eventId, patch);
+    client.restoreOccurrence = async () => {
+      restoreAttempts++;
+      throw new CalendarApiError('invalid', 'Google Calendar HTTP 400 (invalidParameter)', 400);
     };
     await store.syncNow(); // restore rejected → link dropped
     await store.syncNow(); // nothing left to restore — the loop is broken
@@ -286,7 +345,7 @@ describe('calendarSyncStore — deterministic 400 recovery (2026-08-29)', () => 
 
     await useCalendarSyncStore().syncNow();
 
-    expect(calls.patch).toHaveLength(0);
-    expect(calls.patchFields).toHaveLength(0);
+    expect(calls.update).toHaveLength(0);
+    expect(calls.occurrence).toHaveLength(0);
   });
 });

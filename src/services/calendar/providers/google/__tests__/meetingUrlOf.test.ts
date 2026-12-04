@@ -11,7 +11,7 @@ vi.mock('@/services/automerge/repositories/calendarViewRepository', () => ({
   updateCalendarViewAccount: vi.fn(async () => {}),
 }));
 
-import { meetingUrlOf } from '../googleCalendarClient';
+import { meetingUrlOf } from '../googleWire';
 
 const MEET = 'https://meet.google.com/abc-defg-hij';
 const ZOOM = 'https://zoom.us/j/1234567890?pwd=x';

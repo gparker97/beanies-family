@@ -8,13 +8,13 @@
 import { isRepeatingActivity, pushBlockReason } from '@/utils/calendar/activityDays';
 import type { CalendarEventLink, FamilyActivity } from '@/types/models';
 import { addDaysYmd } from '@/utils/date';
-import { masterEventId } from './deterministicEventId';
-import { beaniesMayDelete, beaniesMayPush, pushHashContextForLink } from './linkOwnership';
 import {
-  computePushHash,
-  computeExceptionHash,
-  type PushHashContext,
-} from './activityToGoogleEvent';
+  beaniesMayDelete,
+  beaniesMayPush,
+  pushHashContextForLink,
+  remoteEventIdOf,
+} from './linkOwnership';
+import { computePushHash, computeExceptionHash, type PushHashContext } from './activityEventBody';
 import { overrideOccurrenceYmd } from './overrideOccurrenceYmd';
 
 /** Forward/backward window bounds (days). Pushing is limited to this range so the
@@ -24,13 +24,15 @@ export const RECONCILE_FUTURE_DAYS = 365;
 
 export interface ReconcileUpsert {
   activity: FamilyActivity;
-  eventId: string;
+  /** The remote event id from the activity's link; `undefined` when beanies has never
+   *  created it (the engine then calls `createEvent`, and the PROVIDER picks the id). */
+  eventId?: string;
   hash: string;
   /** Hash from the existing link, if any — equal ⇒ unchanged (skip on a light pass). */
   existingHash?: string;
   /** Carried from the link so `applyUpsert` can tell an ADOPTED event apart without a
    *  second lookup. An adopted event that has vanished from Google must NOT be
-   *  re-inserted under its foreign id (not base32hex → permanent 400); the engine
+   *  re-created (Google: its foreign id is not base32hex → permanent 400); the engine
    *  drops the link and lets the next pass create a normal beanies-owned event. */
   origin?: CalendarEventLink['origin'];
 }
@@ -38,8 +40,8 @@ export interface ReconcileUpsert {
 /** A per-occurrence recurring-instance EXCEPTION to apply to a synced master.
  *  `mode:'modify'` moves/edits the instance to the override child's values;
  *  `mode:'cancel'` cancels it (delete-this-only). `existingInstanceId` (from the
- *  child's exception link) lets the engine patch by the stored id and skip a
- *  `listInstances` discovery after the first time. */
+ *  child's exception link) lets the engine patch by the stored occurrence handle and skip
+ *  a `listOccurrences` discovery after the first time. */
 export interface ReconcileExceptionUpsert {
   child: FamilyActivity;
   master: FamilyActivity;
@@ -48,10 +50,12 @@ export interface ReconcileExceptionUpsert {
   existingHash?: string;
   existingInstanceId?: string;
   mode: 'modify' | 'cancel';
-  /** Where the MASTER lives in Google. Resolved here because `planReconcile` is the
+  /** Where the MASTER lives remotely: its link's id, else the id the connection's
+   *  provider would derive (`derive`), else `undefined` (the master has not been created
+   *  yet, and the exception waits for it). Resolved here because `planReconcile` is the
    *  only place holding the master links; the engine must not re-derive it, or an
-   *  adopted series would have its instances discovered against a stale id. */
-  masterEventId: string;
+   *  adopted series would have its occurrences discovered against a stale id. */
+  masterEventId?: string;
 }
 
 /** An exception link whose override child is gone (deleted/reverted) or whose master
@@ -72,7 +76,7 @@ export interface ReconcilePlan {
    *  event (#94 import). Never overlaps `deletes`: an imported link is never a
    *  remote delete, or a disconnect would take the family's real events with it. */
   unlinks: CalendarEventLink[];
-  /** Per-occurrence overrides to apply as Google recurring-instance exceptions. */
+  /** Per-occurrence overrides to apply as recurring-occurrence exceptions. */
   exceptionUpserts: ReconcileExceptionUpsert[];
   /** Exception links to restore/drop (override removed or master unpushable). */
   exceptionRestores: ReconcileExceptionRestore[];
@@ -141,16 +145,45 @@ export function isPushable(activity: FamilyActivity, todayYmd: string): boolean 
 }
 
 /**
+ * Where an activity's MASTER event actually lives remotely.
+ *
+ * The LINK is the authority. The derived id (`derive`, the reconciled connection's
+ * provider's `ownEventIds.derive`; never a union across providers) is only the fallback
+ * for an activity beanies has not pushed yet, and a provider that assigns its own ids
+ * passes none: then there is no id until the link exists.
+ *
+ * Before the one-time import (#94) the link and the derived id were always equal for
+ * master links, so the old inline derivation in `planReconcile` read as harmless
+ * redundancy. It was not: an ADOPTED link points at a foreign id (an event the family
+ * already had), and deriving the id there would have made the engine insert a duplicate
+ * beside the user's real event, which is the exact thing the import exists to prevent.
+ *
+ * Provably a no-op for existing data: `recordLink` is the only writer of a master
+ * link's id, and it records what the push created. See the migration-safety test in
+ * `reconcilePlan.test.ts`.
+ */
+export function masterEventId(
+  link: Pick<CalendarEventLink, 'googleEventId'> | undefined,
+  activityId: string,
+  derive?: (activityId: string) => string
+): string | undefined {
+  return (link ? remoteEventIdOf(link) : undefined) ?? derive?.(activityId);
+}
+
+/**
  * Build the reconcile plan. Pure. `links` is this connection's existing links.
  * `hash` (REQUIRED, from `makePushHashContext()`) carries the member-name resolver
  * (a member rename re-pushes the affected activities — #32 F3) and the persisted home
  * zone, which is folded per link by `hashFoldsHomeZone` (adopted events never fold it).
+ * `derive` is the connection's provider's own-event-id rule, when it has one (see
+ * `masterEventId`).
  */
 export function planReconcile(
   activities: FamilyActivity[],
   links: CalendarEventLink[],
   todayYmd: string,
-  hash: PushHashContext
+  hash: PushHashContext,
+  derive?: (activityId: string) => string
 ): ReconcilePlan {
   // The hash context for ONE link: the home zone folds only for an event beanies
   // created (see `hashFoldsHomeZone`). Masters pass their own link; exceptions pass
@@ -208,7 +241,7 @@ export function planReconcile(
       const link = linkByActivity.get(activity.id);
       return {
         activity,
-        eventId: masterEventId(link, activity.id),
+        eventId: link ? remoteEventIdOf(link) : undefined,
         hash: computePushHash(activity, zoneCtx(link)),
         existingHash: link?.lastPushedHash,
         origin: link?.origin,
@@ -256,9 +289,9 @@ export function planReconcile(
       occurrenceYmd,
       hash: computeExceptionHash(child, occurrenceYmd, mode, zoneCtx(masterLink)),
       existingHash: link?.lastPushedHash,
-      existingInstanceId: link?.googleEventId,
+      existingInstanceId: link ? remoteEventIdOf(link) : undefined,
       mode,
-      masterEventId: masterEventId(masterLink, master.id),
+      masterEventId: masterEventId(masterLink, master.id, derive),
     });
   }
 

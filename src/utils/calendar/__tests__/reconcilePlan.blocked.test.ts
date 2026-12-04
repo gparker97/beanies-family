@@ -21,8 +21,8 @@
 import { describe, it, expect } from 'vitest';
 import type { CalendarEventLink, FamilyActivity } from '@/types/models';
 import { planReconcile } from '../reconcilePlan';
-import { deterministicEventId } from '../deterministicEventId';
-import { computePushHash } from '../activityToGoogleEvent';
+import { deterministicEventId } from '@/services/calendar/providers/google/deterministicEventId';
+import { computePushHash } from '../activityEventBody';
 import { TEST_HASH_CTX } from './helpers/hashContext';
 
 const TODAY = '2026-06-10';

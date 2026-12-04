@@ -1,22 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createGoogleCalendarClient, eventItemToMs } from '../googleCalendarClient';
-import { type TokenProvider } from '../CalendarClient';
-
-function makeTokenProvider() {
-  let mints = 0;
-  const provider: TokenProvider = {
-    async getAccessToken() {
-      mints++;
-      return `token-${mints}`;
-    },
-    invalidate() {},
-  };
-  return { provider, getMints: () => mints };
-}
-
-function jsonResponse(status: number, body: unknown = {}): Response {
-  return { status, ok: status >= 200 && status < 300, json: async () => body } as Response;
-}
+import { createGoogleCalendarClient } from '../googleCalendarClient';
+import { jsonResponse, makeTokenProvider } from '@/services/calendar/__tests__/googleFetchFake';
 
 /** Local-midnight ms for an all-day date assertion (matches parseLocalDate). */
 function localMidnightMs(ymd: string): number {
@@ -168,33 +152,5 @@ describe('googleCalendarClient.listEventTimes (#34)', () => {
     await expect(client.listEventTimes('c', 'primary', 't0', 't1')).resolves.toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(getMints()).toBe(2);
-  });
-});
-
-describe('eventItemToMs (#34)', () => {
-  it('maps a timed event from dateTime', () => {
-    expect(
-      eventItemToMs({
-        id: 'x',
-        start: { dateTime: '2026-06-10T14:00:00Z' },
-        end: { dateTime: '2026-06-10T15:00:00Z' },
-      })
-    ).toEqual({
-      startMs: new Date('2026-06-10T14:00:00Z').getTime(),
-      endMs: new Date('2026-06-10T15:00:00Z').getTime(),
-    });
-  });
-
-  it('maps an all-day event to a local-midnight span', () => {
-    expect(
-      eventItemToMs({ id: 'x', start: { date: '2026-06-10' }, end: { date: '2026-06-11' } })
-    ).toEqual({
-      startMs: localMidnightMs('2026-06-10'),
-      endMs: localMidnightMs('2026-06-11'),
-    });
-  });
-
-  it('returns null for a structurally-malformed item (neither shape)', () => {
-    expect(eventItemToMs({ id: 'x' })).toBeNull();
   });
 });

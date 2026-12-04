@@ -4,7 +4,13 @@
  */
 import { describe, it, expect } from 'vitest';
 
-import { beaniesMayDelete, beaniesMayPush, hashFoldsHomeZone } from '../linkOwnership';
+import {
+  beaniesMayDelete,
+  beaniesMayPush,
+  hashFoldsHomeZone,
+  remoteEventIdField,
+  remoteEventIdOf,
+} from '../linkOwnership';
 import type { CalendarEventLink } from '@/types/models';
 
 const link = (origin?: CalendarEventLink['origin']): CalendarEventLink => ({
@@ -72,5 +78,20 @@ describe('hashFoldsHomeZone', () => {
 
   it('does NOT fold for an external event, which beanies never pushes', () => {
     expect(hashFoldsHomeZone(link('external'))).toBe(false);
+  });
+});
+
+describe('remoteEventIdOf / remoteEventIdField (#157, D5)', () => {
+  it("reads the provider's opaque id from the persisted `googleEventId` field", () => {
+    expect(remoteEventIdOf(link())).toBe(link().googleEventId);
+  });
+
+  it('writes the same persisted field, and nothing else', () => {
+    expect(remoteEventIdField('evt-1')).toEqual({ googleEventId: 'evt-1' });
+    expect(Object.keys(remoteEventIdField('evt-1'))).toEqual(['googleEventId']);
+  });
+
+  it('round-trips', () => {
+    expect(remoteEventIdOf(remoteEventIdField('evt-2'))).toBe('evt-2');
   });
 });

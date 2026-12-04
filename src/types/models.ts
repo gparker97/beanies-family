@@ -1866,10 +1866,15 @@ export interface CalendarEventLink {
   connectionId: UUID;
   activityId: UUID;
   /**
+   * The PROVIDER's opaque remote id (#157). The name is historical and kept for
+   * compatibility (decision D5): it holds any provider's id, not only Google's, and is
+   * read and written ONLY through `remoteEventIdOf` / `remoteEventIdField`
+   * (`utils/calendar/linkOwnership.ts`).
+   *
    * OVERLOADED by link kind (disambiguated by `exceptionOf`):
-   *  - master link (`exceptionOf` absent): the Google **event** id of the activity's event.
-   *  - exception link (`exceptionOf` present): the Google **instance** id of the
-   *    master's recurring occurrence this override modifies/cancels.
+   *  - master link (`exceptionOf` absent): the provider's **event** id of the activity's event.
+   *  - exception link (`exceptionOf` present): the provider's **occurrence** handle of the
+   *    master's recurring occurrence this override modifies/cancels (Google: an instance id).
    */
   googleEventId: string;
   /** Hash of the pushed-relevant activity fields; skip reconcile when unchanged. */

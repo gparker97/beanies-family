@@ -13,7 +13,7 @@
  *   event its UID matches already has a link. Two events sharing a UID in one file keep the
  *   first.
  * - **Remote match, by UID only.** A candidate whose UID equals a connected calendar's event
- *   `iCalUid` (a master: no `recurringEventId`, not canceled) is linked to that event, one
+ *   `uid` (a master: no `seriesId`, not canceled) is linked to that event, one
  *   link per connection that holds it, ALWAYS `origin: 'external'`: the file's copy is lossy,
  *   so beanies never writes to an event that was already in Google. No title or time
  *   matching: a false match would silently stop that event syncing forever.
@@ -32,15 +32,21 @@ import type {
   ISODateString,
   UUID,
 } from '@/types/models';
-import type { CalendarEventFull } from '@/services/calendar/CalendarClient';
+import type { SourceEvent } from '@/services/calendar/CalendarClient';
+import type { OwnEventIds } from '@/services/calendar/providers/types';
 import { suggestActivityCategory } from '@/utils/categorySuggest';
 import { isOccasionCategory } from '@/utils/occasions';
 import { OVERRIDE_INVALID_KEYS } from '@/utils/activityDerivedKeys';
 import { addDaysYmd } from '@/utils/date';
 import { shiftSpan } from './activityDays';
-import { computePushHash, type PushHashContext } from './activityToGoogleEvent';
+import { computePushHash, type PushHashContext } from './activityEventBody';
 import { beaniesEventIds } from './beaniesEventIds';
-import { beaniesMayDelete, pushHashContextForLink } from './linkOwnership';
+import {
+  beaniesMayDelete,
+  pushHashContextForLink,
+  remoteEventIdField,
+  remoteEventIdOf,
+} from './linkOwnership';
 import { draftFromEvent } from './planImport';
 import type { ImportProblem, RangedImportEvent } from './ics/toImportEvents';
 
@@ -122,7 +128,10 @@ export interface PlanFileImportInput {
   /** Every calendar event link in the pod, across all connections. */
   existingLinks: readonly Pick<CalendarEventLink, 'googleEventId' | 'activityId' | 'origin'>[];
   /** What each connection's destination calendar holds, keyed by connection id. */
-  remoteEventsByConnection: Readonly<Record<string, readonly CalendarEventFull[]>>;
+  remoteEventsByConnection: Readonly<Record<string, readonly SourceEvent[]>>;
+  /** The own-event-id rules of every provider (`ownEventIdRules()`), for recognising an
+   *  event this pod pushed by its UID's local part. */
+  ownEventIdRules: readonly OwnEventIds[];
   defaults: FileImportDefaults;
   /** Reason groups the person chose to bring in as one-time events. */
   oneTimeReasons?: ReadonlySet<OneTimeReason>;
@@ -156,7 +165,8 @@ export function suggestedFileCategory(title: string): ActivityCategory {
   return guess && !isOccasionCategory(guess) ? guess : FILE_IMPORT_DEFAULT_CATEGORY;
 }
 
-/** The part of a UID before its `@`: what `deterministicEventId` and Google's ids look like. */
+/** The part of a UID before its `@`: what a derived event id (Google: `deterministicEventId`)
+ *  and Google's own ids look like. */
 function uidLocalPart(uid: string): string {
   const at = uid.indexOf('@');
   return at >= 0 ? uid.slice(0, at) : uid;
@@ -285,17 +295,17 @@ export function planFileImport(input: PlanFileImportInput): FileImportPlan {
   const liveLinks = input.existingLinks.filter(
     (l) => existing.has(l.activityId) || beaniesMayDelete(l)
   );
-  const ownEventIds = beaniesEventIds(existing, liveLinks);
-  const linkedGoogleIds = new Set(liveLinks.map((l) => l.googleEventId));
+  const ownEventIds = beaniesEventIds(existing, liveLinks, input.ownEventIdRules);
+  const linkedGoogleIds = new Set(liveLinks.map(remoteEventIdOf));
 
   // UID → remote master, per connection. Instances share their master's UID, and a
   // canceled event is gone, so only live masters are matched.
-  const remoteByUid = new Map<string, Map<string, CalendarEventFull>>();
+  const remoteByUid = new Map<string, Map<string, SourceEvent>>();
   for (const [connectionId, events] of Object.entries(input.remoteEventsByConnection)) {
-    const byUid = new Map<string, CalendarEventFull>();
+    const byUid = new Map<string, SourceEvent>();
     for (const r of events) {
-      if (!r.iCalUid || r.recurringEventId || r.status === 'cancelled') continue;
-      if (!byUid.has(r.iCalUid)) byUid.set(r.iCalUid, r);
+      if (!r.uid || r.seriesId || r.status === 'cancelled') continue;
+      if (!byUid.has(r.uid)) byUid.set(r.uid, r);
     }
     remoteByUid.set(connectionId, byUid);
   }
@@ -341,7 +351,7 @@ export function planFileImport(input: PlanFileImportInput): FileImportPlan {
     }
     if (!ev.outOfRange && ev.zoneGuessed) zoneGuessed += 1;
 
-    const matches: Array<{ connectionId: string; remote: CalendarEventFull }> = [];
+    const matches: Array<{ connectionId: string; remote: SourceEvent }> = [];
     for (const [connectionId, byUid] of remoteByUid) {
       const remote = byUid.get(ev.uid);
       if (remote) matches.push({ connectionId, remote });
@@ -503,7 +513,7 @@ export function finalizeCandidates(
         activity: master,
         links: c.links.map((l) => ({
           connectionId: l.connectionId,
-          googleEventId: l.googleEventId,
+          ...remoteEventIdField(l.googleEventId),
           origin: l.origin,
           lastPushedHash: hash,
           lastPushedAt: opts.lastPushedAt,

@@ -32,8 +32,8 @@
 //    calendar on the account, so the CLIENT (`listEventsForView`) refuses any other
 //    (account, calendar) pair with a CalendarApiError of kind `invalid`.
 //  - This store never imports the sync store, and the sync store never imports this
-//    one. Shared data comes from the projection and pure utils; the guarded revoke is
-//    `services/calendar/guardedRevoke.ts`.
+//    one. Shared data comes from the projection and pure utils; sign-in, the client
+//    and the credential release come from the provider registry (#157).
 //  - Reactive outputs are REASSIGNED (a shallowRef cache replaced per write), and the
 //    event selectors (`events`, `briefingEvents`, `widgetEvents`) keep their previous
 //    array when the content is unchanged, so a poll that brings nothing new triggers
@@ -89,24 +89,26 @@ import {
   usePollWhileVisible,
   type PollWhileVisibleHandle,
 } from '@/composables/usePollWhileVisible';
-import { getCalendarClient } from '@/services/calendar/clientInstance';
+import {
+  authFor,
+  clientFor,
+  completeAnyRedirect,
+  ownEventIdRules,
+  providerFor,
+  supportedCalendarRecords,
+} from '@/services/calendar/providers/registry';
 import {
   CalendarApiError,
+  type CalendarClient,
   type CalendarSummary,
-  type CalendarViewEvent,
+  type ViewSourceEvent,
 } from '@/services/calendar/CalendarClient';
-import {
-  connectGoogleCalendar,
-  startCalendarRedirectAuth,
-  completeCalendarRedirectAuth,
-  type CalendarAuthErrorCode,
-  type CalendarConnectResult,
-  type CalendarConnectRedirecting,
-} from '@/services/calendar/calendarAuth';
-import { shouldUseRedirectAuth } from '@/services/google/googleAuth';
-import { logTokenLifecycle } from '@/services/google/googleRevoke';
+import type {
+  CalendarAuthErrorCode,
+  CalendarConnectResult,
+  CalendarConnectRedirecting,
+} from '@/services/calendar/providers/types';
 import { pendingCredential } from '@/services/calendar/pendingCredential';
-import { revokeCalendarGrantGuarded } from '@/services/calendar/guardedRevoke';
 import { abandonPendingConsent, holdConsent } from '@/services/calendar/pendingConsent';
 import { readCalendarUses } from '@/services/calendar/calendarUses';
 import { calendarInUse } from '@/utils/calendar/connectEligibility';
@@ -121,7 +123,6 @@ import {
   removeViewedCalendar as removeViewedCalendarRecord,
 } from '@/services/automerge/repositories/calendarViewRepository';
 import { runPooled } from '@/utils/calendar/runPooled';
-import { hasCalendarListScope } from '@/utils/calendar/grantScopes';
 import { MAX_INFLIGHT, VIEW_MIN_REFRESH_MS, VIEW_TTL_MS } from '@/utils/calendar/limits';
 import { beaniesEventIds } from '@/utils/calendar/beaniesEventIds';
 import { isPositivelyDifferentAccount, isSameKnownAccount } from '@/utils/calendar/grantGuard';
@@ -146,7 +147,13 @@ import {
 } from '@/utils/calendar/externalEvents';
 import { localToday } from '@/utils/date';
 import { locationLinksEnabled } from '@/utils/location/locationLinks';
-import type { CalendarViewAccount, ViewedCalendar, ViewedCalendarAccessRole } from '@/types/models';
+import type {
+  CalendarEventLink,
+  CalendarProvider,
+  CalendarViewAccount,
+  ViewedCalendar,
+  ViewedCalendarAccessRole,
+} from '@/types/models';
 import type { ExternalEvent, ViewCalendarState, YmdRange } from '@/types/externalEvents';
 import type { CalendarHealth, MsSpan } from '@/utils/calendar/externalEvents';
 
@@ -306,18 +313,32 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
 
   // ── Projections (inert when the flag is off) ──────────────────────────────
 
+  /** View accounts whose provider this build registers (the unknown-provider guard,
+   *  #157), filtered BEFORE the stability check so the reference stays stable. */
   const accounts = computed<CalendarViewAccount[]>((prev) => {
     void docVersion.value;
     if (!isFlagEnabled(FLAG) || !isDocLoaded()) return prev && prev.length === 0 ? prev : [];
-    const next = projectionList('calendarViewAccounts');
+    const next = supportedCalendarRecords(projectionList('calendarViewAccounts'), 'view-account');
     return sameRecords(prev, next) ? prev! : next;
   });
 
-  /** Every viewed-calendar record, duplicates included (the already-added check reads these). */
+  /**
+   * Every viewed-calendar record, duplicates included (the already-added check reads
+   * these). The unknown-provider guard (#157) drops a calendar only when its account
+   * EXISTS with a provider this build does not register; one whose account record is
+   * missing is kept, so it still shows as needing a reconnect.
+   */
   const rawCalendars = computed<ViewedCalendar[]>((prev) => {
     void docVersion.value;
     if (!isFlagEnabled(FLAG) || !isDocLoaded()) return prev && prev.length === 0 ? prev : [];
-    const next = projectionList('viewedCalendars');
+    const rawAccounts = new Map(
+      projectionList('calendarViewAccounts').map((a) => [a.id, a] as const)
+    );
+    const next = supportedCalendarRecords(
+      projectionList('viewedCalendars'),
+      'viewed-calendar',
+      (cal) => rawAccounts.get(cal.viewAccountId)
+    );
     return sameRecords(prev, next) ? prev! : next;
   });
 
@@ -413,7 +434,8 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
   const beaniesIds = computed<ReadonlySet<string>>((prev) => {
     const next = beaniesEventIds(
       collectionRef('activities').value.keys(),
-      collectionRef('calendarEventLinks').value.values() as Iterable<{ googleEventId: string }>,
+      collectionRef('calendarEventLinks').value.values() as Iterable<CalendarEventLink>,
+      ownEventIdRules(),
       (activityId, error) => {
         if (invalidIdsReported.has(activityId)) return;
         invalidIdsReported.add(activityId);
@@ -554,10 +576,12 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
       const cal = calendarsById.value.get(viewedCalendarId);
       if (!cal) return;
       const account = accountsById.value.get(cal.viewAccountId);
-      const client = getCalendarClient();
       // The account was removed on another device, or its CURRENT refresh token is
       // latched dead (R5): say so, never leave it permanently `stale`.
-      if (!account || client.hasPermanentAuthFailure(account.id, account.refreshToken)) {
+      if (
+        !account ||
+        clientFor(account).hasPermanentAuthFailure(account.id, account.refreshToken)
+      ) {
         putEntry(key, {
           spanKey: read.spanKey,
           events: [],
@@ -569,14 +593,14 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
         logOutcome(cal, win, 'failed', 0);
         return;
       }
-      await readAndCommit(client, account, cal, win, range, read, key, gen, beaniesIds);
+      await readAndCommit(clientFor(account), account, cal, win, range, read, key, gen, beaniesIds);
     } finally {
       if (inflight.get(key) === read) inflight.delete(key);
     }
   }
 
   async function readAndCommit(
-    client: ReturnType<typeof getCalendarClient>,
+    client: CalendarClient,
     account: CalendarViewAccount,
     started: ViewedCalendar,
     win: ViewWindow,
@@ -632,7 +656,7 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
     read: InflightRead,
     key: string,
     range: YmdRange,
-    raw: { events: CalendarViewEvent[]; truncated: boolean },
+    raw: { events: ViewSourceEvent[]; truncated: boolean },
     beaniesIds: () => ReadonlySet<string>,
     includeMeetingUrl: boolean
   ): void {
@@ -694,7 +718,7 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
    */
   function logMeetingLinks(
     key: string,
-    raw: readonly CalendarViewEvent[],
+    raw: readonly ViewSourceEvent[],
     events: readonly ExternalEvent[]
   ): void {
     const joinable = events.filter((e) => e.meetingUrl !== undefined).length;
@@ -719,7 +743,7 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
 
   /** Commit a failed read that is still current (R2, R3 already checked). */
   function commitFailure(
-    client: ReturnType<typeof getCalendarClient>,
+    client: CalendarClient,
     account: CalendarViewAccount,
     cal: ViewedCalendar,
     win: ViewWindow,
@@ -1087,6 +1111,8 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
     });
   }
 
+  // Unfiltered on purpose (the unknown-provider guard, #157): a calendar of a newer
+  // build's provider can only make this count larger, never cause a read or a write.
   function viewedCount(): number {
     return isDocLoaded() ? projectionList('viewedCalendars').length : 0;
   }
@@ -1145,12 +1171,14 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
     return held && held.kind === 'view' ? { accountEmail: held.accountEmail } : null;
   });
 
-  /** A consent result into the pending slot (popup and redirect share this). */
+  /** A consent result into the pending slot (popup and redirect share this), tagged
+   *  with the provider that issued it. */
   function acceptViewConsent(
+    provider: CalendarProvider,
     result: CalendarConnectResult,
     stage: 'popup' | 'redirect'
   ): ViewConnectResult {
-    return holdConsent('view', result, stage, logConsentOutcome);
+    return holdConsent(provider, 'view', result, stage, logConsentOutcome);
   }
 
   /**
@@ -1158,36 +1186,38 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
    * pending slot. Redirect surfaces: hands off (`redirecting`) and the resume fills
    * the slot. Nothing is written to the family file either way.
    *
-   * ⚠️ No `await` before `connectGoogleCalendar`: the popup must open inside the
-   * tap's user activation.
+   * ⚠️ No `await` before `beginConsent`: the popup must open inside the tap's user
+   * activation. The `redirecting` log comes BEFORE it: on web the redirect never
+   * resolves (the page navigates away), so a log after it would be lost.
    */
-  async function beginViewConnect(loginHint?: string): Promise<ViewConnectResult> {
+  async function beginViewConnect(
+    provider: CalendarProvider,
+    loginHint?: string
+  ): Promise<ViewConnectResult> {
     if (!isFlagEnabled(FLAG)) {
       return { status: 'failed', code: 'not_configured', message: 'Feature is not enabled.' };
     }
-    const stage = shouldUseRedirectAuth() ? 'redirect' : 'popup';
+    const auth = authFor(provider);
+    const stage = auth.usesRedirect() ? 'redirect' : 'popup';
     try {
       // An earlier unconfirmed view consent: revoke it before minting another.
       abandonViewConnect();
-      if (stage === 'redirect') {
-        logConsentOutcome('redirecting', 'redirect');
-        await startCalendarRedirectAuth(
-          calendarReturnPath({ kind: 'view-connect' }),
-          loginHint,
-          'create',
-          'view'
-        );
-        return { status: 'redirecting' };
-      }
-      const result = await connectGoogleCalendar({ loginHint, kind: 'view' });
-      return acceptViewConsent(result, 'popup');
+      if (stage === 'redirect') logConsentOutcome('redirecting', 'redirect');
+      const result = await auth.beginConsent({
+        kind: 'view',
+        mode: 'create',
+        loginHint,
+        returnPath: calendarReturnPath({ kind: 'view-connect' }),
+      });
+      return acceptViewConsent(provider, result, stage);
     } catch (e) {
       return unexpectedConsentFailure(stage, e);
     }
   }
 
-  /** Apply a reconnect consent to an existing view account, in place. */
+  /** Apply a reconnect consent, issued by `provider`, to an existing view account, in place. */
   async function applyViewReconnect(
+    provider: CalendarProvider,
     accountId: string,
     result: CalendarConnectResult,
     stage: 'popup' | 'redirect'
@@ -1198,7 +1228,9 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
       return result;
     }
     const account = await getCalendarViewAccountById(accountId);
-    if (!account) {
+    // A credential never lands on another provider's account (identical while Google
+    // is the only provider).
+    if (!account || account.provider !== provider) {
       logConsentOutcome('no-account', stage);
       return { status: 'failed', code: 'no_account', message: '' };
     }
@@ -1212,10 +1244,10 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
       refreshToken: result.refreshToken,
       grantedScopes: result.grantedScopes,
     });
-    logTokenLifecycle({ grant: 'calendar', op: 'mint', outcome: 'ok', trigger: 'reconnect' });
+    authFor(provider).logMint('reconnect');
     // Clears this device's cached token and latch at once. Other devices recover by
     // themselves: the provider pins both to the refresh token, which sync replaces.
-    getCalendarClient().invalidateConnection(accountId);
+    clientFor(account).invalidateConnection(accountId);
     for (const cal of rawCalendars.value) {
       if (cal.viewAccountId === accountId) dropCalendarEntries(cal.id);
     }
@@ -1234,10 +1266,12 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
     const intent = parseCalendarResumeIntent(raw);
     if (intent.kind !== 'view-connect' && intent.kind !== 'view-reconnect') return null;
     try {
-      const result = await completeCalendarRedirectAuth('view');
-      if (!result) return null;
-      if (intent.kind === 'view-connect') return acceptViewConsent(result, 'redirect');
-      return await applyViewReconnect(intent.accountId, result, 'redirect');
+      // The intent names no provider: whichever provider had a code pending answers.
+      const completed = await completeAnyRedirect('view');
+      if (!completed) return null;
+      const { provider, result } = completed;
+      if (intent.kind === 'view-connect') return acceptViewConsent(provider, result, 'redirect');
+      return await applyViewReconnect(provider, intent.accountId, result, 'redirect');
     } catch (e) {
       return unexpectedConsentFailure('redirect', e);
     }
@@ -1250,7 +1284,7 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
       logGone('list-pending-calendars', 'no-pending');
       return { status: 'failed', reason: 'no-pending' };
     }
-    return listWith(held.id, held.grantedScopes, 'list-pending-calendars');
+    return listWith(held, held.id, held.grantedScopes, 'list-pending-calendars');
   }
 
   /** A view account's calendars, for adding another calendar from it. Never throws. */
@@ -1260,15 +1294,18 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
       logGone('list-account-calendars', 'no-account');
       return { status: 'failed', reason: 'no-account' };
     }
-    return listWith(account.id, account.grantedScopes, 'list-account-calendars');
+    return listWith(account, account.id, account.grantedScopes, 'list-account-calendars');
   }
 
+  /** List the calendars a credential can see, through the provider of `record` (the
+   *  pending credential or the view account). */
   async function listWith(
+    record: { provider: CalendarProvider },
     credentialId: string,
     grantedScopes: readonly string[],
     action: string
   ): Promise<ListViewCalendarsResult> {
-    if (!hasCalendarListScope(grantedScopes)) {
+    if (!providerFor(record.provider).canListCalendars(grantedScopes)) {
       // Granular consent dropped the list scope: there is nothing to choose from.
       logEvent({
         level: 'warn',
@@ -1279,7 +1316,7 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
       return { status: 'failed', reason: 'no-list-scope' };
     }
     try {
-      const calendars = await getCalendarClient().listCalendars(credentialId);
+      const calendars = await clientFor(record).listCalendars(credentialId);
       logEvent({
         level: 'info',
         surface: SURFACE,
@@ -1359,24 +1396,26 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
       return { status: 'failed', reason: 'no-account' };
     }
 
-    const client = getCalendarClient();
     let createdAccountId: string | null = null;
     try {
       let accountId: string;
       if (held) {
-        const existing = accounts.value.find((a) =>
-          isSameKnownAccount(a.accountEmail, held.accountEmail)
+        // Reuse an account only of the SAME provider: a credential never lands on
+        // another provider's record.
+        const existing = accounts.value.find(
+          (a) =>
+            a.provider === held.provider && isSameKnownAccount(a.accountEmail, held.accountEmail)
         );
         if (existing) {
           await updateCalendarViewAccount(existing.id, {
             refreshToken: held.refreshToken,
             grantedScopes: held.grantedScopes,
           });
-          client.invalidateConnection(existing.id);
+          clientFor(existing).invalidateConnection(existing.id);
           accountId = existing.id;
         } else {
           const created = await createCalendarViewAccount({
-            provider: 'google',
+            provider: held.provider,
             accountEmail: held.accountEmail ?? 'unknown',
             refreshToken: held.refreshToken,
             grantedScopes: held.grantedScopes,
@@ -1404,7 +1443,7 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
 
       if (held && pendingCredential.peek()?.id === held.id) {
         pendingCredential.clear();
-        client.invalidateConnection(held.id);
+        clientFor(held).invalidateConnection(held.id);
         logConsentOutcome('connected');
       }
       logChange('add');
@@ -1435,13 +1474,37 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
     }
   }
 
+  /**
+   * One viewed calendar by id, through the same unknown-provider guard as `rawCalendars`
+   * (#157): `null` when it is gone OR its account exists with a provider this build
+   * does not register. One whose account record is missing is returned, as before.
+   */
+  async function supportedViewedCalendarById(id: string): Promise<ViewedCalendar | null> {
+    const cal = await getViewedCalendarById(id);
+    if (!cal) return null;
+    const account = await getCalendarViewAccountById(cal.viewAccountId);
+    const supported =
+      supportedCalendarRecords([cal], 'viewed-calendar', () => account ?? undefined)[0] ?? null;
+    if (!supported) {
+      // The guard refused an existing record: say so at the decision point (the
+      // once-per-session skip log may already be spent).
+      logEvent({
+        level: 'warn',
+        surface: 'calendar-view',
+        message: 'viewed calendar left alone: its account is not supported by this build',
+        context: { action: 'viewed-calendar:unsupported' },
+      });
+    }
+    return supported;
+  }
+
   /** Change a viewed calendar's settings. "Show details" is refused for a free/busy calendar. */
   async function updateViewedCalendar(
     id: string,
     patch: ViewedCalendarSettingsPatch
   ): Promise<UpdateViewedCalendarResult> {
     try {
-      const cal = await getViewedCalendarById(id);
+      const cal = await supportedViewedCalendarById(id);
       if (!cal) {
         logGone('settings-change', 'not-found');
         showToast(
@@ -1494,9 +1557,11 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
    */
   async function removeViewedCalendar(id: string): Promise<RemoveViewedCalendarResult> {
     try {
-      const cal = await getViewedCalendarById(id);
+      const cal = await supportedViewedCalendarById(id);
       if (!cal) return { status: 'removed' };
-      const doomed = projectionList('viewedCalendars').filter(
+      // The guarded `rawCalendars` (#157), never the raw projection: a calendar of a
+      // newer build's provider is left alone (and `clientFor` below never meets it).
+      const doomed = rawCalendars.value.filter(
         (c) => c.id === id || c.calendarId === cal.calendarId
       );
       for (const record of doomed) {
@@ -1505,6 +1570,8 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
       }
       const affectedAccounts = new Set(doomed.map((c) => c.viewAccountId));
       for (const accountId of affectedAccounts) {
+        // Unfiltered on purpose (#157): a calendar of a newer build's provider can only
+        // keep an account, never remove one.
         const stillUsed = projectionList('viewedCalendars').some(
           (c) => c.viewAccountId === accountId
         );
@@ -1512,8 +1579,9 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
         const account = await getCalendarViewAccountById(accountId);
         if (!account) continue;
         await removeCalendarViewAccount(account.id);
-        getCalendarClient().invalidateConnection(account.id);
-        revokeCalendarGrantGuarded({
+        const provider = providerFor(account.provider);
+        provider.client().invalidateConnection(account.id);
+        provider.releaseCredential({
           refreshToken: account.refreshToken,
           accountEmail: account.accountEmail,
           trigger: 'disconnect',
@@ -1540,7 +1608,7 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
    * token first (guarded), as the sync reconnect does, because a whole-grant revoke
    * after the consent would kill the new one.
    *
-   * ⚠️ No `await` before `connectGoogleCalendar` (popup user activation).
+   * ⚠️ No `await` before `beginConsent` (popup user activation).
    */
   async function reconnectViewAccount(accountId: string): Promise<ViewReconnectResult> {
     if (!isFlagEnabled(FLAG)) {
@@ -1551,26 +1619,24 @@ export const useCalendarViewStore = defineStore('calendarView', () => {
       logGone('reconnect', 'no-account');
       return { status: 'failed', code: 'no_account', message: '' };
     }
-    const stage = shouldUseRedirectAuth() ? 'redirect' : 'popup';
+    const provider = providerFor(account.provider);
+    const auth = authFor(account.provider);
+    const stage = auth.usesRedirect() ? 'redirect' : 'popup';
     try {
-      revokeCalendarGrantGuarded({
+      provider.releaseCredential({
         refreshToken: account.refreshToken,
         accountEmail: account.accountEmail,
         trigger: 'reconnect',
         exceptId: accountId,
       });
-      if (stage === 'redirect') {
-        logConsentOutcome('redirecting', 'redirect');
-        await startCalendarRedirectAuth(
-          calendarReturnPath({ kind: 'view-reconnect', accountId }),
-          account.accountEmail,
-          'reconnect',
-          'view'
-        );
-        return { status: 'redirecting' };
-      }
-      const result = await connectGoogleCalendar({ loginHint: account.accountEmail, kind: 'view' });
-      return await applyViewReconnect(accountId, result, 'popup');
+      if (stage === 'redirect') logConsentOutcome('redirecting', 'redirect');
+      const result = await auth.beginConsent({
+        kind: 'view',
+        mode: 'reconnect',
+        loginHint: account.accountEmail,
+        returnPath: calendarReturnPath({ kind: 'view-reconnect', accountId }),
+      });
+      return await applyViewReconnect(account.provider, accountId, result, stage);
     } catch (e) {
       return unexpectedConsentFailure(stage, e);
     }
