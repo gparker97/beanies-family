@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { track, trackFeature, withAppInitiatedWrites } from '../plausible';
 import { markDemoSession, clearDemoSession } from '@/utils/reviewDemo';
+import { setReviewMomentHandler } from '@/utils/reviewMoments';
 
 /**
  * The reporting seam itself (#71). Every event in the app goes through `track()`,
@@ -109,6 +110,21 @@ describe('trackFeature()', () => {
 
     trackFeature({ id: 'user-made' }, 'todo');
     expect(plausible).toHaveBeenCalledOnce();
+  });
+
+  it('signals a store review moment on a reported create, never on a failure or an app write', async () => {
+    const moments: string[] = [];
+    setReviewMomentHandler((s) => moments.push(s));
+    try {
+      trackFeature({ id: 'a' }, 'recipe');
+      trackFeature(null, 'activity');
+      await withAppInitiatedWrites(async () => {
+        trackFeature({ id: 'machine-made' }, 'list');
+      });
+      expect(moments).toEqual(['recipe']);
+    } finally {
+      setReviewMomentHandler(null);
+    }
   });
 
   it('still reports non-adoption events inside a suppressed scope', async () => {

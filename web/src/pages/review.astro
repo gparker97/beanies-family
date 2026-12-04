@@ -1,0 +1,109 @@
+---
+// Stable short link that asks a reader to rate beanies.family, safe to share in Substack posts,
+// Discord and email. iPhone and iPad visitors land on the App Store's write-review sheet, Android
+// visitors on the Play listing (Play has no write-review deep link), and desktop sees the reason,
+// both badges and a QR code for this page.
+//
+// Phones go straight to the stores, never via /ios or /android, so a review tap records no
+// `store_tap` and cannot be mistaken for an install. The per-channel count is AppLinks' first-party
+// `landing` event (`loc: '/review'`), which install inference ignores. The destinations are
+// STORE_REVIEW_URL in packages/brand/nav.ts, shared with the app's Rate row.
+//
+// The head, analytics and phone redirect are the shared shell's (components/StoreChooserPage.astro).
+import QRCode from 'qrcode';
+import { SITE_URL, STORE_REVIEW_URL } from '@beanies/brand/nav';
+import StoreChooserPage from '../components/StoreChooserPage.astro';
+
+const REASON = 'reviews help other families find beanies.family, and greg reads every one.';
+
+// Built at build time, so the encoded URL cannot drift from the page and there is no committed
+// asset. Deep Slate on white, not Heritage Orange: orange on white (about 3.5:1) scans unreliably
+// on some phone cameras, and the white margin keeps it scannable on the dark ground. A throw
+// fails the build, which is what we want.
+const QR_URL = `${SITE_URL}/review?utm_source=qr&utm_medium=review-page`;
+const qrSvg = await QRCode.toString(QR_URL, {
+  type: 'svg',
+  margin: 2,
+  errorCorrectionLevel: 'M',
+  color: { dark: '#2C3E50', light: '#FFFFFF' },
+});
+const QR_SRC = `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`;
+---
+
+<StoreChooserPage
+  title="Rate beanies.family"
+  description={REASON}
+  path="/review"
+  redirectTo={STORE_REVIEW_URL}
+>
+  <h1>rate <span>beanies.family</span></h1>
+  <p class="reason">{REASON}</p>
+  <div class="badges">
+    <a
+      href={STORE_REVIEW_URL.ios}
+      rel="noopener"
+      data-cta="CTA: Review (iOS)"
+      data-cta-loc="review-page"
+      aria-label="Rate beanies.family on the App Store"
+    >
+      <img src="/badges/app-store.svg" alt="App Store" width="120" height="40" decoding="async" />
+    </a>
+    <a
+      href={STORE_REVIEW_URL.android}
+      rel="noopener"
+      data-cta="CTA: Review (Android)"
+      data-cta-loc="review-page"
+      aria-label="Rate beanies.family on Google Play"
+    >
+      <img src="/badges/google-play.svg" alt="Google Play" width="239" height="71" decoding="async" />
+    </a>
+  </div>
+  <figure class="qr">
+    <img
+      src={QR_SRC}
+      width="160"
+      height="160"
+      alt="scan with your iPhone to rate beanies.family in the App Store"
+    />
+    <figcaption class="muted">on an iPhone? scan this with your camera to rate us in the App Store.</figcaption>
+  </figure>
+</StoreChooserPage>
+
+<style>
+  .reason {
+    margin: 0;
+    max-width: 30rem;
+    line-height: 1.5;
+  }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+  }
+  .badges img {
+    display: block;
+    height: 46px;
+    width: auto;
+    transition: transform 0.15s ease;
+  }
+  .badges a:hover img {
+    transform: translateY(-2px);
+  }
+  .qr {
+    margin: 8px 0 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .qr img {
+    display: block;
+    border-radius: 12px;
+    background: #fff;
+  }
+  .qr figcaption {
+    margin: 0;
+  }
+</style>

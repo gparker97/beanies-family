@@ -13,6 +13,7 @@
 import { setActivePinia, createPinia } from 'pinia';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { reactive } from 'vue';
+import { setReviewMomentHandler } from '@/utils/reviewMoments';
 import type { Chore, ChoreMark, FamilyMember } from '@/types/models';
 import {
   choreStarterSet,
@@ -1288,6 +1289,14 @@ describe('Keep Parents Posted on a new chore follows the bean (notifyFor)', () =
 });
 
 describe('adding chores and copy: one batch each', () => {
+  // Real `trackFeature`; the seam's handler records what it was told.
+  const reviewMoments: string[] = [];
+  beforeEach(() => {
+    reviewMoments.length = 0;
+    setReviewMomentHandler((m) => reviewMoments.push(m));
+    return () => setReviewMomentHandler(null);
+  });
+
   it('addChores writes ONE batch with a chore PER BEAN, keyed to the set each row came from', async () => {
     await setup([]);
     const drafts = starterSetDrafts(choreStarterSet('school-morning')!, (k) => k);
@@ -1296,6 +1305,7 @@ describe('adding chores and copy: one batch each', () => {
     const items = writes.createChores.mock.calls[0]![0] as { input: Chore }[];
     expect(items).toHaveLength(drafts.length * 2);
     expect(result).toEqual({ added: items.length, skipped: 0 });
+    expect(reviewMoments).toEqual(['chore']); // feature_used + the store review moment
     // Each bean gets their own copy of every draft, never one shared chore.
     expect(items.filter((i) => i.input.assigneeIds[0] === 'kid')).toHaveLength(drafts.length);
     for (const { input } of items) {
@@ -1372,6 +1382,7 @@ describe('adding chores and copy: one batch each', () => {
     const result = await store.addChores(['kid'], [draft('Make bed')], 'mom');
     expect(writes.createChores).not.toHaveBeenCalled();
     expect(result).toEqual({ added: 0, skipped: 1 });
+    expect(reviewMoments).toEqual([]); // nothing added, nothing tracked
   });
 
   it('addChores refuses nobody living, no drafts, an untitled or a bad-block draft', async () => {

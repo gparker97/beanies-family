@@ -9,8 +9,10 @@ import MobileHamburgerMenu from '@/components/common/MobileHamburgerMenu.vue';
 import OfflineBanner from '@/components/common/OfflineBanner.vue';
 import FatalErrorOverlay from '@/components/common/FatalErrorOverlay.vue';
 import InstallPrompt from '@/components/common/InstallPrompt.vue';
+import StoreReviewCard from '@/components/common/StoreReviewCard.vue';
 import { usePwaUpdater, PWA_POST_UPDATE_ROUTE_KEY } from '@/composables/usePwaUpdater';
 import { useAppUpdate } from '@/composables/useAppUpdate';
+import { useStoreReviewAsk } from '@/composables/useStoreReviewAsk';
 import { useInitWatchdog } from '@/composables/useInitWatchdog';
 import { usePassphraseNudge } from '@/composables/usePassphraseNudge';
 import { installNativeAuthListener } from '@/services/google/googleAuth';
@@ -2007,6 +2009,8 @@ usePwaUpdater();
 // per platform. `useAppUpdate` still CHECKS the floor on web (no prompt) so it
 // is persisted for the KDF write gate (ADR-041).
 useAppUpdate();
+// The store review ask after a good moment (native only; a no-op on web).
+useStoreReviewAsk();
 // A legacy-shaped passphrase unlock (ADR-041) arms a one-time toast; this is its trigger,
 // fired once a member signs in. Mounted once here; RecoverySettings reads the hint state.
 usePassphraseNudge();
@@ -2313,6 +2317,7 @@ watch(
            activeReconnectPrompt; the !needsAuth gate matches the old Drive toast. -->
       <UnifiedReconnectToast v-if="!authStore.needsAuth" />
       <InstallPrompt />
+      <StoreReviewCard />
     </div>
 
     <!-- Background sync progress bar (cache-first loading) -->

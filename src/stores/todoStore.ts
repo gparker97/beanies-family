@@ -60,6 +60,7 @@ import { resolveTodoRule } from '@/services/recurrence/adapters';
 import { ruleKey } from '@/services/recurrence/cadence';
 import { createChangeGate } from '@/services/telemetry/emitPolicy';
 import { trackFeature } from '@/services/analytics/plausible';
+import { signalReviewMoment } from '@/utils/reviewMoments';
 import { logEvent } from '@/services/telemetry/logEvent';
 import { useActivityStore } from '@/stores/activityStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -650,6 +651,7 @@ export const useTodoStore = defineStore('todos', () => {
       if (result) {
         logHintCompleted(existing);
         if (isRepeating(existing)) logRolled(existing, 'series-ended', 0);
+        signalReviewMoment('todo-done');
         celebrate('goal-reached', {
           onUndo: () => {
             updateTodo(id, {
@@ -734,6 +736,7 @@ export const useTodoStore = defineStore('todos', () => {
     if (!result) return null; // `updateTodo` has toasted + reported
     logRolled(existing, outcome, roll.trimmed);
     if (outcome === 'done') {
+      signalReviewMoment('todo-done');
       celebrate('goal-reached', {
         onUndo: () => {
           void updateTodo(existing.id, rollUndoPatch(existing));

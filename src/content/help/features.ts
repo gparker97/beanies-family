@@ -3058,7 +3058,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
       'Tell us how beanies.family is treating your family — a quick score and a few words go straight to the people building it.',
     icon: '\u{1F4AC}',
     readTime: 2,
-    updatedDate: '2026-07-09',
+    updatedDate: '2026-12-04',
     sections: [
       {
         type: 'paragraph',
@@ -3096,6 +3096,31 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
         type: 'paragraph',
         content:
           'Prefer not to be prompted? Turn it off any time in <strong>Settings → Occasional feedback prompt</strong>. The <strong>Share feedback</strong> menu entry stays available whenever you do want to reach us.',
+      },
+      {
+        type: 'heading',
+        content: 'Rating beanies.family in the app stores',
+        level: 2,
+        id: 'rate',
+      },
+      {
+        type: 'paragraph',
+        content:
+          'If beanies.family is working well for your family, a review in the app store is one of the best ways for other families to find it. It is entirely up to you, and nothing in the app depends on it.',
+      },
+      {
+        type: 'list',
+        content: '',
+        items: [
+          '<strong>Any time:</strong> tap <strong>Rate beanies.family</strong> in <strong>Settings</strong>, just under the feedback prompt switch. On iPhone it opens the App Store review screen, on Android it opens the Google Play listing, and on the web it opens a page that links to both stores.',
+          '<strong>After you send feedback:</strong> the thank-you screen also has a rate link.',
+          '<strong>An occasional ask:</strong> after something good happens, the app may gently ask. On iPhone this is Apple’s own rating window; on Android it is a small card with <strong>Rate</strong> and <strong>Not now</strong>.',
+        ],
+      },
+      {
+        type: 'paragraph',
+        content:
+          'The ask is rare (at most every couple of months on a device), never appears right when the app opens, and never lands close to the feedback prompt.',
       },
       {
         type: 'heading',

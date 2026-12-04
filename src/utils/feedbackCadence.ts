@@ -33,8 +33,11 @@ export const DEFAULT_FEEDBACK_CADENCE: FeedbackCadenceConfig = {
   intervalMs: FEEDBACK_INTERVAL_MS,
 };
 
-/** Parse an ISO string to epoch ms; returns null for missing / unparseable input. */
-function parseMs(iso: string | undefined): number | null {
+/**
+ * Parse an ISO string to epoch ms; returns null for missing / unparseable input.
+ * Exported for `storeReviewCadence.ts`, which reads the same family-scoped stamps.
+ */
+export function parseMs(iso: string | undefined): number | null {
   if (!iso) return null;
   const ms = Date.parse(iso);
   return Number.isNaN(ms) ? null : ms;

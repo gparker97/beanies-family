@@ -4,8 +4,9 @@
 // beanies.family/android so the destination can be rotated here — a small web
 // deploy — without touching the app.
 //
-// This page is also the SINGLE PATH to the store (badges, pins, print collateral and /download's
-// phone redirect all land here), so it records the first-party `store_tap` event and builds the
+// This page is also the SINGLE PATH to the store for installs (badges, pins, print collateral and
+// /download's phone redirect all land here; /review links to the store's review screen directly
+// and records no `store_tap`), so it records the first-party `store_tap` event and builds the
 // final store URL with the visitor's campaign tag (`lib/storeRedirect.ts`; see
 // docs/plans/2026-10-03-marketing-events-ledger-inferred-attribution.md). The meta refresh lives
 // in <noscript> (plus a 2s fallback meta) so it cannot navigate away before the script has queued the beacon.

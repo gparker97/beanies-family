@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-04
+
+### Added
+
+- A beanies.family/review link now opens the right store's review page; on a desktop it shows both stores and a QR code.
+- beanies.family can now be rated from inside the app: a "Rate beanies.family" row in Settings, a link on the feedback thank-you screen, and an occasional, rare ask in the iPhone and Android apps.
+
 ## 2026-12-03
 
 ### Added

@@ -1,0 +1,157 @@
+---
+/**
+ * The standalone shell behind /download and /review: one stable, shareable URL that sends a phone
+ * straight to the right store and shows desktop (and unknown devices) the page's own body, passed
+ * in the default slot.
+ *
+ * Redirects are done in JS (no meta-refresh) because desktop should NOT redirect: it should see
+ * the page. The rule (which target, and when `location.search` is carried) lives in
+ * `lib/storeChooser.ts`. /download's targets are /ios and /android, the single path to the store
+ * for installs (they record the `store_tap` event and build the tagged store URL). /review's
+ * targets are the stores' review screens, reached directly, so a review tap never records a
+ * `store_tap`.
+ *
+ * Deliberately a minimal standalone page (NOT BaseLayout): no nav/footer.
+ */
+import { SITE_URL } from '@beanies/brand/nav';
+import AppLinks from './AppLinks.astro';
+import type { StoreTargets } from '../lib/storeChooser';
+
+interface Props {
+  /** The tab title, and the social card's title. */
+  title: string;
+  /** The meta description, and the social card's description. */
+  description: string;
+  /** This page's own path (`/download`), for the social card's URL. */
+  path: string;
+  /** Where a phone goes: root-relative (carries `location.search`) or an absolute store URL (never). */
+  redirectTo: StoreTargets;
+}
+
+const { title, description, path, redirectTo } = Astro.props;
+const OG_IMAGE = new URL('/brand/og-default.png', SITE_URL).toString();
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <!-- This page is standalone (no BaseLayout), so its social card is
+         declared by hand. The link is printed on QR codes and shared
+         directly, so without these it previews as a bare URL. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={new URL(path, SITE_URL).toString()} />
+    <meta property="og:image" content={OG_IMAGE} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="the beanies family, hugging" />
+    <meta property="og:site_name" content="beanies.family" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={OG_IMAGE} />
+    <meta name="twitter:image:alt" content="the beanies family, hugging" />
+    <!-- Global, not scoped: the elements these style (h1, .muted) are rendered by the page
+         through the slot, outside this component's scope. Page-specific styles stay in the page. -->
+    <style is:global>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 20px;
+        background: #f8f9fa;
+        color: #2c3e50;
+        font-family: Outfit, system-ui, sans-serif;
+        text-align: center;
+        padding: 24px;
+      }
+      h1 {
+        font-size: 1.4rem;
+        margin: 0;
+      }
+      h1 span {
+        color: #f15d22;
+      }
+      .muted {
+        color: #6b7a89;
+        font-size: 0.9rem;
+      }
+      /* The CIG dark ground, ink and Heritage Orange lift (packages/brand/theme.css), as in
+         ForwardPage.astro, plus ink-soft for the muted line (#6b7a89 is about 3.7:1 on the
+         dark ground). */
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #151e27;
+          color: #f2f5f7;
+        }
+        a,
+        h1 span {
+          color: #ff8b5e;
+        }
+        .muted {
+          color: #c3ced6;
+        }
+      }
+    </style>
+    <!-- Plausible + the CTA listener (in <AppLinks />). This page is deliberately standalone
+         (no BaseLayout), which meant it carried NO analytics at all, so the store buttons that
+         are the page's entire purpose were invisible. Same event names as the homepage badges,
+         with a different `location`, so the placements can be compared. -->
+    <script is:inline async src="https://plausible.io/js/pa-3pxexgz2YF03NyMDucQKN.js"></script>
+    <script is:inline>
+      ((window.plausible =
+        window.plausible ||
+        function () {
+          (plausible.q = plausible.q || []).push(arguments);
+        }),
+        (plausible.init = plausible.init || function (i) { plausible.o = i || {}; }));
+      plausible.init();
+    </script>
+    <AppLinks />
+  </head>
+  <body data-ios={redirectTo.ios} data-android={redirectTo.android}>
+    <!-- The redirect targets travel on the body, so the module script and the inline fallback
+         read one transport (no define:vars). -->
+    <slot />
+    <!-- Bundled module script below, NOT `is:inline`, on purpose: an inline script runs during
+         parsing, before AppLinks' module script, so the phone redirect would leave the page before
+         the `landing` beacon was sent (and /ios would then see a same-origin referrer and send
+         none). Module scripts run in document order, and AppLinks (in the head) already sends the
+         landing, so this one only redirects. -->
+    <!-- Fallback if the bundled module never loads (stale CDN chunk, blocked script): after 2s,
+         send phones on unless the module already redirected. It repeats chooserTarget()'s rule
+         (lib/storeChooser.ts) because an inline script cannot import; change both together. -->
+    <script is:inline>
+      setTimeout(function () {
+        if (window.__beaniesStoreRedirected) return;
+        var d = document.body.dataset;
+        var ua = navigator.userAgent || '';
+        var t = /iPhone|iPad|iPod/i.test(ua) ? d.ios : /Android/i.test(ua) ? d.android : null;
+        if (!t) return;
+        location.replace(t.charAt(0) === '/' && t.charAt(1) !== '/' ? t + location.search : t);
+      }, 2000);
+    </script>
+    <script>
+      // On a phone, skip the page and go straight to the store (or our /ios, /android pages).
+      import { chooserTarget } from '../lib/storeChooser';
+
+      const { ios, android } = document.body.dataset;
+      const target =
+        ios && android ? chooserTarget(navigator.userAgent || '', { ios, android }, location.search) : null;
+      if (target) {
+        (window as unknown as { __beaniesStoreRedirected?: boolean }).__beaniesStoreRedirected = true;
+        location.replace(target);
+      }
+      // Desktop / unknown: leave the page visible.
+    </script>
+  </body>
+</html>

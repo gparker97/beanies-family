@@ -28,5 +28,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(BiometricKeystorePlugin())
         bridge?.registerPluginInstance(ShareIntentPlugin())
         bridge?.registerPluginInstance(WidgetBridgePlugin())
+        // Deliberately iOS-only: Android shows its own review card, so MainActivity.java has no counterpart.
+        bridge?.registerPluginInstance(StoreReviewPlugin())
     }
 }

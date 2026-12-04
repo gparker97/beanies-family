@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { wrapAsync } from '@/composables/useStoreActions';
 import * as repo from '@/services/automerge/repositories/favoriteRepository';
 import type { FavoriteItem } from '@/types/models';
+import { trackFeature } from '@/services/analytics/plausible';
 
 type CreateInput = Omit<FavoriteItem, 'id' | 'createdAt' | 'updatedAt'>;
 type UpdateInput = Partial<CreateInput>;
@@ -28,7 +29,7 @@ export const useFavoritesStore = defineStore('favorites', () => {
       favorites.value = [...favorites.value, created];
       return created;
     });
-    return result ?? null;
+    return trackFeature(result ?? null, 'favorite');
   }
 
   async function updateFavorite(id: string, input: UpdateInput): Promise<FavoriteItem | null> {

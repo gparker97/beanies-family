@@ -1227,6 +1227,14 @@ const STRING_DEFS = {
   },
   'feedback.thanks.discordCta': { en: 'Join Us on Discord', beanie: 'join us on discord' },
   'feedback.thanks.dismiss': { en: 'No thanks, maybe later', beanie: 'no thanks, maybe later' },
+  'storeReview.reason': {
+    en: 'Reviews help other families find beanies.family, and greg reads every one.',
+    beanie: 'reviews help other families find beanies.family, and greg reads every one.',
+  },
+  'storeReview.title': { en: 'Rate beanies.family', beanie: 'rate beanies.family' },
+  'storeReview.rate': { en: 'Rate', beanie: 'rate' },
+  'storeReview.notNow': { en: 'Not now', beanie: 'not now' },
+  'storeReview.cardTitle': { en: 'A small favor', beanie: 'a small favor, my beanie friend' },
   'feedback.settings.toggleLabel': {
     en: 'Occasional Feedback Prompt',
     beanie: 'occasional feedback prompt',

@@ -44,6 +44,7 @@ import { registerLoadMaintenance, storesAuthoritative } from '@/services/automer
 import * as repo from '@/services/automerge/repositories/choreRepository';
 import type { CreateChoreInput } from '@/services/automerge/repositories/choreRepository';
 import { reportError } from '@/utils/errorReporter';
+import { trackFeature } from '@/services/analytics/plausible';
 import { takeAutoWrite } from '@/utils/autoWriteBudget';
 import { clockVerdict, createSweepClock, CHORE_MARK_SWEEP_KEY } from '@/utils/cycleSweepClock';
 import { generateUUID } from '@/utils/id';
@@ -1082,7 +1083,10 @@ export const useChoreStore = defineStore('chores', () => {
     });
     if (skipped > 0) log('info', 'chores-add-skipped', { count: skipped });
     if ((opts.edited ?? 0) > 0) log('info', 'chores-add-edited', { count: opts.edited });
-    return { added: pending.length, skipped };
+    const batch: ChoreBatchResult = { added: pending.length, skipped };
+    // Adoption (and a store review moment) only when something was actually added.
+    trackFeature(batch.added > 0 ? batch : null, 'chore');
+    return batch;
   }
 
   /**

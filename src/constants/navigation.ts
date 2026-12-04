@@ -92,6 +92,13 @@ export const POD_ANCHOR_SRC = '/brand/beanies_family_hugging_transparent_64x64.p
  */
 export const PLANNER_ROUTE_NAME = 'Activities';
 
+/**
+ * The beanie wall's route name (`/wall` in `router/index.ts`). The wall is a shared kiosk, so
+ * several checks ask "are we on the wall?" (orientation lock, the calendar health toast, the
+ * store review ask). They all read this, so a rename cannot silently disable one of them.
+ */
+export const WALL_ROUTE_NAME = 'BeanieWall';
+
 /** Sidebar/drawer accordion sections, in display order (the phone tab order). */
 export const NAV_SECTIONS: NavSectionDef[] = [
   {

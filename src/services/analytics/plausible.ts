@@ -14,6 +14,7 @@ import { features } from '@/config/features';
 import { getPlatform } from '@/services/sync/capabilities';
 import { isDemoSession } from '@/utils/reviewDemo';
 import { logEvent } from '@/services/telemetry/logEvent';
+import { signalReviewMoment } from '@/utils/reviewMoments';
 import { NON_UTM_ATTRIBUTION_KEYS, PLAUSIBLE_ATTRIBUTION_KEYS } from '@beanies/brand/attribution';
 
 /**
@@ -80,7 +81,12 @@ export type FeatureName =
   | 'photo'
   | 'medication'
   | 'emergency_contact'
-  | 'saying';
+  | 'saying'
+  | 'favorite'
+  | 'member_note'
+  // `choreStore.addChores`: the Add Chores sheet and a starter set added in the bean editor
+  // (both "adding a set of chores"), not single-chore edits or copies.
+  | 'chore';
 
 /**
  * Bounded prop KEYS (values stay free-form) so Plausible's property namespace
@@ -160,7 +166,12 @@ export function track(
  */
 export function trackFeature<T>(result: T, feature: FeatureName): T {
   if (appInitiatedDepth > 0) return result;
-  if (result !== undefined && result !== null) track('feature_used', { props: { feature } });
+  if (result !== undefined && result !== null) {
+    track('feature_used', { props: { feature } });
+    // The store review ask's "good moment" (plan 2026-12-04). The handler decides which
+    // features count; analytics stays unaware. Never throws (the seam contains its handler).
+    signalReviewMoment(feature);
+  }
   return result;
 }
 

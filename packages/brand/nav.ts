@@ -61,3 +61,16 @@ export const STORE_URL = {
   ios: 'https://apps.apple.com/app/id6798513944',
   android: 'https://play.google.com/store/apps/details?id=family.beanies.app',
 } as const satisfies Record<'ios' | 'android', string>;
+
+/**
+ * Where a "rate beanies.family" link lands, per store. Apple's
+ * `?action=write-review` opens the App Store app straight on the write-review
+ * sheet; Play has no write-review deep link, so Android gets the listing.
+ * Shared by the marketing site's /review page and the app's Rate row, thank-you
+ * link and Android review card, so no review URL is spelled twice. Never append
+ * a query string to these (it would corrupt Apple's `?action=` parameter).
+ */
+export const STORE_REVIEW_URL = {
+  ios: `${STORE_URL.ios}?action=write-review`,
+  android: STORE_URL.android,
+} as const satisfies Record<'ios' | 'android', string>;

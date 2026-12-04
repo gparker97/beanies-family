@@ -6,10 +6,13 @@ import { ref, nextTick } from 'vue';
 const isOpen = ref(false);
 const closeMock = vi.fn(() => {
   isOpen.value = false;
+  pickScore.value = 9;
 });
 const submitMock = vi.fn();
 const recordMock = vi.fn();
 const openDiscordMock = vi.fn();
+const pickScore = ref(9);
+const openStoreReviewMock = vi.fn();
 
 vi.mock('@/composables/useTranslation', () => ({
   useTranslation: () => ({ t: (k: string) => k }),
@@ -25,6 +28,10 @@ vi.mock('@/utils/feedbackSubmit', () => ({
 }));
 vi.mock('@/utils/discord', () => ({
   openDiscord: (...a: unknown[]) => openDiscordMock(...a),
+}));
+
+vi.mock('@/utils/storeReview', () => ({
+  openStoreReview: (...a: unknown[]) => openStoreReviewMock(...a),
 }));
 
 import FeedbackModal from '@/components/feedback/FeedbackModal.vue';
@@ -46,7 +53,8 @@ const BaseModalStub = {
 const NpsScaleStub = {
   props: ['modelValue'],
   emits: ['update:modelValue'],
-  template: `<button class="pick" @click="$emit('update:modelValue', 9)">pick</button>`,
+  setup: () => ({ score: pickScore }),
+  template: `<button class="pick" @click="$emit('update:modelValue', score)">pick</button>`,
 };
 // Passthrough so revealed content (checkbox, contact) is queryable; keeps `show` for assertions.
 const ConditionalSectionStub = {
@@ -131,6 +139,29 @@ describe('FeedbackModal', () => {
     const discordBtn = w.find('.thanks-modal button');
     await discordBtn.trigger('click');
     expect(openDiscordMock).toHaveBeenCalledWith('feedback');
+    expect(closeMock).toHaveBeenCalled();
+  });
+
+  it.each([0, 7, 10])('shows the rate link on the thanks view for score %i', async (score) => {
+    const w = mountModal();
+    isOpen.value = true;
+    await nextTick();
+    pickScore.value = score;
+    await w.find('.pick').trigger('click');
+    await w.find('.do-save').trigger('click');
+    expect(w.find('[data-testid="store-review-link"]').exists()).toBe(true);
+    // Discord stays the first button.
+    expect(w.find('.thanks-modal button').attributes('data-testid')).toBeUndefined();
+  });
+
+  it('the rate link opens the store review with the feedback surface and closes', async () => {
+    const w = mountModal();
+    isOpen.value = true;
+    await nextTick();
+    await w.find('.pick').trigger('click');
+    await w.find('.do-save').trigger('click');
+    await w.find('[data-testid="store-review-link"]').trigger('click');
+    expect(openStoreReviewMock).toHaveBeenCalledWith('feedback');
     expect(closeMock).toHaveBeenCalled();
   });
 

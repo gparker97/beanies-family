@@ -1,8 +1,9 @@
 /**
  * The /ios and /android redirect pages' one script (docs/plans/2026-10-03-marketing-events-
- * ledger-inferred-attribution.md, Section C). Those pages are the single path to the stores:
- * the badges, pins, print collateral and /download's phone redirect all land here, so the
- * `store_tap` event is recorded here, once per tap, and nowhere else.
+ * ledger-inferred-attribution.md, Section C). Those pages are the single path to the store for
+ * installs: the badges, pins, print collateral and /download's phone redirect all land here, so
+ * the `store_tap` event is recorded here, once per tap, and nowhere else. /review links to the
+ * store's review screen directly and records no `store_tap`.
  */
 import { toSearchParams, type Attribution } from '@beanies/brand/attribution';
 import { STORE_URL } from '@beanies/brand/nav';

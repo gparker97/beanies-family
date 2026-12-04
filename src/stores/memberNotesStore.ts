@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { wrapAsync } from '@/composables/useStoreActions';
 import * as repo from '@/services/automerge/repositories/memberNoteRepository';
 import type { MemberNote } from '@/types/models';
+import { trackFeature } from '@/services/analytics/plausible';
 
 type CreateInput = Omit<MemberNote, 'id' | 'createdAt' | 'updatedAt'>;
 type UpdateInput = Partial<CreateInput>;
@@ -28,7 +29,7 @@ export const useMemberNotesStore = defineStore('memberNotes', () => {
       notes.value = [...notes.value, created];
       return created;
     });
-    return result ?? null;
+    return trackFeature(result ?? null, 'member_note');
   }
 
   async function updateMemberNote(id: string, input: UpdateInput): Promise<MemberNote | null> {

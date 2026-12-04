@@ -56,6 +56,10 @@ vi.mock('@/composables/useToast', () => ({ showToast: showToastMock }));
 
 vi.mock('@/composables/useCelebration', () => ({ celebrate: vi.fn() }));
 
+// The store review ask's to-do moment, signalled beside every completion celebration.
+const { signalReviewMomentMock } = vi.hoisted(() => ({ signalReviewMomentMock: vi.fn() }));
+vi.mock('@/utils/reviewMoments', () => ({ signalReviewMoment: signalReviewMomentMock }));
+
 // `discardTodo` records a dismissed hint's key in the family settings.
 const { recordDismissedHint, forgetDismissedHint } = vi.hoisted(() => ({
   recordDismissedHint: vi.fn(),
@@ -181,10 +185,12 @@ describe('todoStore — someday lane', () => {
       ...(input as Partial<TodoItem>),
     }));
 
+    signalReviewMomentMock.mockClear();
     await store.toggleComplete('t', 'm-1');
 
     const call = vi.mocked(todoRepo.updateTodo).mock.calls[0]![1] as Partial<TodoItem>;
     expect(call.completed).toBe(true);
+    expect(signalReviewMomentMock).toHaveBeenCalledExactlyOnceWith('todo-done');
     expect('someday' in call).toBe(false); // toggleComplete doesn't touch `someday`
     expect(store.completedTodos.map((t) => t.id)).toEqual(['t']);
     expect(store.completedTodos[0]!.someday).toBe(true);
@@ -716,6 +722,7 @@ describe('todoStore: repeating to-dos (#123)', () => {
     expect(result?.completed).toBe(false);
     expect(result?.dueDate).toBe('2026-10-21');
     expect(celebrate).toHaveBeenCalledTimes(1);
+    expect(signalReviewMomentMock).toHaveBeenCalledWith('todo-done');
     expect(recurrenceEvents('rolled')[0]?.context).toEqual({
       recur_surface: 'todo',
       recur_outcome: 'done',

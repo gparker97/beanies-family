@@ -24,6 +24,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { submitFeedback } from '@/utils/feedbackSubmit';
 import { npsBand } from '@/utils/feedbackCadence';
 import { openDiscord } from '@/utils/discord';
+import { openStoreReview } from '@/utils/storeReview';
 
 const { t } = useTranslation();
 const settingsStore = useSettingsStore();
@@ -100,6 +101,11 @@ function handleSave(): void {
   } finally {
     isSubmitting.value = false;
   }
+}
+
+function handleRate(): void {
+  openStoreReview('feedback');
+  close();
 }
 
 function handleDiscord(): void {
@@ -214,6 +220,19 @@ function handleDiscord(): void {
       >
         <span aria-hidden="true">💬</span> {{ t('feedback.thanks.discordCta') }}
       </button>
+      <div class="space-y-1">
+        <button
+          type="button"
+          data-testid="store-review-link"
+          class="font-outfit text-primary-500 dark:text-accent-lift block w-full text-sm font-semibold underline underline-offset-2"
+          @click="handleRate"
+        >
+          {{ t('storeReview.title') }}
+        </button>
+        <p class="text-secondary-400 dark:text-ink-soft text-xs">
+          {{ t('storeReview.reason') }}
+        </p>
+      </div>
       <button
         type="button"
         class="dark:text-ink-soft block w-full text-xs text-[color:rgba(44,62,80,0.5)] underline underline-offset-2"

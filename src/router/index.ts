@@ -15,7 +15,7 @@ import { showToast } from '@/composables/useToast';
 import { reportError } from '@/utils/errorReporter';
 import { logEvent } from '@/services/telemetry';
 import { QUICK_ADD_CONTEXT_KEYS } from '@/constants/quickAddItems';
-import { PLANNER_ROUTE_NAME } from '@/constants/navigation';
+import { PLANNER_ROUTE_NAME, WALL_ROUTE_NAME } from '@/constants/navigation';
 import { isFlagEnabled, type DevFlag } from '@/config/flags';
 import { isPlanPageReachable } from '@/services/billing/pricingGate';
 import { tryRecoverChunkLoad } from '@/utils/hardReload';
@@ -318,7 +318,7 @@ const routes: RouteRecordRaw[] = [
     // The beanie wall: chrome-free by design (no sidebar, header or bottom nav)
     // so a mounted tablet shows the family's week, not the app's furniture.
     path: '/wall',
-    name: 'BeanieWall',
+    name: WALL_ROUTE_NAME,
     component: () => import('@/pages/BeanieWallPage.vue'),
     meta: {
       titleKey: 'wall.name',
@@ -630,7 +630,7 @@ export function getWallReturnPath(): string {
 }
 
 router.beforeEach((to, from) => {
-  if (to.name === 'BeanieWall' && from.name && from.name !== 'BeanieWall') {
+  if (to.name === WALL_ROUTE_NAME && from.name && from.name !== WALL_ROUTE_NAME) {
     wallReturnPath = from.fullPath;
   }
 });
@@ -677,7 +677,7 @@ router.afterEach((to, from) => {
   // the ~100% who never enable the wall — which is exactly the regression
   // (manifest orientation overriding the user's rotation lock) that made us
   // choose release/restore over lock-at-boot in the first place.
-  if (from.name === 'BeanieWall' && to.name !== 'BeanieWall') restoreWallOrientation();
+  if (from.name === WALL_ROUTE_NAME && to.name !== WALL_ROUTE_NAME) restoreWallOrientation();
 });
 
 // Auto-recover from stale-chunk failures after a deploy. The PWA's

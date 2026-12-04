@@ -14,6 +14,7 @@ import ChangePasswordSettings from '@/components/settings/ChangePasswordSettings
 import ProfileHeader from '@/components/settings/ProfileHeader.vue';
 import SettingsCard from '@/components/settings/SettingsCard.vue';
 import { openDiscord } from '@/utils/discord';
+import { openStoreReview } from '@/utils/storeReview';
 import SettingToggleRow from '@/components/settings/SettingToggleRow.vue';
 import AiSettings from '@/components/settings/AiSettings.vue';
 import CalendarSyncSettings from '@/components/settings/CalendarSyncSettings.vue';
@@ -2115,12 +2116,36 @@ async function handleDeleteFamilyClick() {
         <!-- #45: periodic feedback prompt. ON = prompt enabled (maps to feedbackOptOut = !v).
              The store toasts + reverts on failure, so the handler can swallow. -->
         <SettingToggleRow
+          divider
           testid="feedback-prompt-toggle"
           :title="t('feedback.settings.toggleLabel')"
           :hint="t('feedback.settings.toggleHint')"
           :model-value="!settingsStore.feedbackOptOut"
           @update:model-value="(v) => settingsStore.setFeedbackOptOut(!v).catch(() => {})"
         />
+        <!-- Store review: a plain action row (same typography as SettingToggleRow). -->
+        <button
+          type="button"
+          data-testid="store-review-row"
+          class="flex w-full items-center justify-between gap-3 py-3.5 text-left"
+          @click="openStoreReview('settings')"
+        >
+          <span>
+            <span
+              class="font-outfit dark:text-ink block text-sm font-semibold text-[var(--deep-slate)]"
+            >
+              {{ t('storeReview.title') }}
+            </span>
+            <span class="dark:text-ink-faint text-secondary-400 block text-xs leading-snug">
+              {{ t('storeReview.reason') }}
+            </span>
+          </span>
+          <span
+            class="font-outfit text-primary-500 dark:text-accent-lift flex-shrink-0 text-sm font-semibold"
+          >
+            {{ t('storeReview.rate') }}
+          </span>
+        </button>
       </div>
     </div>
 

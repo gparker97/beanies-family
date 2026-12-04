@@ -11,6 +11,11 @@ import { ref } from 'vue';
 import { reportError } from '@/utils/errorReporter';
 import { decideFeedbackPrompt } from '@/utils/feedbackCadence';
 import { claimInterruption } from '@/composables/useSessionInterruption';
+import { logEvent } from '@/services/telemetry/logEvent';
+// The device state and the pure gap check only, never `useStoreReviewAsk`: the feedback popup
+// must not pull the review orchestrator (router, plugin, stores) into its graph.
+import { loadStoreReviewState } from '@/utils/storeReviewState';
+import { withinPromptGap } from '@/utils/storeReviewCadence';
 
 export type FeedbackSource = 'nav' | 'auto';
 
@@ -51,6 +56,18 @@ function maybeAutoPromptFeedback(settingsStore: {
       Date.now()
     );
     if (!due) return;
+    // Never within 7 days of this device's store review ask, whatever was answered (and the
+    // review side refuses within 7 days of this popup). Checked only once the popup is due, so
+    // the skip is logged only when it would otherwise have opened.
+    if (withinPromptGap(loadStoreReviewState().lastAskedAt, Date.now())) {
+      logEvent({
+        level: 'debug',
+        surface: 'feedback-auto-prompt',
+        message: 'skipped',
+        context: { action: 'skip', detail: 'store-review-gap' },
+      });
+      return;
+    }
     if (!claimInterruption('feedback')) return;
     void settingsStore.recordFeedbackPrompted();
     openFeedback('auto');

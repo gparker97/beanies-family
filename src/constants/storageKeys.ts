@@ -70,4 +70,9 @@ export const STORAGE_KEYS = {
   /** #141: the phone month grid's density (`faces` | `bars` | `titles`). Device-local;
    *  not read by the `index.html` bootstrap. */
   PHONE_MONTH_DENSITY: 'beanies:phoneMonthDensity',
+  /** Store review ask (plan 2026-12-04): this device's last ask stamp plus the open-day streak
+   *  and today's to-do counter (`utils/storeReviewState.ts`). Per device on purpose: each
+   *  person rates from their own store account. Device-local, never in the pod; not read by
+   *  the `index.html` bootstrap. */
+  STORE_REVIEW: 'beanies:store-review',
 } as const;

@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted } from 'vue';
 import { usePWA } from '@/composables/usePWA';
 import { useTranslation } from '@/composables/useTranslation';
+import BottomPromptCard from '@/components/common/BottomPromptCard.vue';
 import { claimInterruption } from '@/composables/useSessionInterruption';
 
 const { canInstall, isInstalled, isDismissed, installApp, dismissInstallPrompt } = usePWA();
@@ -37,55 +38,15 @@ function handleDismiss() {
 </script>
 
 <template>
-  <Transition
-    enter-active-class="transition-all duration-300 ease-out"
-    enter-from-class="translate-y-full opacity-0"
-    enter-to-class="translate-y-0 opacity-100"
-    leave-active-class="transition-all duration-200 ease-in"
-    leave-from-class="translate-y-0 opacity-100"
-    leave-to-class="translate-y-full opacity-0"
-  >
-    <div
-      v-if="showPrompt"
-      class="dark:border-line dark:bg-surface-raised w-[calc(100vw-2rem)] max-w-md rounded-xl border border-gray-200 bg-white p-4 shadow-lg md:w-auto"
-      role="alert"
-    >
-      <div class="flex items-start gap-3">
-        <img
-          src="/brand/beanies_impact_bullet_transparent_192x192.png"
-          alt=""
-          class="h-10 w-10 flex-shrink-0"
-        />
-        <div class="min-w-0 flex-1">
-          <p class="dark:text-ink font-semibold text-gray-900">
-            {{ t('pwa.installTitle') }}
-          </p>
-          <p class="dark:text-ink-soft mt-0.5 text-sm text-gray-500">
-            {{ t('pwa.installDescription') }}
-          </p>
-          <div class="mt-3 flex gap-2">
-            <button
-              class="bg-primary-500 hover:bg-primary-600 rounded-lg px-4 py-1.5 text-sm font-medium text-white transition-colors"
-              @click="handleInstall"
-            >
-              {{ t('pwa.installButton') }}
-            </button>
-            <button
-              class="dark:text-ink-soft dark:hover:text-ink rounded-lg px-3 py-1.5 text-sm text-gray-500 transition-colors hover:text-gray-700"
-              @click="handleDismiss"
-            >
-              {{ t('pwa.installDismiss') }}
-            </button>
-          </div>
-        </div>
-        <button
-          class="dark:hover:text-ink-soft flex-shrink-0 text-gray-400 transition-colors hover:text-gray-600"
-          :aria-label="t('action.close')"
-          @click="handleDismiss"
-        >
-          &#x2715;
-        </button>
-      </div>
-    </div>
-  </Transition>
+  <BottomPromptCard
+    :open="showPrompt"
+    image-src="/brand/beanies_impact_bullet_transparent_192x192.png"
+    :title="t('pwa.installTitle')"
+    :body="t('pwa.installDescription')"
+    :primary-label="t('pwa.installButton')"
+    :secondary-label="t('pwa.installDismiss')"
+    @primary="handleInstall"
+    @secondary="handleDismiss"
+    @close="handleDismiss"
+  />
 </template>

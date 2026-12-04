@@ -31,9 +31,9 @@ import { useTranslation } from '@/composables/useTranslation';
 import { showToast } from '@/composables/useToast';
 import { reportError } from '@/utils/errorReporter';
 import { CALENDAR_SYNC_OPEN } from '@/constants/settingsDeepLinks';
+import { WALL_ROUTE_NAME } from '@/constants/navigation';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 
-const WALL_ROUTE_NAME = 'BeanieWall';
 const TOAST_DURATION_MS = 8000;
 
 const TOASTS: ReadonlyArray<readonly [UnhealthyState, UIStringKey, UIStringKey]> = [
