@@ -219,6 +219,7 @@ export const SCALAR_FIELDS: ReadonlySet<string> = new Set([
   'accessRole', // a viewed calendar's Google role: 'reader' | 'freeBusyReader' | 'writer' | 'owner'
   'destinationCalendarName', // a sync connection's calendar name as Google listed it: provider-written, replaced whole
   'detailLevel', // a viewed calendar's detail level: 'details' | 'busy'
+  'afterAchieved', // a one-time special reward's after-achieved setting: 'given' (#163)
   'sourceApp', // a calendar file's exporting app ('google', 'apple', 'outlook', ..., 'other')
   // codes: currency, country, time zone, OAuth scopes, airports and airlines (picked from
   // reference data; a rare "Other" typed value is still one value, never edited in place)
@@ -256,6 +257,7 @@ export const SCALAR_FIELDS: ReadonlySet<string> = new Set([
   'aiApiKeys',
   'notificationReads', // the collection: memberId → (notificationId → ISO readAt)
   'choreBlockStarts', // morning/afternoon/evening → HH:mm, written whole
+  'leftBoardOn', // a special reward's child id → the YYYY-MM-DD it left the board (#163)
   // `exchangeRates` identity (`KEY_FIELDS`): only ever currency codes
   'from',
   'to',

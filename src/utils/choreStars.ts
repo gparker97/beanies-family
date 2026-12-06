@@ -608,7 +608,8 @@ export interface GiftInput {
 export type GiftRefusal = 'off' | 'invalid' | 'note-required' | 'over-week';
 
 /** Every refusal the star store answers (`choreStars.error.*`). */
-export type StarRefusal = GiftRefusal | 'not-adult' | 'not-earner' | 'not-found' | 'week-closed';
+export type StarRefusal =
+  GiftRefusal | 'not-adult' | 'not-earner' | 'not-found' | 'week-closed' | 'not-achieved';
 
 /**
  * THE one validation of a bonus or take-back (the modal's inline errors and the store's
@@ -645,7 +646,81 @@ export type AwardDraft = Pick<ChoreAward, 'title' | 'emoji' | 'kind' | 'unit' | 
   repeats?: boolean;
   /** The chosen kids; absent = every kid who earns stars. */
   memberIds?: string[];
+  /** One-time Saved Up only: `'given'` = stays until marked as given; absent = leaves on its own. */
+  afterAchieved?: 'given';
 };
+
+/**
+ * A one-time Saved Up reward: the only kind that leaves the board after it is achieved (#163).
+ * Used by the leave-the-board code only; the existing inline checks test the repeating case and
+ * are deliberately left as they are (negating this would also be true for a This Week reward).
+ */
+export function isOneTimeSaved(award: Pick<ChoreAward, 'kind' | 'repeats'>): boolean {
+  return award.kind === 'saved' && award.repeats !== true;
+}
+
+/**
+ * THE one whole-map read of `leftBoardOn`: child id → the day the reward left the board for good
+ * for them. A malformed value reads as none (not an object → `{}`; a value that is not a date is
+ * dropped), like `storedKids`. A plain copy, safe to spread into a next value.
+ */
+export function leftBoardMarks(award: Pick<ChoreAward, 'leftBoardOn'>): Record<string, string> {
+  const stored: unknown = award.leftBoardOn;
+  if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) return {};
+  const out: Record<string, string> = {};
+  for (const [id, day] of Object.entries(stored as Record<string, unknown>)) {
+    if (isYmd(day)) out[id] = day;
+  }
+  return out;
+}
+
+/** The day this reward left the board for good for this child, or `undefined`. */
+export function awardLeftBoardOn(
+  award: Pick<ChoreAward, 'leftBoardOn'>,
+  memberId: string
+): string | undefined {
+  return leftBoardMarks(award)[memberId];
+}
+
+/** What `awardHasLeft` reads. */
+export interface AwardLeftInput {
+  award: Pick<ChoreAward, 'kind' | 'repeats' | 'afterAchieved' | 'leftBoardOn'>;
+  /** The child's progress as of `asOf` (`awardProgress`). */
+  progress: Pick<AwardProgress, 'achievedOn'>;
+  memberId: string;
+  /** The first day of the week being shown. */
+  asOf: string;
+  /** The first day of the open week. */
+  current: string;
+}
+
+/**
+ * THE rule (#163): has this reward left the board for this child, as of the week starting
+ * `asOf`? Only a one-time Saved Up reward ever leaves. It has left when either holds (an OR, so a
+ * recorded day can never bring a reward back, for example after a switch from "stays until given"
+ * to automatic):
+ *  - recorded: `leftBoardOn` holds a day for the child, and this is the live board
+ *    (`asOf === current`) or a week that starts after that day (a look-back to the week it was
+ *    marked in shows it as it stood);
+ *  - automatic: the reward is not "stays until given", it was achieved, and the week shown starts
+ *    after the achieved day (so it shows as Achieved through the end of the week it was reached).
+ * `asOf` and `current` are week starts, so plain date compares are enough. `awardProgress` and
+ * "achieved" are unchanged; this only decides whether a standing is shown.
+ */
+export function awardHasLeft({
+  award,
+  progress,
+  memberId,
+  asOf,
+  current,
+}: AwardLeftInput): boolean {
+  if (!isOneTimeSaved(award)) return false;
+  const day = awardLeftBoardOn(award, memberId);
+  const recordedLeft = day !== undefined && (asOf === current || asOf > day);
+  const achievedOn = progress.achievedOn;
+  const autoLeft = award.afterAchieved !== 'given' && !!achievedOn && asOf > achievedOn;
+  return recordedLeft || autoLeft;
+}
 
 /** A special reward's stored kids, as a clean list (anything malformed reads as none). */
 function storedKids(award: Pick<ChoreAward, 'memberIds'>): string[] {

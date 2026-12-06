@@ -544,6 +544,7 @@ describe('copies and helpers', () => {
       'choreRewards',
       'dismissedHintKeys',
       'helpfulHintLeadDays',
+      'leftBoardOn',
       'loan',
     ]);
   });

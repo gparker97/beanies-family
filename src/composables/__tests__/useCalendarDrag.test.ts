@@ -42,7 +42,10 @@ vi.mock('@/composables/usePermissions', async () => {
 const logEvent = vi.fn();
 vi.mock('@/services/telemetry', () => ({ logEvent: (...args: unknown[]) => logEvent(...args) }));
 vi.mock('@/utils/haptics', () => ({ hapticTick: vi.fn() }));
-vi.mock('@/composables/useToast', () => ({ showToast: vi.fn(), UNDO_TOAST_MS: 6000 }));
+vi.mock('@/composables/useToast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/composables/useToast')>()),
+  showToast: vi.fn(),
+}));
 
 import { useCalendarDrag } from '@/composables/useCalendarDrag';
 import { useHorizontalSwipe } from '@/composables/useHorizontalSwipe';

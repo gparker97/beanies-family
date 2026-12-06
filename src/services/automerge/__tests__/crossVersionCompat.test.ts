@@ -614,6 +614,42 @@ describe('a build that does not know the star collections (#148 rollout)', () =>
     expect(back.choreAwards.a2).toMatchObject({ title: 'Zoo trip', memberIds: ['kid'] });
   });
 
+  it('a build before #163 edits a one-time special reward and keeps `afterAchieved` and `leftBoardOn`', () => {
+    const podBytes = olderPodBytes();
+    let doc = migrateDoc(AmNew.load<FamilyDocument>(podBytes));
+    const award = {
+      id: 'a3',
+      title: 'Ice cream',
+      emoji: '🍦',
+      kind: 'saved',
+      unit: 'stars',
+      price: 40,
+      afterAchieved: 'given',
+      leftBoardOn: { kid: '2026-11-16' },
+      weekStart: '2026-11-09',
+      createdBy: 'mom',
+      createdAt: '2026-11-16T08:00:00.000Z',
+      updatedAt: '2026-11-16T08:00:00.000Z',
+    };
+    doc = set(doc, 'choreAwards', award.id, award);
+    // That build's `saveAward` patches only the keys it knows, each with a base: never the two
+    // new ones, so they are never stripped.
+    doc = applyMutation(doc, {
+      op: 'patch',
+      collection: 'choreAwards',
+      id: 'a3',
+      patch: { title: 'Gelato', emoji: '🍨', kind: 'saved', unit: 'stars', price: 50 },
+      base: { title: 'Ice cream', emoji: '🍦', kind: 'saved', unit: 'stars', price: 40 },
+    }).doc;
+    const back = JSON.parse(JSON.stringify(AmNew.load<FamilyDocument>(saveDoc(doc))));
+    expect(back.choreAwards.a3).toMatchObject({
+      title: 'Gelato',
+      price: 50,
+      afterAchieved: 'given',
+      leftBoardOn: { kid: '2026-11-16' },
+    });
+  });
+
   it('a `reward` celebrated mark does not disturb an older build’s chore day', async () => {
     const { beanChoreDay, indexMarks, DEFAULT_CHORE_BLOCK_STARTS } = await import('@/utils/chores');
     const day = '2026-11-16';

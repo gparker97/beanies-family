@@ -139,3 +139,104 @@ describe('two grown-ups change different stars settings', () => {
     });
   });
 });
+
+describe('marking a one-time special reward as given on two devices (#163, MERGE_FIELDS leftBoardOn)', () => {
+  const D1 = '2026-11-16';
+  const D2 = '2026-11-17';
+  const award = (over: Record<string, unknown> = {}) => ({
+    id: 'ice',
+    title: 'Ice cream',
+    emoji: '🍦',
+    kind: 'saved',
+    unit: 'stars',
+    price: 5,
+    weekStart: W0,
+    createdBy: 'mom',
+    createdAt: T,
+    updatedAt: T,
+    ...over,
+  });
+  /** What `starRepository.patchLeftBoard` sends: the next map, and the projection's as the base. */
+  const patch = (
+    next: Record<string, string>,
+    base: Record<string, string> | undefined,
+    extra: Record<string, unknown> = {}
+  ): MutationOp => ({
+    op: 'patch',
+    collection: 'choreAwards',
+    id: 'ice',
+    patch: { ...extra, leftBoardOn: next },
+    base: base === undefined ? {} : { leftBoardOn: base },
+  });
+  const leftOf = (doc: Doc) =>
+    (plain(doc).choreAwards as Record<string, { leftBoardOn?: unknown }>).ice?.leftBoardOn;
+  const withMap = (map: Record<string, string> = {}) =>
+    seeded([set('choreAwards', award({ leftBoardOn: map }) as never)]);
+
+  it('(a) with the map present, two marks for different kids both survive', () => {
+    const { a, b } = fork(withMap());
+    const merged = converge(apply(a, patch({ kid: D1 }, {})), apply(b, patch({ sib: D2 }, {})));
+    expect(leftOf(merged.a)).toEqual({ kid: D1, sib: D2 });
+    expect(leftOf(merged.b)).toEqual({ kid: D1, sib: D2 });
+  });
+
+  it('(b) a patch from a base lacking a peer’s key does not delete that key', () => {
+    const doc = apply(withMap({ kid: D1 }), patch({ sib: D2 }, {}));
+    expect(leftOf(doc)).toEqual({ kid: D1, sib: D2 });
+  });
+
+  it('(c) an undo of one kid concurrent with a mark of another keeps the other’s mark', () => {
+    const { a, b } = fork(withMap({ kid: D1 }));
+    const merged = converge(
+      apply(a, patch({}, { kid: D1 })),
+      apply(b, patch({ kid: D1, sib: D2 }, { kid: D1 }))
+    );
+    expect(leftOf(merged.a)).toEqual({ sib: D2 });
+  });
+
+  it('(d) an undo of the only key leaves an empty map', () => {
+    expect(leftOf(apply(withMap({ kid: D1 }), patch({}, { kid: D1 })))).toEqual({});
+  });
+
+  it('(e) with the map present, a switch (recording a kid) and a concurrent mark both survive', () => {
+    const { a, b } = fork(withMap());
+    const merged = converge(
+      apply(a, patch({ kid: '2026-11-06' }, {}, { afterAchieved: 'given' })),
+      apply(b, patch({ sib: D2 }, {}))
+    );
+    const js = plain(merged.a).choreAwards as unknown as Record<string, Record<string, unknown>>;
+    expect(js.ice).toMatchObject({
+      afterAchieved: 'given',
+      leftBoardOn: { kid: '2026-11-06', sib: D2 },
+    });
+  });
+
+  it('(f) residual, pinned: a reward with no map, its first two marks at once: one survives', () => {
+    const { a, b } = fork(seeded([set('choreAwards', award() as never)]));
+    const merged = converge(
+      apply(a, patch({ kid: D1 }, undefined)),
+      apply(b, patch({ sib: D2 }, undefined))
+    );
+    const left = leftOf(merged.a) as Record<string, string>;
+    expect(Object.keys(left)).toHaveLength(1);
+    expect([{ kid: D1 }, { sib: D2 }]).toContainEqual(left);
+    expect(leftOf(merged.b)).toEqual(left);
+  });
+
+  it('(g) residual, pinned: a reward with no map, a switch racing a first mark: one side’s keys survive', () => {
+    const { a, b } = fork(seeded([set('choreAwards', award() as never)]));
+    const merged = converge(
+      apply(
+        a,
+        patch({ kid: '2026-11-06', pip: '2026-11-05' }, undefined, { afterAchieved: 'given' })
+      ),
+      apply(b, patch({ sib: D2 }, undefined))
+    );
+    const js = plain(merged.a).choreAwards as unknown as Record<string, Record<string, unknown>>;
+    // The setting always lands; the map is one side's whole.
+    expect(js.ice!.afterAchieved).toBe('given');
+    expect([{ kid: '2026-11-06', pip: '2026-11-05' }, { sib: D2 }]).toContainEqual(
+      js.ice!.leftBoardOn
+    );
+  });
+});

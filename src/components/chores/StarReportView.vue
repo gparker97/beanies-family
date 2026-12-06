@@ -31,7 +31,12 @@
  *    drawer on it; small avatars of who it is for when that is not every kid) and a line per kid
  *    it is for (`awardIsFor`) with a record, a bar and "64 of 160 stars" (`awardProgressLabel`, the one wording), or the
  *    Achieved tag with its day (its date when it was reached in an earlier week). Saved Up ones
- *    count the weeks up to that week, This Week ones that week alone.
+ *    count the weeks up to that week, This Week ones that week alone. A one-time Saved Up reward
+ *    that has left the board for a kid (#163, `starStore`'s standings) has no line for that kid,
+ *    and one that has left for every kid it is for is not listed (`starStore.boardAwards`; it
+ *    stays in the Rewards view). While the open week shows, an achieved one-time Saved Up line
+ *    carries Mark as Given (`starStore.markAwardGiven`, no dialog): its success toast offers Undo
+ *    (`undoToast`, `starStore.unmarkAwardGiven`) only when this tap wrote the mark.
  * The bonus summary lets a grown-up remove an entry of the OPEN week (behind the app's confirm;
  * `starStore.removeGift` refuses a closed week anyway); a closed week's entries are read only.
  *
@@ -71,6 +76,7 @@ import {
   type BonusEntryLine,
 } from '@/components/chores/starText';
 import { confirm } from '@/composables/useConfirm';
+import { showToast, undoToast } from '@/composables/useToast';
 import { useMemberAvatarBindings } from '@/composables/useMemberAvatar';
 import { useTranslation } from '@/composables/useTranslation';
 import { logEvent } from '@/services/telemetry/logEvent';
@@ -81,6 +87,7 @@ import { DEFAULT_REWARD_EMOJI } from '@/constants/choreStars';
 import {
   awardIsFor,
   awardProgressLabel,
+  isOneTimeSaved,
   weekBreakdown,
   weeklyAchieved,
   type WeekStars,
@@ -494,48 +501,96 @@ function openRewards(): void {
 }
 
 /**
- * Each special reward's progress that week, both kinds, in the order they were made: a line per
- * kid it is for (`awardIsFor`) with a record. A This Week one is read against that week's own
- * full week; a Saved Up one against today's (`awardProgressLabel`'s rule for a full-weeks
- * price). `forKids`: who it is for when that is not every kid (the title row shows them).
+ * Each special reward's progress that week, both kinds, in the order they were made, without the
+ * ones finished that week (`boardAwards`): a line per kid it is for (`awardIsFor`) with a record
+ * and a standing. No standing means the reward has left the board for that kid (#163): no line,
+ * never "not yet". A This Week one is read against that week's own full week; a Saved Up one
+ * against today's (`awardProgressLabel`'s rule for a full-weeks price). `forKids`: who it is for
+ * when that is not every kid (the title row shows them). `canMarkGiven`: an achieved one-time
+ * Saved Up line while the open week shows (the store checks the current week, so a look-back
+ * line would carry a button that does nothing).
  */
 const specialProgress = computed(() =>
-  starStore.sortedAwards.map((award) => ({
+  starStore.boardAwards(shown.value || undefined).map((award) => ({
     award,
     forKids: awardForKids(award, kids.value, t),
     lines: rows.value
       .filter((r) => r.week && awardIsFor(award, r.member.id))
-      .map((r) => {
+      .flatMap((r) => {
         const progress = r.standings.find((s) => s.award.id === award.id)?.progress;
-        const notYet = !progress || shown.value < award.weekStart;
+        if (!progress) return [];
         const full = award.kind === 'week' ? (r.week?.full ?? r.currentFull) : r.currentFull;
-        const label = progress ? awardProgressLabel(award, progress, full, t) : '';
-        return {
-          member: r.member,
-          name: r.name,
-          notYet,
-          label,
-          percent: progress ? Math.round(progress.fraction * 100) : 0,
-          achieved: progress?.achievedOn ? achievedOn(progress.achievedOn) : null,
-          aria: fillTemplate(t('choreStars.report.savedAria'), {
+        const label = awardProgressLabel(award, progress, full, t);
+        const achieved = progress.achievedOn ? achievedOn(progress.achievedOn) : null;
+        return [
+          {
+            member: r.member,
             name: r.name,
-            reward: award.title,
-            progress: label,
-          }),
-        };
+            notYet: shown.value < award.weekStart,
+            label,
+            percent: Math.round(progress.fraction * 100),
+            achieved,
+            canMarkGiven: !!achieved && isOpenWeek.value && isOneTimeSaved(award),
+            markGivenAria: fillTemplate(t('choreStars.report.markGivenAria'), {
+              reward: award.title,
+              name: r.name,
+            }),
+            aria: fillTemplate(t('choreStars.report.savedAria'), {
+              name: r.name,
+              reward: award.title,
+              progress: label,
+            }),
+          },
+        ];
       }),
   }))
 );
+
+/**
+ * Mark as Given (#163): no dialog, the toast's Undo is the safety net. `'marked'` (this tap
+ * wrote it) shows the success toast with Undo; `'already'` (another grown-up's mark, or a
+ * switch's record) the same toast without one, so an Undo never removes what this tap did not
+ * write. `null` has already been toasted and logged by the store (a missing actor included). A
+ * rejected Undo is caught by the toast (an error toast plus the console).
+ */
+const markingGiven = new Set<string>();
+async function markGiven(award: ChoreAward, member: FamilyMember, name: string): Promise<void> {
+  // One mark per line at a time: a double tap would otherwise write twice and stack two Undos.
+  const key = `${award.id}:${member.id}`;
+  if (markingGiven.has(key)) return;
+  markingGiven.add(key);
+  let result: Awaited<ReturnType<typeof starStore.markAwardGiven>>;
+  try {
+    result = await starStore.markAwardGiven(award.id, member.id, familyStore.currentMemberId);
+  } finally {
+    markingGiven.delete(key);
+  }
+  if (!result) return;
+  const title = fillTemplate(t('choreStars.report.markGivenDone'), { reward: award.title, name });
+  showToast(
+    'success',
+    title,
+    undefined,
+    result === 'marked'
+      ? undoToast(async () => {
+          await starStore.unmarkAwardGiven(award.id, member.id, familyStore.currentMemberId);
+        })
+      : undefined
+  );
+}
 
 const cardClass =
   'dark:bg-surface-raised dark:border-line rounded-3xl bg-white p-4 shadow-[var(--card-shadow)] dark:border';
 const achievedTag =
   'dark:text-success-lift inline-flex items-center gap-1 rounded-full bg-[var(--tint-success-10)] px-2 py-0.5 text-xs font-bold whitespace-nowrap text-green-700';
-const rowButtonClass =
-  'dark:hover:bg-surface-hover focus-visible:ring-sky-silk-300 w-full text-left hover:bg-[var(--tint-slate-10)] focus-visible:ring-2 focus-visible:outline-none';
+/** The report's shared hover and focus tokens (both themes) for its quiet buttons. */
+const hoverFocusClass =
+  'dark:hover:bg-surface-hover focus-visible:ring-sky-silk-300 hover:bg-[var(--tint-slate-10)] focus-visible:ring-2 focus-visible:outline-none';
+const rowButtonClass = `${hoverFocusClass} w-full text-left`;
 const chevronClass = 'dark:text-ink-faint text-secondary-400 flex-none text-lg leading-none';
-const barButtonClass =
-  'dark:hover:bg-surface-hover focus-visible:ring-sky-silk-300 -mx-0.5 cursor-pointer rounded-lg px-0.5 hover:bg-[var(--tint-slate-10)] focus-visible:ring-2 focus-visible:outline-none';
+const barButtonClass = `${hoverFocusClass} -mx-0.5 cursor-pointer rounded-lg px-0.5`;
+/** Mark as Given: a small text button beside the Achieved tag (accent text, lifted on dark). */
+const markGivenClass = `${hoverFocusClass} font-outfit text-primary-500 dark:text-accent-lift rounded-lg px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap`;
 const barExpanded = (memberId: string, ws: string) =>
   openWeekBar.value?.memberId === memberId && openWeekBar.value?.weekStart === ws
     ? 'true'
@@ -778,10 +833,24 @@ const barExpanded = (memberId: string, ws: string) =>
               <span v-if="line.notYet" class="text-secondary-400 dark:text-ink-faint text-xs">{{
                 t('choreStars.report.notYet')
               }}</span>
-              <span v-else-if="line.achieved" class="flex min-w-0 items-center">
+              <!-- Wraps at a narrow width: the tag never wraps, the button goes under it. -->
+              <span
+                v-else-if="line.achieved"
+                class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+              >
                 <span :class="achievedTag" data-testid="star-report-award-achieved"
                   >✓ {{ line.achieved }}</span
                 >
+                <button
+                  v-if="line.canMarkGiven"
+                  type="button"
+                  :class="markGivenClass"
+                  :aria-label="line.markGivenAria"
+                  data-testid="star-report-mark-given"
+                  @click="markGiven(group.award, line.member, line.name)"
+                >
+                  {{ t('choreStars.report.markGiven') }}
+                </button>
               </span>
               <AwardProgressCell
                 v-else

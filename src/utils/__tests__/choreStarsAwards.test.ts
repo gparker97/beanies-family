@@ -8,16 +8,20 @@ import type { ChoreAward } from '@/types/models';
 import {
   MAX_PATH_STEPS,
   arcFor,
+  awardHasLeft,
   awardIsFor,
   awardKids,
+  awardLeftBoardOn,
   awardPriceStars,
   cleanAwardKids,
   awardProgress,
   awardProgressLabel,
   fairPrice,
   giftRefusal,
+  isOneTimeSaved,
   isValidBar,
   isValidPrice,
+  leftBoardMarks,
   lookbackWeeks,
   nearestSavedAward,
   parsePrice,
@@ -436,5 +440,149 @@ describe('who a special reward is for', () => {
     ['not a list: refused', 'pip', null],
   ])('cleanAwardKids: %s', (_n, sent, want) => {
     expect(cleanAwardKids(sent, EARNERS)).toEqual(want);
+  });
+});
+
+describe('leaving the board after it is achieved (#163)', () => {
+  /** Achieved on Friday of W1 (a week before last); the open week is MON. */
+  const ACH = shiftChoreDay(W1, 4);
+  const achieved = { achievedOn: ACH };
+  const never = {};
+  const left = (
+    over: Partial<ChoreAward>,
+    progress: { achievedOn?: string },
+    asOf: string,
+    memberId = 'max'
+  ) => awardHasLeft({ award: award(over), progress, memberId, asOf, current: MON });
+
+  it('isOneTimeSaved: only Saved Up without Repeats', () => {
+    expect(isOneTimeSaved({ kind: 'saved' })).toBe(true);
+    expect(isOneTimeSaved({ kind: 'saved', repeats: false })).toBe(true);
+    expect(isOneTimeSaved({ kind: 'saved', repeats: true })).toBe(false);
+    expect(isOneTimeSaved({ kind: 'week' })).toBe(false);
+  });
+
+  it.each([
+    ['not an object', 'max' as never, {}],
+    ['an array', ['max'] as never, {}],
+    ['null', null as never, {}],
+    [
+      'a value that is not a date is dropped',
+      { max: W0, pip: 'soon', juno: 3 } as never,
+      { max: W0 },
+    ],
+    ['a clean map', { max: W0, pip: MON }, { max: W0, pip: MON }],
+  ])('leftBoardMarks: %s', (_n, leftBoardOn, want) => {
+    expect(leftBoardMarks({ leftBoardOn })).toEqual(want);
+  });
+
+  it('awardLeftBoardOn reads one child through the defensive read', () => {
+    expect(awardLeftBoardOn({ leftBoardOn: { max: W0 } }, 'max')).toBe(W0);
+    expect(awardLeftBoardOn({ leftBoardOn: { max: W0 } }, 'pip')).toBeUndefined();
+    expect(awardLeftBoardOn({}, 'max')).toBeUndefined();
+  });
+
+  // [name, award fields, progress, asOf, left?]
+  it.each([
+    // Automatic (no setting): Achieved through the end of the achieved week, gone after.
+    ['auto, before the achieved week', {}, never, W2, false],
+    ['auto, in the achieved week', {}, achieved, W1, false],
+    ['auto, the week after', {}, achieved, W0, true],
+    ['auto, the live board weeks later', {}, achieved, MON, true],
+    [
+      'auto, achieved this week: still showing',
+      {},
+      { achievedOn: shiftChoreDay(MON, 2) },
+      MON,
+      false,
+    ],
+    ['auto, never achieved', {}, never, MON, false],
+    // Stays until given: never leaves on its own.
+    [
+      'given, the live board weeks later',
+      { afterAchieved: 'given' as const },
+      achieved,
+      MON,
+      false,
+    ],
+    ['given, the week after', { afterAchieved: 'given' as const }, achieved, W0, false],
+    // Given this week: gone from the live board at once, Achieved when looked back at.
+    [
+      'given, marked this week, live',
+      { afterAchieved: 'given' as const, leftBoardOn: { max: shiftChoreDay(MON, 1) } },
+      achieved,
+      MON,
+      true,
+    ],
+    [
+      'given, marked in W0, look back to W0',
+      { afterAchieved: 'given' as const, leftBoardOn: { max: shiftChoreDay(W0, 3) } },
+      achieved,
+      W0,
+      false,
+    ],
+    [
+      'given, marked in W1, look back to W0',
+      { afterAchieved: 'given' as const, leftBoardOn: { max: shiftChoreDay(W1, 5) } },
+      achieved,
+      W0,
+      true,
+    ],
+    [
+      'given, marked for another child only',
+      { afterAchieved: 'given' as const, leftBoardOn: { pip: W1 } },
+      achieved,
+      MON,
+      false,
+    ],
+    // A mark under automatic: gone early (the week it was achieved, live).
+    [
+      'auto, marked early in the achieved week',
+      { leftBoardOn: { max: MON } },
+      { achievedOn: MON },
+      MON,
+      true,
+    ],
+    // A mark is final: a take-back or price raise (no longer achieved) never brings it back.
+    [
+      'given, marked, no longer achieved',
+      { afterAchieved: 'given' as const, leftBoardOn: { max: W0 } },
+      never,
+      MON,
+      true,
+    ],
+    // Malformed marks read as not recorded.
+    [
+      'given, a malformed mark',
+      { afterAchieved: 'given' as const, leftBoardOn: { max: 'yes' } as never },
+      achieved,
+      MON,
+      false,
+    ],
+    [
+      'given, a malformed map',
+      { afterAchieved: 'given' as const, leftBoardOn: 'max' as never },
+      achieved,
+      MON,
+      false,
+    ],
+  ])('awardHasLeft: %s', (_n, over, progress, asOf, want) => {
+    expect(left(over as Partial<ChoreAward>, progress, asOf)).toBe(want);
+  });
+
+  it('a repeating Saved Up or a This Week reward never leaves, even with a mark', () => {
+    const marked = { leftBoardOn: { max: W1 } };
+    expect(left({ repeats: true, ...marked }, achieved, MON)).toBe(false);
+    expect(left({ kind: 'week', ...marked }, achieved, MON)).toBe(false);
+  });
+
+  it('a marked child stays gone after a "stays until given" to automatic switch, in every week its siblings have left', () => {
+    // Marked in W0, achieved in W1. Automatic now: W0 is after the achieved week (auto-left), and
+    // the live board holds the mark: gone in both, whichever rule decides.
+    const flipped = { leftBoardOn: { max: shiftChoreDay(W0, 2) } };
+    expect(left(flipped, achieved, W0)).toBe(true);
+    expect(left(flipped, achieved, MON)).toBe(true);
+    // The achieved week itself still shows it, as it stood.
+    expect(left(flipped, achieved, W1)).toBe(false);
   });
 });

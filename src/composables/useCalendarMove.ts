@@ -20,7 +20,7 @@ import { DRAG_SURFACE } from '@/composables/drag/dragTelemetry';
 import { useActivityScopeEdit } from '@/composables/useActivityScopeEdit';
 import type { ScopedSaveOutcome } from '@/composables/useActivityScopeEdit';
 import type { RecurringEditScope } from '@/composables/useRecurringEditScope';
-import { showToast, UNDO_TOAST_MS } from '@/composables/useToast';
+import { showToast, undoToast } from '@/composables/useToast';
 import { getAllCalendarEventLinks } from '@/services/automerge/repositories/calendarRepository';
 import { logEvent } from '@/services/telemetry';
 import { useActivityStore } from '@/stores/activityStore';
@@ -237,11 +237,7 @@ function savedTitle(req: CalendarMoveRequest, scope: RecurringEditScope | 'singl
 /** The drop toast's Undo action, when the drop can be undone. */
 function undoAction(undo: UndoRecipe | null) {
   if (!undo) return undefined;
-  return {
-    actionLabel: useTranslationStore().t('action.undo'),
-    actionFn: () => undoCalendarMove(undo),
-    durationMs: UNDO_TOAST_MS,
-  };
+  return undoToast(() => undoCalendarMove(undo));
 }
 
 async function showSavedToast(

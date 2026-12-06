@@ -7,6 +7,8 @@
  *  - the fairness nudge for an uneven stars price, and its one tap to a full-weeks price;
  *  - the real-time estimate at the family's bar; This Week says when it takes bonus stars;
  *  - One Time / Repeats only for Saved Up, and what each saves;
+ *  - After It's Achieved (#163) only for Saved Up + One Time: Leaves on Its Own by default, Stays
+ *    Until Given sent as `afterAchieved: 'given'`, loaded from the award;
  *  - a name and a valid price are required (nothing is written without them);
  *  - create, edit and delete (behind the confirm) call the right store action and close only on a
  *    non-null result.
@@ -156,7 +158,9 @@ describe('ChoreAwardModal: the calculator', () => {
     expect(w.get('[data-testid="title"]').text()).toBe('New Special Reward');
     expect(w.get('[data-testid="chore-award-box-weeks"]').attributes('data-active')).toBe('true');
     expect(w.find('[data-testid="chore-award-repeats"]').exists()).toBe(true);
-    expect(w.get('[data-testid="chore-award-repeats-hint"]').text()).toContain('stays achieved');
+    expect(w.get('[data-testid="chore-award-repeats-hint"]').text()).toContain(
+      'It can be achieved once.'
+    );
   });
 
   it("full weeks typed: the stars box and the table show each kid's stars", async () => {
@@ -504,5 +508,78 @@ describe('ChoreAwardModal: who it is for', () => {
     expect(w.find('[data-testid="chore-award-who"]').exists()).toBe(false);
     await rename(w, 'Zoo');
     expect(ss.saveAward.mock.calls[0]![0].memberIds).toBeUndefined();
+  });
+});
+
+describe("ChoreAwardModal: after it's achieved (#163)", () => {
+  const after = (w: VueWrapper) => w.find('[data-testid="chore-award-after"]');
+  /** The hint names the chosen value (TogglePillGroup marks the pick only by colour). */
+  const hint = (w: VueWrapper) => w.get('[data-testid="chore-award-after-hint"]').text();
+
+  it('only for Saved Up + One Time; a new one leaves on its own, with its hint', async () => {
+    const w = await openModal();
+    expect(after(w).exists()).toBe(true);
+    expect(w.get('[data-testid="chore-award-after-group"]').text()).toContain(
+      "After It's Achieved"
+    );
+    expect(w.get('[data-testid="chore-award-after-hint"]').text()).toContain(
+      'It leaves the board when the week it was achieved in ends.'
+    );
+    await tab(w, 'chore-award-repeats', 'Repeats').trigger('click');
+    expect(after(w).exists()).toBe(false);
+    await tab(w, 'chore-award-repeats', 'One Time').trigger('click');
+    await tab(w, 'chore-award-kind', 'This Week').trigger('click');
+    expect(after(w).exists()).toBe(false);
+  });
+
+  it('Stays Until Given is sent as afterAchieved given, with its hint', async () => {
+    const w = await openModal();
+    await w.get('input[data-testid="chore-award-title"]').setValue('Ice cream');
+    await box(w, 'stars').setValue('40');
+    await tab(w, 'chore-award-after', 'Stays Until Given').trigger('click');
+    expect(w.get('[data-testid="chore-award-after-hint"]').text()).toContain(
+      'until a grown-up marks it as given'
+    );
+    await w.get('[data-testid="save"]').trigger('click');
+    await flushPromises();
+    expect(ss.saveAward).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'saved', repeats: false, afterAchieved: 'given' }),
+      'mom'
+    );
+  });
+
+  it('the default sends no setting, and a choice hidden by Repeats is not sent', async () => {
+    const w = await openModal();
+    await w.get('input[data-testid="chore-award-title"]').setValue('Bowling');
+    await box(w, 'weeks').setValue('2');
+    await tab(w, 'chore-award-after', 'Stays Until Given').trigger('click');
+    await tab(w, 'chore-award-repeats', 'Repeats').trigger('click');
+    await w.get('[data-testid="save"]').trigger('click');
+    await flushPromises();
+    expect(ss.saveAward.mock.calls[0]![0].afterAchieved).toBeUndefined();
+  });
+
+  it('an edit loads the setting from the award, and a new one opened after it starts fresh', async () => {
+    const given: ChoreAward = { ...AWARD, repeats: undefined, afterAchieved: 'given' };
+    const w = mount(ChoreAwardModal, { props: { open: false, award: given }, global: { stubs } });
+    await w.setProps({ open: true });
+    await flushPromises();
+    expect(hint(w)).toContain('until a grown-up marks it as given');
+    await w.get('[data-testid="save"]').trigger('click');
+    await flushPromises();
+    // Untouched: an edit does not say the setting at all (the store keeps the stored one, so a
+    // drawer opened before another grown-up changed it cannot revert it).
+    expect(ss.saveAward.mock.calls[0]![0]).toMatchObject({ id: 'a1' });
+    expect(ss.saveAward.mock.calls[0]![0]).not.toHaveProperty('afterAchieved');
+    // Used: it says, including the switch back to automatic (key present, value undefined).
+    await tab(w, 'chore-award-after', 'Leaves on Its Own').trigger('click');
+    await w.get('[data-testid="save"]').trigger('click');
+    await flushPromises();
+    const said = ss.saveAward.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect('afterAchieved' in said && said.afterAchieved === undefined).toBe(true);
+    await w.setProps({ open: false });
+    await w.setProps({ award: null, open: true });
+    await flushPromises();
+    expect(hint(w)).toContain('It leaves the board');
   });
 });

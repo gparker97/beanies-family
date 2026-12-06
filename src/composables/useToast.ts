@@ -82,6 +82,19 @@ const AUTO_DISMISS_MS = 5000;
 /** How long a toast carrying an Undo action stays up: long enough to react. */
 export const UNDO_TOAST_MS = 6000;
 
+/**
+ * The options for a success toast that offers Undo: the shared "Undo" label, the handler, and
+ * the Undo duration (`UNDO_TOAST_MS`). Pass the result as `showToast`'s `options`. A handler that
+ * throws or rejects is caught by the toast (an error toast plus the console), never silent.
+ */
+export function undoToast(actionFn: () => void | Promise<void>): ToastActionOptions {
+  return {
+    actionLabel: useTranslationStore().t('action.undo'),
+    actionFn,
+    durationMs: UNDO_TOAST_MS,
+  };
+}
+
 // Module-level state — shared across all callers
 const toasts = ref<Toast[]>([]);
 

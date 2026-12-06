@@ -78,6 +78,9 @@ export const MERGE_FIELDS: ReadonlySet<string> = new Set([
   // #148 stars and rewards settings: independent keys (on, the weekly reward, its name and emoji,
   // the bar), so two grown-ups changing different ones both keep their change.
   'choreRewards',
+  // #163 a one-time special reward's child id → the day it left the board for good: two grown-ups
+  // marking different kids as given both keep their mark, and an Undo removes only its own key.
+  'leftBoardOn',
 ]);
 
 /**

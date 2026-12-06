@@ -205,6 +205,9 @@ const writes = {
   setChoreWeeks: vi.fn(),
   createAward: vi.fn(),
   updateAward: vi.fn(),
+  updateAwardRecordingLeft: vi.fn(),
+  markAwardGiven: vi.fn(),
+  unmarkAwardGiven: vi.fn(),
   deleteAward: vi.fn(),
   createGift: vi.fn(),
   removeGift: vi.fn(),
@@ -212,6 +215,32 @@ const writes = {
 let seq = 0;
 function failMaybe(): void {
   if (proj.failWrite) throw proj.failWrite;
+}
+/**
+ * The real repository's `patchLeftBoard`, over the fake projection: `input` patched like
+ * `updateAward`, and `leftBoardOn` built by `change` from the PROJECTION's stored map (never the
+ * store's copy). `undefined` when the award is gone.
+ */
+function patchLeftBoard(
+  id: string,
+  change: (marks: Record<string, string>, current: ChoreAward) => Record<string, string>,
+  input: Partial<ChoreAward> = {}
+): ChoreAward | undefined {
+  if (proj.goneNext) {
+    proj.goneNext = false;
+    proj.awards = proj.awards.filter((a) => a.id !== id);
+    return undefined;
+  }
+  const cur = proj.awards.find((a) => a.id === id);
+  if (!cur) return undefined;
+  const next = { ...cur } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(input)) {
+    if (v === undefined) delete next[k];
+    else next[k] = clone(v);
+  }
+  next.leftBoardOn = change({ ...(cur.leftBoardOn ?? {}) }, cur);
+  proj.awards = proj.awards.map((a) => (a.id === id ? (next as unknown as ChoreAward) : a));
+  return clone(next) as unknown as ChoreAward;
 }
 vi.mock('@/services/automerge/repositories/choreRepository', () => ({
   getAllChores: async () => {
@@ -255,7 +284,14 @@ vi.mock('@/services/automerge/repositories/starRepository', () => ({
   createAward: async (input: Omit<ChoreAward, 'id' | 'createdAt' | 'updatedAt'>) => {
     writes.createAward(clone(input));
     failMaybe();
-    const award = { ...clone(input), id: `a${++seq}`, createdAt: `${T}${seq}`, updatedAt: T };
+    // Born with an empty `leftBoardOn` map, as the real repository creates it.
+    const award = {
+      ...clone(input),
+      leftBoardOn: {},
+      id: `a${++seq}`,
+      createdAt: `${T}${seq}`,
+      updatedAt: T,
+    };
     proj.awards = [...proj.awards, award as ChoreAward];
     return clone(award);
   },
@@ -276,6 +312,33 @@ vi.mock('@/services/automerge/repositories/starRepository', () => ({
     }
     proj.awards = proj.awards.map((a) => (a.id === id ? (next as unknown as ChoreAward) : a));
     return clone(next);
+  },
+  updateAwardRecordingLeft: async (
+    id: string,
+    input: Partial<ChoreAward>,
+    alreadyLeft: Record<string, string>
+  ) => {
+    writes.updateAwardRecordingLeft(id, clone(input), clone(alreadyLeft));
+    failMaybe();
+    return patchLeftBoard(
+      id,
+      (marks, cur) => (cur.afterAchieved === 'given' ? marks : { ...alreadyLeft, ...marks }),
+      input
+    );
+  },
+  markAwardGiven: async (id: string, memberId: string, date: string) => {
+    writes.markAwardGiven(id, memberId, date);
+    failMaybe();
+    return patchLeftBoard(id, (marks) => ({ ...marks, [memberId]: date }));
+  },
+  unmarkAwardGiven: async (id: string, memberId: string) => {
+    writes.unmarkAwardGiven(id, memberId);
+    failMaybe();
+    return patchLeftBoard(id, (marks) => {
+      const rest = { ...marks };
+      delete rest[memberId];
+      return rest;
+    });
   },
   deleteAward: async (id: string) => {
     writes.deleteAward(id);
@@ -1854,5 +1917,335 @@ describe('resetState', () => {
     store.resetState();
     expect([store.weeks, store.gifts, store.awards]).toEqual([[], [], []]);
     expect(store.isLoaded).toBe(false);
+  });
+});
+
+describe('a one-time reward leaves the board after it is achieved (#163)', () => {
+  const W1 = '2026-11-02';
+  /** The kid reached 5 stars on the Friday of W1 (one a day). */
+  const KID_ACH = shiftChoreDay(W1, 4);
+  const ICE: ChoreAward = {
+    id: 'ice',
+    title: 'Ice cream',
+    emoji: '🍦',
+    kind: 'saved',
+    unit: 'stars',
+    price: 5,
+    weekStart: W1,
+    leftBoardOn: {},
+    createdBy: 'mom',
+    createdAt: T,
+    updatedAt: T,
+  };
+  const two = { stars: 2, done: 2, marks: 2, days: [1, 1, 0, 0, 0, 0, 0] };
+  /**
+   * The kid achieved ICE in W1 (so it has left on its own by now); the sib has 4 stars from the
+   * two closed weeks and reaches 5 with today's tick (achieved this week: still showing).
+   */
+  const base = (awards: ChoreAward[] = [ICE]) =>
+    setup({
+      weeks: [record('kid', W1), record('sib', W1, two), record('sib', W0, two)],
+      marks: ticks('sib', [MON]),
+      awards,
+    });
+  const ids = (memberId: string, asOf?: string) =>
+    store.awardsFor(memberId, asOf).map((s) => s.award.id);
+  const standing = (memberId: string, id: string, asOf?: string) =>
+    store.awardsFor(memberId, asOf).find((s) => s.award.id === id);
+  /** What the drawer sends for an award, as stored, plus the changes. */
+  const draftOf = (a: ChoreAward, over: Record<string, unknown> = {}) => ({
+    id: a.id,
+    title: a.title,
+    emoji: a.emoji,
+    kind: a.kind,
+    unit: a.unit,
+    price: a.price,
+    repeats: a.repeats,
+    afterAchieved: a.afterAchieved,
+    ...over,
+  });
+  const stored = (id = 'ice') => store.awards.find((a) => a.id === id)!;
+
+  it('automatic: gone from the board the week after it was achieved; a look-back shows it as it stood', async () => {
+    await base();
+    expect(ids('kid')).toEqual([]);
+    expect(standing('kid', 'ice', W1)?.progress.achievedOn).toBe(KID_ACH);
+    expect(ids('kid', W0)).toEqual([]);
+    // Achieved this week: still showing as Achieved.
+    expect(standing('sib', 'ice')?.progress.achievedOn).toBe(MON);
+  });
+
+  it('stays until given: still Achieved weeks later', async () => {
+    await base([{ ...ICE, afterAchieved: 'given' }]);
+    expect(standing('kid', 'ice')?.progress.achievedOn).toBe(KID_ACH);
+    expect(standing('kid', 'ice', W0)?.progress.achievedOn).toBe(KID_ACH);
+  });
+
+  it('the nearest saved-up reward (the arc and the strip) skips one given before it was achieved', async () => {
+    setRewardsState({ ...ON, weeklyOn: false });
+    const big = { ...ICE, id: 'big', price: 100, leftBoardOn: { kid: W0 } };
+    await base([big]);
+    expect(store.arcFor('kid')).toBeNull();
+    expect(store.stripFor('kid')!.nearest).toBeNull();
+    expect(store.arcFor('sib')).toMatchObject({ kind: 'saved' });
+    expect(store.stripFor('sib')!.nearest?.award.id).toBe('big');
+  });
+
+  it('boardAwards / finishedAwardIds: finished only when it has left every kid it is for; a reward for nobody stays', async () => {
+    const kidOnly = { ...ICE, id: 'kid-only', memberIds: ['kid'], createdAt: `${T}2` };
+    const nobody = { ...ICE, id: 'nobody', memberIds: ['gone'], createdAt: `${T}3` };
+    await base([ICE, kidOnly, nobody]);
+    expect([...store.finishedAwardIds()]).toEqual(['kid-only']);
+    expect(store.boardAwards().map((a) => a.id)).toEqual(['ice', 'nobody']);
+    // As of the week it was achieved, nothing had finished yet.
+    expect(store.boardAwards(W1).map((a) => a.id)).toEqual(['ice', 'kid-only', 'nobody']);
+    // Not active (the chores not loaded): nothing reads as finished.
+    chores.isLoaded = false;
+    expect(store.finishedAwardIds().size).toBe(0);
+  });
+
+  it('markAwardGiven: marks, leaves the board for that kid only, logs; a second tap is already (no write)', async () => {
+    const given = { ...ICE, afterAchieved: 'given' as const };
+    await base([given]);
+    expect(await store.markAwardGiven('ice', 'kid', 'mom')).toBe('marked');
+    expect(writes.markAwardGiven.mock.calls).toEqual([['ice', 'kid', MON]]);
+    expect(stored().leftBoardOn).toEqual({ kid: MON });
+    expect(ids('kid')).toEqual([]);
+    // Looking back at the achieved week, and at the week it was given in, shows it as it stood.
+    expect(standing('kid', 'ice', W1)?.progress.achievedOn).toBe(KID_ACH);
+    expect(standing('sib', 'ice')?.progress.achievedOn).toBe(MON);
+    expect(logged('award-given').map((e) => e.context)).toEqual([
+      { action: 'given', kind: 'saved', detail: 'given' },
+    ]);
+    expect(await store.markAwardGiven('ice', 'kid', 'dad')).toBe('already');
+    expect(writes.markAwardGiven).toHaveBeenCalledTimes(1);
+    expect(logged('award-given')).toHaveLength(1);
+  });
+
+  it('markAwardGiven under automatic: the kid who reached it this week can be marked early', async () => {
+    await base();
+    expect(await store.markAwardGiven('ice', 'sib', 'dad')).toBe('marked');
+    expect(ids('sib')).toEqual([]);
+    expect(logged('award-given')[0]!.context).toMatchObject({ action: 'given', detail: 'auto' });
+  });
+
+  it('markAwardGiven refusals: each one toasts, logs and writes nothing', async () => {
+    const rep = { ...ICE, id: 'rep', repeats: true, createdAt: `${T}2` };
+    const week = { ...ICE, id: 'week', kind: 'week' as const, createdAt: `${T}3` };
+    const kidOnly = { ...ICE, id: 'kid-only', memberIds: ['kid'], createdAt: `${T}4` };
+    const big = {
+      ...ICE,
+      id: 'big',
+      price: 100,
+      afterAchieved: 'given' as const,
+      createdAt: `${T}5`,
+    };
+    await base([ICE, rep, week, kidOnly, big]);
+    const cases: [() => Promise<unknown>, string][] = [
+      [() => store.markAwardGiven('ice', 'sib', 'kid'), 'not-adult'],
+      [() => store.markAwardGiven('ice', 'sib', null), 'not-adult'],
+      [() => store.markAwardGiven('ice', 'sib', undefined), 'not-adult'],
+      [() => store.markAwardGiven('nope', 'sib', 'mom'), 'not-found'],
+      [() => store.markAwardGiven('rep', 'sib', 'mom'), 'invalid'],
+      [() => store.markAwardGiven('week', 'sib', 'mom'), 'invalid'],
+      [() => store.markAwardGiven('ice', 'mom', 'mom'), 'not-earner'],
+      [() => store.markAwardGiven('kid-only', 'sib', 'mom'), 'not-earner'],
+      [() => store.markAwardGiven('big', 'kid', 'mom'), 'not-achieved'],
+    ];
+    for (const [call, detail] of cases) {
+      expect(await call()).toBeNull();
+      expect(logged('edit-refused').at(-1)!.context).toEqual({ action: 'markAwardGiven', detail });
+    }
+    expect(showToast).toHaveBeenLastCalledWith('info', 'choreStars.error.notAchieved');
+    settings.settings = { choreRewards: { ...ON, on: false } };
+    expect(await store.markAwardGiven('ice', 'sib', 'mom')).toBeNull();
+    expect(logged('edit-refused').at(-1)!.context).toMatchObject({ detail: 'off' });
+    expect(writes.markAwardGiven).not.toHaveBeenCalled();
+    expect(logged('award-given')).toEqual([]);
+  });
+
+  it('a kid already marked answers already before the achieved check (a stale screen after a take-back)', async () => {
+    const big = { ...ICE, price: 100, afterAchieved: 'given' as const, leftBoardOn: { kid: W0 } };
+    await base([big]);
+    expect(await store.markAwardGiven('ice', 'kid', 'mom')).toBe('already');
+    expect(writes.markAwardGiven).not.toHaveBeenCalled();
+  });
+
+  it('markAwardGiven on a reward deleted on another device meanwhile: not-found, not logged as given', async () => {
+    await base();
+    proj.goneNext = true;
+    expect(await store.markAwardGiven('ice', 'sib', 'mom')).toBeNull();
+    expect(showToast).toHaveBeenLastCalledWith('info', 'choreStars.error.notFound');
+    expect(logged('award-given')).toEqual([]);
+  });
+
+  it('unmarkAwardGiven: removes that kid’s mark only and logs; not marked is a no-op; refuses a non-adult; works with stars off; a deleted reward is not-found', async () => {
+    const given = { ...ICE, afterAchieved: 'given' as const, leftBoardOn: { kid: MON, sib: MON } };
+    await base([given]);
+    expect(await store.unmarkAwardGiven('ice', 'kid', 'mom')).toBe(true);
+    expect(stored().leftBoardOn).toEqual({ sib: MON });
+    expect(standing('kid', 'ice')?.progress.achievedOn).toBe(KID_ACH);
+    expect(logged('award-given')[0]!.context).toEqual({
+      action: 'undo',
+      kind: 'saved',
+      detail: 'given',
+    });
+    expect(await store.unmarkAwardGiven('ice', 'kid', 'mom')).toBe(true);
+    expect(writes.unmarkAwardGiven).toHaveBeenCalledTimes(1);
+    expect(await store.unmarkAwardGiven('ice', 'sib', 'kid')).toBeNull();
+    expect(logged('edit-refused').at(-1)!.context).toEqual({
+      action: 'unmarkAwardGiven',
+      detail: 'not-adult',
+    });
+    settings.settings = { choreRewards: { ...ON, on: false } };
+    expect(await store.unmarkAwardGiven('ice', 'sib', 'dad')).toBe(true);
+    expect(stored().leftBoardOn).toEqual({});
+    expect(await store.unmarkAwardGiven('nope', 'sib', 'dad')).toBeNull();
+    expect(logged('edit-refused').at(-1)!.context).toEqual({
+      action: 'unmarkAwardGiven',
+      detail: 'not-found',
+    });
+  });
+
+  it('unmarkAwardGiven on a reward deleted on another device meanwhile: the removed-elsewhere info toast, no error', async () => {
+    await base([{ ...ICE, leftBoardOn: { sib: MON } }]);
+    proj.goneNext = true;
+    expect(await store.unmarkAwardGiven('ice', 'sib', 'mom')).toBeNull();
+    expect(showToast).toHaveBeenLastCalledWith('info', 'choreStars.error.notFound');
+    expect(showToast).not.toHaveBeenCalledWith('error', expect.anything(), expect.anything());
+  });
+
+  it('cleanAward stores afterAchieved only for a one-time Saved Up reward', async () => {
+    await setup();
+    const d = {
+      title: 'Zoo',
+      emoji: '🦁',
+      kind: 'saved' as const,
+      unit: 'stars' as const,
+      price: 9,
+    };
+    await store.saveAward({ ...d, afterAchieved: 'given' }, 'mom');
+    await store.saveAward({ ...d, repeats: true, afterAchieved: 'given' }, 'mom');
+    await store.saveAward({ ...d, kind: 'week', afterAchieved: 'given' }, 'mom');
+    const sent = writes.createAward.mock.calls.map((c) => c[0] as Record<string, unknown>);
+    expect(sent.map((x) => x.afterAchieved)).toEqual(['given', undefined, undefined]);
+    // The store never sends the map; the repository seeds it.
+    expect(sent.some((x) => 'leftBoardOn' in x)).toBe(false);
+  });
+
+  it('a draft that does not say the setting keeps the stored one (a drawer opened before a peer changed it)', async () => {
+    const given = { ...ICE, afterAchieved: 'given' as const };
+    await base([given]);
+    // The stale drawer never used the control: no `afterAchieved` key at all.
+    const { afterAchieved: _unsaid, ...unsaid } = draftOf(given, { title: 'Ice cream sundae' });
+    await store.saveAward(unsaid, 'mom');
+    const patch = writes.updateAward.mock.calls.at(-1)![1] as Record<string, unknown>;
+    expect(patch).not.toHaveProperty('afterAchieved');
+    expect(stored().afterAchieved).toBe('given');
+    expect(writes.updateAwardRecordingLeft).not.toHaveBeenCalled();
+    // No longer one-time Saved Up: the setting is cleared even though the draft did not say.
+    await store.saveAward({ ...unsaid, repeats: true }, 'mom');
+    const cleared = writes.updateAward.mock.calls.at(-1)![1] as Record<string, unknown>;
+    expect('afterAchieved' in cleared && cleared.afterAchieved === undefined).toBe(true);
+  });
+
+  it('an edit never carries leftBoardOn, and an unchanged setting stays out of the patch', async () => {
+    const given = { ...ICE, afterAchieved: 'given' as const, leftBoardOn: { kid: W0 } };
+    await base([given]);
+    await store.saveAward(draftOf(given, { title: 'Ice cream sundae' }), 'mom');
+    const titleOnly = writes.updateAward.mock.calls.at(-1)![1] as Record<string, unknown>;
+    expect(titleOnly).not.toHaveProperty('afterAchieved');
+    expect(titleOnly).not.toHaveProperty('leftBoardOn');
+    expect(stored().afterAchieved).toBe('given');
+    // Back to automatic: the key is cleared, and the map is left alone.
+    await store.saveAward(draftOf(stored(), { afterAchieved: undefined }), 'mom');
+    const back = writes.updateAward.mock.calls.at(-1)![1] as Record<string, unknown>;
+    expect('afterAchieved' in back && back.afterAchieved === undefined).toBe(true);
+    expect(back).not.toHaveProperty('leftBoardOn');
+    expect(stored().leftBoardOn).toEqual({ kid: W0 });
+    expect(writes.updateAwardRecordingLeft).not.toHaveBeenCalled();
+  });
+
+  it('switching to stays until given records each kid it had already left, dated by their achieved day, in the same write; a kid still showing is not recorded', async () => {
+    await base();
+    const saved = await store.saveAward(draftOf(ICE, { afterAchieved: 'given' }), 'mom');
+    expect(saved).not.toBeNull();
+    expect(writes.updateAward).not.toHaveBeenCalled();
+    const [id, patch, alreadyLeft] = writes.updateAwardRecordingLeft.mock.calls[0]!;
+    expect(id).toBe('ice');
+    expect(patch).toMatchObject({ afterAchieved: 'given' });
+    expect(patch).not.toHaveProperty('leftBoardOn');
+    expect(alreadyLeft).toEqual({ kid: KID_ACH });
+    expect(stored().leftBoardOn).toEqual({ kid: KID_ACH });
+    // What had left stays left, past weeks read exactly as before, and the sib still shows.
+    expect(ids('kid')).toEqual([]);
+    expect(ids('kid', W0)).toEqual([]);
+    expect(standing('kid', 'ice', W1)?.progress.achievedOn).toBe(KID_ACH);
+    expect(standing('sib', 'ice')?.progress.achievedOn).toBe(MON);
+    expect(logged('award-given').map((e) => e.context)).toEqual([
+      { action: 'switch', kind: 'saved', count: 1 },
+    ]);
+  });
+
+  it('switching back to automatic writes nothing to the map and removes past-week achieved kids; flipping again changes nothing further', async () => {
+    await base([{ ...ICE, afterAchieved: 'given' }]);
+    expect(standing('kid', 'ice')).toBeDefined();
+    await store.saveAward(draftOf(stored(), { afterAchieved: undefined }), 'mom');
+    expect(writes.updateAwardRecordingLeft).not.toHaveBeenCalled();
+    expect(ids('kid')).toEqual([]);
+    // To given: the kid it has left is recorded.
+    await store.saveAward(draftOf(stored(), { afterAchieved: 'given' }), 'mom');
+    expect(writes.updateAwardRecordingLeft).toHaveBeenCalledTimes(1);
+    expect(ids('kid')).toEqual([]);
+    // And back and forth again: the kid is already recorded, so nothing more is written.
+    await store.saveAward(draftOf(stored(), { afterAchieved: undefined }), 'mom');
+    await store.saveAward(draftOf(stored(), { afterAchieved: 'given' }), 'mom');
+    expect(writes.updateAwardRecordingLeft).toHaveBeenCalledTimes(1);
+    expect(stored().leftBoardOn).toEqual({ kid: KID_ACH });
+    expect(ids('kid')).toEqual([]);
+    expect(standing('sib', 'ice')?.progress.achievedOn).toBe(MON);
+  });
+
+  it('an edit that keeps the setting records nobody', async () => {
+    await base();
+    await store.saveAward(draftOf(ICE, { title: 'Gelato' }), 'mom');
+    expect(writes.updateAwardRecordingLeft).not.toHaveBeenCalled();
+    expect(stored().leftBoardOn).toEqual({});
+    expect(logged('award-given')).toEqual([]);
+  });
+
+  it('a switch saved with a LOWER price records nobody: the kid it now reaches shows Achieved', async () => {
+    const dear = { ...ICE, price: 20 };
+    await base([dear]);
+    expect(standing('kid', 'ice')?.progress.achievedOn).toBeUndefined();
+    await store.saveAward(draftOf(dear, { price: 5, afterAchieved: 'given' }), 'mom');
+    expect(writes.updateAwardRecordingLeft).not.toHaveBeenCalled();
+    expect(standing('kid', 'ice')?.progress.achievedOn).toBe(KID_ACH);
+  });
+
+  it('a switch saved with a price RAISE keeps a recorded kid gone; a kid still showing is not recorded', async () => {
+    await base();
+    await store.saveAward(draftOf(ICE, { price: 50, afterAchieved: 'given' }), 'mom');
+    expect(writes.updateAwardRecordingLeft.mock.calls[0]![2]).toEqual({ kid: KID_ACH });
+    expect(ids('kid')).toEqual([]);
+    const sib = standing('sib', 'ice');
+    expect(sib?.progress.achievedOn).toBeUndefined();
+    expect(sib?.progress.have).toBe(5);
+  });
+
+  it('Repeats to One Time saved with stays until given records nobody', async () => {
+    const rep = { ...ICE, repeats: true };
+    await base([rep]);
+    await store.saveAward(draftOf(rep, { repeats: false, afterAchieved: 'given' }), 'mom');
+    expect(writes.updateAwardRecordingLeft).not.toHaveBeenCalled();
+    expect(standing('kid', 'ice')?.progress.achievedOn).toBe(KID_ACH);
+  });
+
+  it('a lowered price can make an automatic reward leave at once, never showing Achieved', async () => {
+    const dear = { ...ICE, price: 20 };
+    await base([dear]);
+    expect(ids('kid')).toEqual(['ice']);
+    await store.saveAward(draftOf(dear, { price: 5 }), 'mom');
+    expect(ids('kid')).toEqual([]);
   });
 });

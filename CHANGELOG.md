@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-06
+
+### Added
+
+- A one-time special reward now leaves the chore board on its own at the end of the week it was achieved in, or stays until it is marked as given (with an Undo). The choice is on each reward.
+
+### Changed
+
+- The /review page's wording was updated.
+
 ## 2026-12-04
 
 ### Added

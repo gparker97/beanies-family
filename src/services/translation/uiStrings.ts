@@ -17736,6 +17736,10 @@ const STRING_DEFS = {
     en: 'That was removed on another device.',
     beanie: 'that was removed on another device.',
   },
+  'choreStars.error.notAchieved': {
+    en: 'That reward has not been achieved yet.',
+    beanie: 'that reward has not been achieved yet.',
+  },
   'choreStars.error.weekClosed': {
     en: 'That week is finished and cannot be changed.',
     beanie: 'that week is finished and cannot be changed.',
@@ -17835,6 +17839,7 @@ const STRING_DEFS = {
   'choreStars.awards.kind.week': { en: 'This Week', beanie: 'this week' },
   'choreStars.awards.kind.saved': { en: 'Saved Up', beanie: 'saved up' },
   'choreStars.awards.oneTime': { en: 'One Time', beanie: 'one time' },
+  'choreStars.awards.finished': { en: 'Finished', beanie: 'finished' },
   'choreStars.awards.repeats': { en: 'Repeats', beanie: 'repeats' },
   'choreStars.awards.price.weeks.one': { en: '{count} full week', beanie: '{count} full week' },
   'choreStars.awards.price.weeks.other': { en: '{count} full weeks', beanie: '{count} full weeks' },
@@ -18016,8 +18021,20 @@ const STRING_DEFS = {
   },
   'choreStars.awardForm.repeatsLabel': { en: 'One Time or Repeats', beanie: 'one time or repeats' },
   'choreStars.awardForm.repeatsHint.once': {
-    en: 'Once a child reaches it, it stays achieved for them.',
-    beanie: 'once a child reaches it, it stays achieved for them.',
+    en: 'It can be achieved once. Choose below what happens after that.',
+    beanie: 'it can be achieved once. choose below what happens after that.',
+  },
+  'choreStars.awardForm.afterLabel': { en: "After It's Achieved", beanie: "after it's achieved" },
+  'choreStars.awardForm.after.auto': { en: 'Leaves on Its Own', beanie: 'leaves on its own' },
+  'choreStars.awardForm.after.given': { en: 'Stays Until Given', beanie: 'stays until given' },
+  'choreStars.awardForm.afterHint.auto': {
+    en: 'It leaves the board when the week it was achieved in ends. Rewards achieved in an earlier week leave right away.',
+    beanie:
+      'it leaves the board when the week it was achieved in ends. rewards achieved in an earlier week leave right away.',
+  },
+  'choreStars.awardForm.afterHint.given': {
+    en: 'It stays on the board until a grown-up marks it as given.',
+    beanie: 'it stays on the board until a grown-up marks it as given.',
   },
   'choreStars.awardForm.repeatsHint.repeats': {
     en: 'After a child reaches it, the count starts again from zero the next week.',
@@ -18211,6 +18228,15 @@ const STRING_DEFS = {
   },
   'choreStars.report.weeklyOf': { en: '{total} of {bar}', beanie: '{total} of {bar}' },
   'choreStars.report.achievedOn': { en: 'Achieved {day}', beanie: 'achieved {day}' },
+  'choreStars.report.markGiven': { en: 'Mark as Given', beanie: 'mark as given' },
+  'choreStars.report.markGivenAria': {
+    en: 'Mark {reward} as given to {name}',
+    beanie: 'mark {reward} as given to {name}',
+  },
+  'choreStars.report.markGivenDone': {
+    en: '{reward} marked as given to {name}',
+    beanie: '{reward} marked as given to {name}',
+  },
   'choreStars.report.notYet': { en: 'Not started yet', beanie: 'not started yet' },
   'choreStars.report.now': { en: 'Now', beanie: 'now' },
   'choreStars.report.trend.title': { en: 'Stars by Week', beanie: 'stars by week' },

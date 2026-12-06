@@ -19,8 +19,12 @@
  *    left never makes it everyone's). The pricing table, the nudge and the estimate read only
  *    the kids it is for.
  *  - Kind: This Week (this week's stars only, starts again every week) or Saved Up (keeps counting
- *    across weeks). Saved Up only: One Time (the default; once reached it stays achieved) or
- *    Repeats (the count starts again the week after).
+ *    across weeks). Saved Up only: One Time (the default) or Repeats (the count starts again the
+ *    week after). Saved Up + One Time only (#163): After It's Achieved, Leaves on Its Own (the
+ *    default, stored as no `afterAchieved`: a child who reached it sees it through the end of
+ *    that week) or Stays Until Given (`afterAchieved: 'given'`: it stays as Achieved until a
+ *    grown-up marks it as given in the Star Report). Loaded from the award on open, reset on
+ *    close, sent in the draft; the store keeps an unchanged setting out of the edit.
  *  - Price: two linked boxes, full weeks and stars. Type in either and the other shows what it
  *    means across the kids ("80 to 160" stars for 4 full weeks); the box last typed in is the
  *    price's unit. Full weeks is the default and the fair way. Every typed price goes through
@@ -72,6 +76,7 @@ import {
   awardKids,
   awardPriceStars,
   fairPrice,
+  isOneTimeSaved,
   oneDecimal,
   parsePrice,
   weeksEstimate,
@@ -117,6 +122,10 @@ const chosen = ref<string[]>([]);
 const whoTouched = ref(false);
 const kind = ref<ChoreAward['kind']>('saved');
 const repeats = ref(false);
+/** One-time Saved Up only (#163): leaves the board on its own, or stays until marked as given. */
+const after = ref<'auto' | 'given'>('auto');
+/** An edit sends the setting only once this control was used (like `whoTouched`). */
+const afterTouched = ref(false);
 const unit = ref<Unit>('weeks');
 /** What was typed in each box; only the box of the price's `unit` is the price. */
 const typed = ref<Record<Unit, string>>({ weeks: '', stars: '' });
@@ -130,6 +139,8 @@ function seedNew(): void {
   whoTouched.value = false;
   kind.value = 'saved';
   repeats.value = false;
+  after.value = 'auto';
+  afterTouched.value = false;
   unit.value = 'weeks';
   typed.value = { weeks: '', stars: '' };
 }
@@ -146,6 +157,8 @@ function seedEdit(award: ChoreAward): void {
   whoTouched.value = false;
   kind.value = award.kind;
   repeats.value = award.kind === 'saved' && award.repeats === true;
+  after.value = award.afterAchieved === 'given' ? 'given' : 'auto';
+  afterTouched.value = false;
   unit.value = award.unit;
   typed.value = { weeks: '', stars: '' };
   typed.value[award.unit] = String(award.price);
@@ -383,6 +396,17 @@ const repeatOptions = computed(() => [
 function setRepeats(value: string): void {
   if (value === 'once' || value === 'repeats') repeats.value = value === 'repeats';
 }
+/** The After It's Achieved choice is offered only for a Saved Up, One Time reward. */
+const showAfter = computed(() => isOneTimeSaved({ kind: kind.value, repeats: repeats.value }));
+const afterOptions = computed(() => [
+  { value: 'auto', label: t('choreStars.awardForm.after.auto'), variant: 'orange' as const },
+  { value: 'given', label: t('choreStars.awardForm.after.given'), variant: 'orange' as const },
+]);
+function setAfter(value: string): void {
+  if (value !== 'auto' && value !== 'given') return;
+  after.value = value;
+  afterTouched.value = true;
+}
 
 // ── Save and delete ─────────────────────────────────────────────────────────
 
@@ -417,6 +441,15 @@ async function onSave(): Promise<void> {
     unit: unit.value,
     price: price.value,
     repeats: kind.value === 'saved' ? repeats.value : undefined,
+    // A new reward always says; an edit says only once the control was used, so a drawer opened
+    // before another grown-up changed the setting cannot revert it (the store keeps the stored
+    // value when the key is absent, and drops it for any other kind).
+    ...(!props.award || afterTouched.value
+      ? {
+          afterAchieved:
+            showAfter.value && after.value === 'given' ? ('given' as const) : undefined,
+        }
+      : {}),
     // An edit whose Who control was not used sends the stored kids back, and the store keeps
     // them as they are. Otherwise every kid picked is stored as every kid (the store does
     // that), so a kid who joins later is included.
@@ -593,6 +626,26 @@ const hintClass = 'text-secondary-400 dark:text-ink-faint text-xs leading-snug';
               }}
             </p>
           </template>
+          <div v-if="showAfter" class="space-y-2 pt-1" data-testid="chore-award-after-group">
+            <span :class="labelClass">{{ t('choreStars.awardForm.afterLabel') }}</span>
+            <div data-testid="chore-award-after">
+              <TogglePillGroup
+                :model-value="after"
+                :options="afterOptions"
+                :aria-label="t('choreStars.awardForm.afterLabel')"
+                @update:model-value="setAfter"
+              />
+            </div>
+            <p :class="hintClass" data-testid="chore-award-after-hint">
+              {{
+                t(
+                  after === 'given'
+                    ? 'choreStars.awardForm.afterHint.given'
+                    : 'choreStars.awardForm.afterHint.auto'
+                )
+              }}
+            </p>
+          </div>
         </div>
       </FormFieldGroup>
 

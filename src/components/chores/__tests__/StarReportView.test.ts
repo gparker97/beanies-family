@@ -45,6 +45,17 @@ const logEvent = vi.hoisted(() => vi.fn());
 vi.mock('@/services/telemetry/logEvent', () => ({ logEvent }));
 const confirmFn = vi.hoisted(() => vi.fn());
 vi.mock('@/composables/useConfirm', () => ({ confirm: confirmFn }));
+// The real toast module (so `undoToast` is the real one), its `showToast` watched.
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('@/composables/useToast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/composables/useToast')>()),
+  showToast,
+}));
+vi.mock('@/stores/translationStore', async () => {
+  const { UI_STRINGS } = await import('@/services/translation/uiStrings');
+  const strings = UI_STRINGS as Record<string, string>;
+  return { useTranslationStore: () => ({ t: (k: string) => strings[k] ?? k }) };
+});
 
 import type { WeekStars } from '@/utils/choreStars';
 import type { ChoreAward, ChoreStarGift } from '@/types/models';
@@ -61,6 +72,12 @@ const ss = vi.hoisted(() => ({
   },
   removeGift: vi.fn(),
   weekFor: vi.fn(),
+  markAwardGiven: vi.fn(),
+  unmarkAwardGiven: vi.fn(),
+  /** #163: the award ids that have left the board, per kid (`awardsFor` drops them). */
+  left: {} as Record<string, string[]>,
+  /** #163: the award ids finished for every kid (`boardAwards` drops them). */
+  finished: [] as string[],
 }));
 vi.mock('@/stores/starStore', async () => {
   const kit = await import('./choreTestKit');
@@ -74,6 +91,10 @@ vi.mock('@/stores/starStore', async () => {
       get sortedAwards() {
         return kit.sortedAwardsOf(ss.state!.awards);
       },
+      boardAwards: (_asOf?: string) =>
+        kit.sortedAwardsOf(ss.state!.awards).filter((a) => !ss.finished.includes(a.id)),
+      markAwardGiven: ss.markAwardGiven,
+      unmarkAwardGiven: ss.unmarkAwardGiven,
       rewards: { on: true, weeklyOn: true, title: 'Ice cream', emoji: '🍦', barPct: 80 },
       lookbackWeeks: WEEKS,
       get awards() {
@@ -100,13 +121,15 @@ vi.mock('@/stores/starStore', async () => {
       // Pip reached Disneyland on Friday 11-13 (LAST week); as of any later week it stays
       // achieved (a one-time award), with that day.
       awardsFor: (id: string, asOf?: string) =>
-        ss.state!.awards.map((award) => ({
-          award,
-          progress:
-            id === 'kid' && (asOf ?? THIS) >= LAST
-              ? { fraction: 1, have: 4, need: 4, cycles: 1, stars: 160, achievedOn: '2026-11-13' }
-              : { fraction: 0.25, have: 1, need: 4, cycles: 0, stars: 40 },
-        })),
+        ss
+          .state!.awards.filter((award) => !(ss.left[id] ?? []).includes(award.id))
+          .map((award) => ({
+            award,
+            progress:
+              id === 'kid' && (asOf ?? THIS) >= LAST
+                ? { fraction: 1, have: 4, need: 4, cycles: 1, stars: 160, achievedOn: '2026-11-13' }
+                : { fraction: 0.25, have: 1, need: 4, cycles: 0, stars: 40 },
+          })),
       removeGift: ss.removeGift,
     }),
   };
@@ -152,6 +175,13 @@ beforeEach(() => {
   ss.removeGift.mockReset();
   ss.removeGift.mockResolvedValue(true);
   ss.weekFor.mockReset();
+  ss.markAwardGiven.mockReset();
+  ss.markAwardGiven.mockResolvedValue('marked');
+  ss.unmarkAwardGiven.mockReset();
+  ss.unmarkAwardGiven.mockResolvedValue(true);
+  ss.left = {};
+  ss.finished = [];
+  showToast.mockReset();
   ss.state = reactive({
     weeks: {
       kid: {
@@ -792,5 +822,100 @@ describe('StarReportView', () => {
     expect(pop.querySelector('[data-testid="star-bonus-entry-remove"]')).toBeNull();
     expect(pop.textContent).toContain('Read Only');
     w.unmount();
+  });
+
+  describe('a reward that has left the board, and Mark as Given (#163)', () => {
+    const line = (w: VueWrapper, id: string) =>
+      w.find(`[data-testid="star-report-award"][data-award-id="a1"][data-member-id="${id}"]`);
+    const markButton = (w: VueWrapper, id: string) =>
+      line(w, id).find('[data-testid="star-report-mark-given"]');
+
+    it('a kid the reward has left has no line for it (never "Not started yet")', async () => {
+      ss.left = { kid: ['a1'] };
+      const w = await mountView();
+      expect(line(w, 'kid').exists()).toBe(false);
+      expect(line(w, 'sib').exists()).toBe(true);
+      expect(w.text()).not.toContain('Not started yet');
+      w.unmount();
+    });
+
+    it('a reward finished for every kid is not listed (the empty line shows)', async () => {
+      ss.finished = ['a1'];
+      const w = await mountView();
+      expect(w.find('[data-testid="star-report-saved"]').exists()).toBe(false);
+      expect(w.find('[data-testid="star-report-entries-empty"]').exists()).toBe(true);
+      w.unmount();
+    });
+
+    it('only on the open week’s achieved one-time Saved Up line: not on progress, a look-back or a repeating reward', async () => {
+      const w = await mountView();
+      const button = markButton(w, 'kid');
+      expect(button.exists()).toBe(true);
+      expect(button.text()).toBe('Mark as Given');
+      expect(button.attributes('aria-label')).toBe('Mark Disneyland as given to Pip');
+      expect(button.classes()).toEqual(
+        expect.arrayContaining(['text-primary-500', 'dark:text-accent-lift'])
+      );
+      expect(markButton(w, 'sib').exists()).toBe(false);
+      await stepBack(w);
+      expect(line(w, 'kid').attributes('data-state')).toBe('achieved');
+      expect(markButton(w, 'kid').exists()).toBe(false);
+      w.unmount();
+      ss.state!.awards[0]!.repeats = true;
+      const again = await mountView();
+      expect(markButton(again, 'kid').exists()).toBe(false);
+      again.unmount();
+    });
+
+    it('a double tap marks once: one write, one toast', async () => {
+      const w = await mountView();
+      const calls = ss.markAwardGiven.mock.calls.length;
+      const toasts = showToast.mock.calls.length;
+      const button = markButton(w, 'kid');
+      void button.trigger('click');
+      void button.trigger('click');
+      await flushPromises();
+      expect(ss.markAwardGiven.mock.calls.length - calls).toBe(1);
+      expect(showToast.mock.calls.length - toasts).toBe(1);
+    });
+
+    it('marking shows the success toast with an Undo (6 s) that calls unmarkAwardGiven; no dialog', async () => {
+      const w = await mountView();
+      await markButton(w, 'kid').trigger('click');
+      await flushPromises();
+      expect(confirmFn).not.toHaveBeenCalled();
+      expect(ss.markAwardGiven).toHaveBeenCalledWith('a1', 'kid', 'mom');
+      expect(showToast).toHaveBeenCalledTimes(1);
+      const [type, title, message, opts] = showToast.mock.calls[0]!;
+      expect([type, title, message]).toEqual([
+        'success',
+        'Disneyland marked as given to Pip',
+        undefined,
+      ]);
+      const { UNDO_TOAST_MS } = await import('@/composables/useToast');
+      expect(opts).toMatchObject({ actionLabel: 'Undo', durationMs: UNDO_TOAST_MS });
+      await opts.actionFn();
+      expect(ss.unmarkAwardGiven).toHaveBeenCalledWith('a1', 'kid', 'mom');
+      w.unmount();
+    });
+
+    it('already marked elsewhere: the same toast with no Undo; a refusal (null) shows nothing more', async () => {
+      ss.markAwardGiven.mockResolvedValueOnce('already');
+      const w = await mountView();
+      await markButton(w, 'kid').trigger('click');
+      await flushPromises();
+      expect(showToast).toHaveBeenCalledWith(
+        'success',
+        'Disneyland marked as given to Pip',
+        undefined,
+        undefined
+      );
+      showToast.mockReset();
+      ss.markAwardGiven.mockResolvedValueOnce(null);
+      await markButton(w, 'kid').trigger('click');
+      await flushPromises();
+      expect(showToast).not.toHaveBeenCalled();
+      w.unmount();
+    });
   });
 });

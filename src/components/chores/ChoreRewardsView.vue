@@ -13,7 +13,8 @@
  *    or "Something nice" to "Allowance" is money; `rewardEmojiAfterRename`), and the bar (a
  *    share of a full week's stars, 50 to 100 in steps of 5) with each child's "N of M stars";
  *  - Extra Special Rewards (on top of the weekly reward): the list (with "For Max" when one is
- *    not for every kid); Add Special Reward asks the page for its ONE drawer (`open-award`,
+ *    not for every kid, and "Finished" when one has left the board for every kid it is for, #163:
+ *    it stays here to edit, reuse or delete); Add Special Reward asks the page for its ONE drawer (`open-award`,
  *    `ChoreAwardModal`) empty, a row asks for it on that special reward to edit or delete;
  *  - What Chores Are Worth: per child, a stepper per chore (1 to 5), the full-week total and a
  *    preview of that child's path strip, so a change shows at once.
@@ -217,6 +218,12 @@ const barLines = computed(() => {
 // ── Extra Special Rewards ───────────────────────────────────────────────────
 
 const awards = computed(() => starStore.sortedAwards);
+/**
+ * The rewards that have left the board for every kid they are for (#163): still listed here, so
+ * they can be edited, reused or deleted, with a quiet "Finished" in their meta line. Read once
+ * per render, never per row (it builds every kid's week history).
+ */
+const finishedIds = computed(() => starStore.finishedAwardIds());
 
 function awardLine(award: ChoreAward): string {
   const weeks = award.unit === 'weeks';
@@ -234,6 +241,7 @@ function awardLine(award: ChoreAward): string {
   // "For Max & Pip" when a special reward is not for every kid.
   const who = awardForKids(award, kids.value, t);
   if (who) parts.push(who.label);
+  if (finishedIds.value.has(award.id)) parts.push(t('choreStars.awards.finished'));
   return parts.join(' · ');
 }
 

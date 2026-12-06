@@ -42,7 +42,9 @@ import {
   CHORE_WEEK_CLOSE_ENABLED,
   applyRewardsPatch,
   arcFor as arcRule,
+  awardHasLeft,
   awardIsFor,
+  awardLeftBoardOn,
   awardProgress,
   awardPriceStars,
   cleanAwardKids,
@@ -50,6 +52,7 @@ import {
   closedWeek,
   coveredDays,
   giftRefusal,
+  isOneTimeSaved,
   isStarEarner,
   isValidBar,
   isValidPrice,
@@ -102,6 +105,7 @@ const REFUSAL_MESSAGE: Record<StarRefusal, UIStringKey> = {
   invalid: 'choreStars.error.invalid',
   'not-found': 'choreStars.error.notFound',
   'week-closed': 'choreStars.error.weekClosed',
+  'not-achieved': 'choreStars.error.notAchieved',
 };
 
 /** The once-a-day problem events of the week close. */
@@ -113,6 +117,11 @@ export type { ChoreRewardsPatch };
 export interface AwardStanding {
   award: ChoreAward;
   progress: AwardProgress;
+}
+
+/** A standing and whether the reward has left the board for this child (`awardHasLeft`). */
+interface RatedStanding extends AwardStanding {
+  left: boolean;
 }
 
 /** A parent's path strip for one child's week (`StarPathStrip`). */
@@ -248,22 +257,73 @@ export const useStarStore = defineStore('stars', () => {
   }
 
   /**
-   * Each award and the child's progress toward it as of `target`, over the closed records and
-   * `open` (the child's open week, already built by the caller, so a getter builds the live week
-   * once). A missing week adds nothing.
+   * Each award FOR this child and their progress toward it as of `target`, over the closed
+   * records and `open` (the child's open week, already built by the caller, so a getter builds
+   * the live week once), each rated by `awardHasLeft` (#163) as of `target`. A missing week adds
+   * nothing. The one rated list: the board's filter (`standingsOf`), `finishedAwardIds`, the
+   * forward-only switch and `markAwardGiven` all read it, so they cannot disagree.
    */
-  function standingsOf(memberId: string, target: string, open: WeekStars | null): AwardStanding[] {
+  function ratedStandings(
+    memberId: string,
+    target: string,
+    open: WeekStars | null
+  ): RatedStanding[] {
     const history = recordsOf(memberId).map(closedWeek);
     if (open && !history.some((w) => w.weekStart === open.weekStart)) history.push(open);
     const upTo = history.filter((w) => w.weekStart <= target);
     const thatWeek = upTo.filter((w) => w.weekStart === target);
+    const current = currentWeekStart.value;
     // Only the special rewards this child is for (`awardIsFor`, the one rule).
     return sortedAwards.value
       .filter((award) => awardIsFor(award, memberId))
-      .map((award) => ({
-        award,
-        progress: awardProgress(award, award.kind === 'week' ? thatWeek : upTo),
-      }));
+      .map((award) => {
+        const progress = awardProgress(award, award.kind === 'week' ? thatWeek : upTo);
+        const left = awardHasLeft({ award, progress, memberId, asOf: target, current });
+        return { award, progress, left };
+      });
+  }
+
+  /**
+   * The standings still ON THE BOARD for this child as of `target`: `ratedStandings` without
+   * the rewards that have left (#163). Every surface that lists special rewards reads this (the
+   * report, the wall sheet, the strip's and the arc's nearest saved-up reward), so the rule is
+   * applied once.
+   */
+  function standingsOf(memberId: string, target: string, open: WeekStars | null): AwardStanding[] {
+    return ratedStandings(memberId, target, open)
+      .filter((s) => !s.left)
+      .map(({ award, progress }) => ({ award, progress }));
+  }
+
+  /**
+   * The rewards that have left the board for EVERY current earner they are for, as of the week
+   * starting `asOfWeekStart` (this week by default): "Finished" (#163). A reward for nobody now is
+   * never finished. Asked directly, never derived as "not on the board", so nothing reads as
+   * finished while the getters answer nothing; empty while the store is not `active`. One pass:
+   * each earner's rated list is built once (each build reads the kid's whole week history).
+   */
+  function finishedAwardIds(asOfWeekStart?: string): Set<string> {
+    const out = new Set<string>();
+    if (!active.value) return out;
+    const target = asOfWeekStart ?? currentWeekStart.value;
+    const leftByKid = new Map<string, Map<string, boolean>>();
+    for (const kid of earners.value) {
+      const rated = ratedStandings(kid, target, weekFor(kid));
+      leftByKid.set(kid, new Map(rated.map((s) => [s.award.id, s.left])));
+    }
+    for (const award of sortedAwards.value) {
+      const states = earners.value
+        .map((kid) => leftByKid.get(kid)?.get(award.id))
+        .filter((left): left is boolean => left !== undefined);
+      if (states.length > 0 && states.every(Boolean)) out.add(award.id);
+    }
+    return out;
+  }
+
+  /** `sortedAwards` without the finished ones (`finishedAwardIds`): the report's live list. */
+  function boardAwards(asOfWeekStart?: string): ChoreAward[] {
+    const finished = finishedAwardIds(asOfWeekStart);
+    return sortedAwards.value.filter((a) => !finished.has(a.id));
   }
 
   /**
@@ -466,6 +526,7 @@ export const useStarStore = defineStore('stars', () => {
     // Absent = every kid (also when every kid is chosen); `null` = none of them earns stars.
     const memberIds = cleanAwardKids(draft.memberIds, earners.value);
     if (memberIds === null) return null;
+    const repeats = draft.kind === 'saved' && draft.repeats === true ? true : undefined;
     return {
       title,
       emoji,
@@ -473,8 +534,13 @@ export const useStarStore = defineStore('stars', () => {
       unit: draft.unit,
       price: draft.price,
       // Saved only; absent = one time.
-      repeats: draft.kind === 'saved' && draft.repeats === true ? true : undefined,
+      repeats,
       memberIds,
+      // One-time Saved Up only (#163); absent = it leaves the board on its own.
+      afterAchieved:
+        draft.afterAchieved === 'given' && isOneTimeSaved({ kind: draft.kind, repeats })
+          ? 'given'
+          : undefined,
     };
   }
 
@@ -488,12 +554,36 @@ export const useStarStore = defineStore('stars', () => {
   }
 
   /**
+   * The forward-only switch (#163, requirement 12): when an edit switches a one-time reward from
+   * "leaves on its own" to "stays until given", the kids it has ALREADY left must stay off the
+   * board. Evaluated on the reward as STORED before the save (`stored`, whatever else the same
+   * edit changes), on the live board: each kid it has left, with an achieved day and no day of
+   * their own yet, is returned with that achieved day (so every look-back week reads exactly as it
+   * did under automatic). `undefined` when nobody is to be recorded.
+   */
+  function alreadyLeftKids(stored: ChoreAward): Record<string, string> | undefined {
+    const out: Record<string, string> = {};
+    for (const kid of earners.value) {
+      const s = ratedStandings(kid, currentWeekStart.value, weekFor(kid)).find(
+        (r) => r.award.id === stored.id
+      );
+      const achievedOn = s?.progress.achievedOn;
+      if (s?.left && achievedOn && !awardLeftBoardOn(stored, kid)) out[kid] = achievedOn;
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  /**
    * Create an award (no `id`) or edit one (`id`). A new award counts from this week; an edit
    * keeps the week it counts from. Edited with a based patch, so a peer's edit to another field
    * is kept; `memberIds` travels whole (absent deletes it: every kid). An edit that sends back
    * the kids the award already has leaves them exactly as stored (not in the patch), even when
    * none of them earns stars now: an edit never changes who a reward is for unless the
    * grown-up changed it (the drawer sends the stored list while its Who control is untouched).
+   * `afterAchieved` is kept out of the patch the same way when it is unchanged (a cleared key is
+   * deleted outright, so a stale drawer must not wipe a peer's switch). A switch to "stays until
+   * given" records the kids it had already left in the same write (`alreadyLeftKids`); an edit
+   * never otherwise touches `leftBoardOn`.
    */
   async function saveAward(
     draft: AwardDraft & { id?: string },
@@ -518,10 +608,25 @@ export const useStarStore = defineStore('stars', () => {
     if (draft.id) {
       const id = draft.id;
       if (!stored) return refuse('not-found', action);
-      const { memberIds, ...rest } = clean;
-      const patch = keepKids ? rest : { ...rest, memberIds };
+      const { memberIds, afterAchieved, ...rest } = clean;
+      const patch: repo.UpdateAwardInput = { ...rest };
+      if (!keepKids) patch.memberIds = memberIds;
+      // The setting changes only when the draft SAYS so (the key is present: the drawer's control
+      // was used) or the reward is no longer one-time Saved Up; otherwise the stored value stays.
+      const nextAfter = !isOneTimeSaved(clean)
+        ? undefined
+        : Object.hasOwn(draft, 'afterAchieved')
+          ? afterAchieved
+          : stored.afterAchieved;
+      if (nextAfter !== stored.afterAchieved) patch.afterAchieved = nextAfter;
+      const alreadyLeft =
+        nextAfter === 'given' && stored.afterAchieved !== 'given'
+          ? alreadyLeftKids(stored)
+          : undefined;
       const updated = await write(action, async () => {
-        const result = await repo.updateAward(id, patch);
+        const result = alreadyLeft
+          ? await repo.updateAwardRecordingLeft(id, patch, alreadyLeft)
+          : await repo.updateAward(id, patch);
         await refresh();
         // Gone: deleted on another device after this store last read it. A refusal, not a failure.
         return result ?? ('gone' as const);
@@ -529,6 +634,13 @@ export const useStarStore = defineStore('stars', () => {
       if (!updated) return null;
       if (updated === 'gone') return refuse('not-found', action);
       logSaved('update', updated);
+      // Count what the write actually recorded: the repository records nobody when the document
+      // was already "stays until given", and keeps an existing day over the switch's.
+      const recorded = Object.entries(alreadyLeft ?? {}).filter(
+        ([kid, day]) => !awardLeftBoardOn(stored, kid) && awardLeftBoardOn(updated, kid) === day
+      ).length;
+      if (recorded > 0)
+        log('info', 'award-given', { action: 'switch', kind: 'saved', count: recorded });
       return updated;
     }
     const created = await write(action, async () => {
@@ -558,6 +670,80 @@ export const useStarStore = defineStore('stars', () => {
     if (!removed) return null;
     if (removed === 'gone') return refuse('not-found', action);
     log('info', 'award-saved', { action: 'delete', kind: current.kind, detail: current.unit });
+    return true;
+  }
+
+  /**
+   * Mark a one-time Saved Up reward as given for one child (#163): it leaves the board for that
+   * child for good (a later take-back or price change never brings it back; only the toast's Undo,
+   * `unmarkAwardGiven`). Any grown-up, under either setting, while it is achieved for that child.
+   * Answers `'marked'` when this call wrote the mark, `'already'` when the child already had one
+   * (no write, so the caller offers no Undo: an Undo there would remove another grown-up's mark
+   * or a switch's record), or `null` (refused or failed, already shown and logged). The map is
+   * built by the repository from the projection, never from this store's copy.
+   */
+  async function markAwardGiven(
+    awardId: string,
+    memberId: string,
+    actorId: string | null | undefined
+  ): Promise<'marked' | 'already' | null> {
+    const action = 'markAwardGiven';
+    if (!adultActor(actorId, action)) return null;
+    if (!rewards.value.on) return refuse('off', action);
+    const award = awards.value.find((a) => a.id === awardId);
+    if (!award) return refuse('not-found', action);
+    if (!isOneTimeSaved(award)) return refuse('invalid', action);
+    if (!earnerSet.value.has(memberId) || !awardIsFor(award, memberId)) {
+      return refuse('not-earner', action);
+    }
+    // Before the achieved check: a second tap from a stale screen after a take-back still succeeds.
+    if (awardLeftBoardOn(award, memberId)) return 'already';
+    const standing = ratedStandings(memberId, currentWeekStart.value, weekFor(memberId)).find(
+      (s) => s.award.id === awardId
+    );
+    if (!standing?.progress.achievedOn) return refuse('not-achieved', action);
+    const marked = await write(action, async () => {
+      const result = await repo.markAwardGiven(awardId, memberId, todayYmd.value);
+      await refresh();
+      return result ? ('marked' as const) : ('gone' as const);
+    });
+    if (!marked) return null;
+    if (marked === 'gone') return refuse('not-found', action);
+    log('info', 'award-given', {
+      action: 'given',
+      kind: 'saved',
+      detail: award.afterAchieved ?? 'auto',
+    });
+    return 'marked';
+  }
+
+  /**
+   * The mark toast's Undo (#163): remove one child's mark, so the reward shows again as it stood.
+   * Not marked is a no-op success. Never checks rewards-on or achieved: an Undo must always be
+   * able to take back what was just written.
+   */
+  async function unmarkAwardGiven(
+    awardId: string,
+    memberId: string,
+    actorId: string | null | undefined
+  ): Promise<true | null> {
+    const action = 'unmarkAwardGiven';
+    if (!adultActor(actorId, action)) return null;
+    const award = awards.value.find((a) => a.id === awardId);
+    if (!award) return refuse('not-found', action);
+    if (!awardLeftBoardOn(award, memberId)) return true;
+    const removed = await write(action, async () => {
+      const result = await repo.unmarkAwardGiven(awardId, memberId);
+      await refresh();
+      return result ? (true as const) : ('gone' as const);
+    });
+    if (!removed) return null;
+    if (removed === 'gone') return refuse('not-found', action);
+    log('info', 'award-given', {
+      action: 'undo',
+      kind: 'saved',
+      detail: award.afterAchieved ?? 'auto',
+    });
     return true;
   }
 
@@ -1055,6 +1241,8 @@ export const useStarStore = defineStore('stars', () => {
     earners,
     earnerMembers,
     sortedAwards,
+    boardAwards,
+    finishedAwardIds,
     weekFor,
     awardsFor,
     arcFor,
@@ -1069,6 +1257,8 @@ export const useStarStore = defineStore('stars', () => {
     setRewards,
     saveAward,
     deleteAward,
+    markAwardGiven,
+    unmarkAwardGiven,
     giveStars,
     removeGift,
     hostRewardBanner,

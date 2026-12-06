@@ -1243,6 +1243,25 @@ export interface ChoreAward {
    * kid. The weekly reward is always for every kid.
    */
   memberIds?: UUID[];
+  /**
+   * One-time Saved Up only (#163): what happens after a child reaches it. Absent = it leaves the
+   * board on its own once the week it was achieved in has ended (every reward made before this
+   * field existed reads that way, with no migration); `'given'` = it stays as Achieved until a
+   * grown-up marks it as given for that child. Read through `awardHasLeft` (`utils/choreStars.ts`).
+   */
+  afterAchieved?: 'given';
+  /**
+   * One-time Saved Up only (#163): child id → the chore day (`YYYY-MM-DD`) it left the board for
+   * good for that child: the day a grown-up marked it as given, or the achieved day when a switch
+   * to "stays until given" recorded a child it had already left. It means "left the board for
+   * good", NOT "handed over": a child recorded by a switch was never given anything, so no later
+   * feature should read it as a handover. The name is deliberately specific, because the merge
+   * and string registries (`MERGE_FIELDS`, `SCALAR_FIELDS`) are keyed by bare field name for
+   * every collection. Created empty with the award, merged per key, a key added only through
+   * `starRepository`'s `patchLeftBoard` and removed only by the mark's Undo; never part of a plain
+   * edit. Read only through `leftBoardMarks`. A field name in the document is permanent.
+   */
+  leftBoardOn?: Record<UUID, ISODateString>;
   /** YYYY-MM-DD, the first day of the week it counts from. */
   weekStart: ISODateString;
   createdBy: UUID;

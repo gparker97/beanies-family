@@ -14,9 +14,9 @@ vi.mock('@/composables/useActivityScopeEdit', () => ({
 }));
 
 const showToast = vi.fn();
-vi.mock('@/composables/useToast', () => ({
+vi.mock('@/composables/useToast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/composables/useToast')>()),
   showToast: (...args: unknown[]) => showToast(...args),
-  UNDO_TOAST_MS: 6000,
 }));
 
 const reportSessionActionFailed = vi.fn();

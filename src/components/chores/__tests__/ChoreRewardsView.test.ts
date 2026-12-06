@@ -43,6 +43,9 @@ const rs = vi.hoisted(() => ({
     earners: string[];
     awards: unknown[];
   },
+  /** #163: the award ids that have left the board for every kid (`finishedAwardIds`). */
+  finished: [] as string[],
+  finishedReads: 0,
 }));
 const starSpies = vi.hoisted(() => ({
   setRewards: vi.fn(async (): Promise<true | null> => true),
@@ -70,6 +73,10 @@ vi.mock('@/stores/starStore', async () => {
       },
       get sortedAwards() {
         return kit.sortedAwardsOf(rs.state!.awards as { createdAt?: string }[]);
+      },
+      finishedAwardIds: () => {
+        rs.finishedReads++;
+        return new Set(rs.finished);
       },
       weekFor: (id: string) =>
         (weekReads(id), id) === 'kid'
@@ -109,6 +116,7 @@ import { chore, choreActions, chores, resetKit } from './choreTestKit';
 
 beforeEach(() => {
   resetKit();
+  rs.finished = [];
   logEvent.mockReset();
   toast.mockReset();
   starSpies.setRewards.mockReset();
@@ -443,5 +451,32 @@ describe('ChoreRewardsView: what it shows', () => {
     expect(rows[0]!.text()).not.toContain('choreStars.awards.forKids');
     expect(rows[1]!.text()).toContain('choreStars.awards.forKids');
     expect(rows[2]!.text()).toContain('choreStars.awards.forNobody');
+  });
+
+  it('a reward that has left the board for every kid stays listed, editable, with a quiet "Finished" (read once, not per row)', async () => {
+    const base = {
+      emoji: '🍦',
+      kind: 'saved',
+      unit: 'stars',
+      price: 40,
+      weekStart: '2026-11-09',
+      createdBy: 'mom',
+      updatedAt: '2026-11-10',
+    };
+    rs.state!.awards = [
+      { ...base, id: 'done', title: 'Ice cream', createdAt: '2026-11-10' },
+      { ...base, id: 'live', title: 'Zoo', createdAt: '2026-11-11' },
+      { ...base, id: 'also', title: 'Bike', createdAt: '2026-11-12' },
+    ];
+    rs.finished = ['done'];
+    rs.finishedReads = 0;
+    const w = await mountView();
+    const rows = w.findAll('[data-testid="chore-rewards-award"]');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.text()).toContain('choreStars.awards.finished');
+    expect(rows[1]!.text()).not.toContain('choreStars.awards.finished');
+    expect(rs.finishedReads).toBe(1);
+    await rows[0]!.trigger('click');
+    expect(w.emitted('open-award')).toEqual([[expect.objectContaining({ id: 'done' })]]);
   });
 });
