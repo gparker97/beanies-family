@@ -141,7 +141,7 @@ function closeModal(): void {
     <PhotoViewer
       :open="lightbox.isOpen.value"
       :photo-ids="lightbox.photoIds.value"
-      :initial-index="0"
+      :initial-index="lightbox.initialIndex.value"
       read-only
       @close="lightbox.close"
     />

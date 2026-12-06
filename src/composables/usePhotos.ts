@@ -1,8 +1,9 @@
 /**
  * Entity-agnostic photo attachment composable.
  *
- * Wraps photoStore + validates max-count / mime / size for any entity that
- * has a `photoIds?: UUID[]` field. Views pass the entity's collection
+ * Wraps photoStore + checks max-count and the attachment file policy
+ * (`utils/attachmentFilePolicy.ts`: photos, PDFs and common documents) for any
+ * entity that has a `photoIds?: UUID[]` field. Views pass the entity's collection
  * name, id, and current photoIds; the composable returns a reactive list
  * of attached photos (merged with in-flight queued uploads) plus
  * `add` / `remove` actions.
@@ -21,51 +22,17 @@ import { useTranslation } from '@/composables/useTranslation';
 import type { PhotoAttachment, UUID } from '@/types/models';
 import type { QueuedPhotoUpload } from '@/services/sync/photoUploadQueue';
 import { trackFeature } from '@/services/analytics/plausible';
+import { logEvent } from '@/services/telemetry/logEvent';
+import { reportError } from '@/utils/errorReporter';
+import { attachmentKind, type AttachmentKind } from '@/utils/attachmentKind';
+import {
+  AttachmentRejectedError,
+  classifyAttachmentFile,
+  rejectionMessage,
+  type RejectReason,
+} from '@/utils/attachmentFilePolicy';
 
 export const MAX_PHOTOS_PER_SET = 4;
-/**
- * ⚠️ MUST STAY IN STEP WITH `sniffImageType` IN THE CONTENT-FETCH LAMBDA (#86).
- *
- * `avif` and `gif` were added when the Lambda learned to fetch them. Widening one side alone
- * is worse than widening neither: the server happily returns a 3MB AVIF, the client names the
- * File `dish-<id>.avif`, this gate rejects it, and the family gets a "Only JPEG, PNG, and HEIC
- * photos are supported" toast seconds after saving a recipe they never attached a file to.
- * Every dish photo from a Cloudflare-Images or Next.js-optimizer blog would have been lost
- * that way, which is the exact population the format widening existed to rescue.
- */
-const ACCEPTED_MIMES = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-  'image/avif',
-  'image/gif',
-];
-
-/** PDFs aren't compressed (stored raw), so cap their size. Booking docs are
- *  comfortably under this; oversized ones get a distinct toast. */
-export const PDF_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
-
-/** Cheap content sniff: look for the `%PDF-` signature within the first 1KB
- *  (tolerates a few leading bytes some generators prepend). Guards against a
- *  non-PDF renamed `.pdf` slipping into Drive. Byte-compared (no TextDecoder
- *  encoding-label pitfalls). */
-async function looksLikePdf(file: File): Promise<boolean> {
-  try {
-    const bytes = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
-    const sig = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
-    outer: for (let i = 0; i + sig.length <= bytes.length; i++) {
-      for (let j = 0; j < sig.length; j++) {
-        if (bytes[i + j] !== sig[j]) continue outer;
-      }
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
 
 export interface UsePhotosOptions {
   /** The Automerge collection name the entity lives in, e.g. 'activities'. */
@@ -89,13 +56,6 @@ export interface UsePhotosOptions {
    * `photoStore.addAvatarPhoto` path (different compression profile).
    */
   max?: number;
-  /**
-   * Which file kinds this surface accepts. `'images'` (default) keeps the
-   * original image-only behavior; `'imagesAndPdf'` also accepts PDFs (the
-   * travel booking-documents surface). Images are always compressed; PDFs
-   * are validated here (size + `%PDF` magic-byte) and stored raw.
-   */
-  accept?: 'images' | 'imagesAndPdf';
 }
 
 export interface UsePhotosReturn {
@@ -147,6 +107,38 @@ export function usePhotos(options: UsePhotosOptions): UsePhotosReturn {
   const atCap = computed(() => totalCount.value >= max.value);
   const canAdd = computed(() => store.photosEnabled && !atCap.value);
 
+  /**
+   * One `rejected` event per refusal reason in the batch (with its count), and one toast per
+   * distinct message (`type` and `gated` share one). A file that could not be read is also
+   * reported as a warning with its error.
+   */
+  function reportRefusals(refused: Map<RejectReason, { count: number; error?: unknown }>): void {
+    const shown = new Set<string>();
+    for (const [reason, { count, error }] of refused) {
+      logEvent({
+        level: 'info',
+        surface: 'photo-upload',
+        message: 'attachment refused by the file policy',
+        context: { action: 'rejected', detail: reason, count },
+        ...(error !== undefined ? { error } : {}),
+      });
+      if (reason === 'unreadable') {
+        reportError({
+          surface: 'photo-upload',
+          message: 'a picked attachment could not be read',
+          severity: 'warning',
+          error,
+          context: { action: 'unreadable', count },
+        });
+      }
+      const message = rejectionMessage(reason, t);
+      if (!shown.has(message)) {
+        shown.add(message);
+        showToast('warning', message);
+      }
+    }
+  }
+
   async function add(files: File[]): Promise<UUID[]> {
     if (!store.photosEnabled) {
       showToast('warning', t('photos.cloudRequired'));
@@ -164,39 +156,24 @@ export function usePhotos(options: UsePhotosOptions): UsePhotosReturn {
       return [];
     }
 
-    const allowPdf = options.accept === 'imagesAndPdf';
-    const accepted: File[] = [];
-    const rejectedType: File[] = []; // wrong type / mislabeled
-    const rejectedOversize: File[] = []; // PDF over the size cap
+    // One policy call per file, used here only to fill the free slots and to group the
+    // refusals into one toast per reason. `photoStore.addPhoto` classifies again (it is the
+    // gate every caller passes); the second 4 KB read is negligible.
+    const accepted: Array<{ file: File; kind: AttachmentKind }> = [];
+    const refused = new Map<RejectReason, { count: number; error?: unknown }>();
     for (const file of files) {
-      const isImage =
-        // The two halves are ORed, so BOTH must be widened — changing only the mime list
-        // leaves the looser gate closed against a user-picked `.avif` from a phone gallery.
-        // Everything is re-encoded to JPEG by `photoCompression` before storage, so accepting
-        // a wider set here costs nothing downstream.
-        ACCEPTED_MIMES.includes(file.type) ||
-        /\.(jpe?g|png|webp|heic|heif|avif|gif)$/i.test(file.name);
-      const isPdfCandidate =
-        allowPdf && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name));
-      if (isImage) {
-        accepted.push(file);
-      } else if (isPdfCandidate) {
-        // Read bytes only for PDF candidates — images skip this latency.
-        if (file.size > PDF_MAX_BYTES) {
-          rejectedOversize.push(file);
-        } else if (!(await looksLikePdf(file))) {
-          rejectedType.push(file); // not actually a PDF
-        } else {
-          accepted.push(file);
-        }
+      const verdict = await classifyAttachmentFile(file);
+      if (verdict.ok) {
+        accepted.push({ file, kind: attachmentKind({ mime: verdict.mime }) });
       } else {
-        rejectedType.push(file);
+        const tally = refused.get(verdict.reason) ?? { count: 0 };
+        tally.count += 1;
+        tally.error ??= verdict.error;
+        refused.set(verdict.reason, tally);
       }
       if (accepted.length >= remainingSlots) break;
     }
-
-    if (rejectedType.length > 0) showToast('warning', t('photos.invalidType'));
-    if (rejectedOversize.length > 0) showToast('warning', t('photos.pdfTooLarge'));
+    reportRefusals(refused);
 
     const createdBy = unref(options.currentMemberId);
     const entityId = unref(options.entityId);
@@ -206,7 +183,7 @@ export function usePhotos(options: UsePhotosOptions): UsePhotosReturn {
     // awaits so the UI spinner tiles render immediately. Decrement
     // happens per file in the loop below regardless of success.
     uploading.value += accepted.length;
-    for (const file of accepted) {
+    for (const { file, kind } of accepted) {
       try {
         const result = await store.addPhoto(file, options.collection, entityId, createdBy);
         if (result.status === 'completed') {
@@ -215,26 +192,28 @@ export function usePhotos(options: UsePhotosOptions): UsePhotosReturn {
           queuedIds.push(result.photoId);
         }
       } catch (e) {
+        if (e instanceof AttachmentRejectedError) {
+          // The store refused it after our own check passed (the write gate closed between
+          // the two reads). It already logged `rejected`; only tell the person.
+          showToast('warning', rejectionMessage(e.reason, t));
+          continue;
+        }
         // Promoted to console.error (was warn): a user-impacting upload
         // failure deserves error-level logging alongside the toast.
         console.error('[usePhotos] addPhoto failed:', e);
-        const errorContext = {
-          surface: 'usePhotos.add',
-          context: {
-            underlying_error: String(e),
-            entity_collection: options.collection,
-            file_mime: file.type,
-            file_size: file.size,
-          },
+        const errorOptions = {
+          surface: 'photo-upload',
+          context: { action: 'upload-failed', kind },
+          error: e,
         };
         if (e instanceof QueueWriteFailedError) {
           // Drive failed AND the queue couldn't save the upload for later —
-          // photo is genuinely lost. Distinct copy from the generic failure
+          // the file is genuinely lost. Distinct copy from the generic failure
           // so users know "we couldn't even keep it for retry" vs a transient
           // upload error that may succeed on retry.
-          showToast('error', t('photos.queueFailed'), undefined, errorContext);
+          showToast('error', t('photos.queueFailed'), undefined, errorOptions);
         } else {
-          showToast('error', t('photos.uploadFailed'), undefined, errorContext);
+          showToast('error', t('photos.uploadFailed'), undefined, errorOptions);
         }
       } finally {
         uploading.value = Math.max(0, uploading.value - 1);

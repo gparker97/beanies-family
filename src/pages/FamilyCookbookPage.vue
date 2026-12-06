@@ -218,10 +218,10 @@ const avgRating = computed(() => {
 
 // Per-recipe hero thumbnail — resolved synchronously via
 // `photoStore.getPublicUrl` (ADR-021 public-link rendering). Returns
-// null when the recipe has no photos or the first photo is tombstoned
-// / unresolved; PolaroidImage renders its placeholder in that case.
+// null when the recipe has no picture (none, or documents only) or the cover
+// is tombstoned / unresolved; PolaroidImage renders its placeholder then.
 function thumbFor(recipe: Recipe): string | null {
-  const id = recipe.photoIds?.[0];
+  const id = photoStore.coverPhotoId(recipe.photoIds);
   if (!id) return null;
   return photoStore.getPublicUrl(id, 'thumb');
 }

@@ -804,7 +804,6 @@ const segmentEntityId = (segId: string): string => vacationSegmentEntityId('', s
             collection="vacations"
             :entity-id="segmentEntityId(seg.id)"
             :photo-ids="seg.photoIds ?? []"
-            allow-documents
             :max="6"
             @update:photo-ids="updateSegmentPhotos(idx, $event)"
           />

@@ -71,6 +71,8 @@ vi.mock('@/stores/recipesStore', async () => {
 });
 vi.mock('@/stores/photoStore', async () => {
   const { reactive } = await import('vue');
+  const { firstImageId } =
+    await vi.importActual<typeof import('@/utils/attachmentKind')>('@/utils/attachmentKind');
   const store = reactive({ photos: {} as State['photos']['photos'] });
   h.state.photos = store;
   return {
@@ -78,6 +80,9 @@ vi.mock('@/stores/photoStore', async () => {
       get photos() {
         return store.photos;
       },
+      // A fixture record with no mime is a historical image, as `attachmentKind` reads it.
+      coverPhotoId: (ids: readonly string[] | null | undefined) =>
+        firstImageId(ids, store.photos as Record<string, { mime: string }>),
       getPublicUrl: (id: string) => {
         // eslint-disable-next-line security/detect-object-injection -- test fixture
         const p = store.photos[id];
@@ -180,16 +185,17 @@ describe('useWallSlideshow', () => {
     expect(opts.contentTypes.value.size).toBe(0);
   });
 
-  it('gathers avatars and the first dish photo, PDFs excluded', () => {
-    addPhotos(['av1', 'd1']);
+  it('gathers avatars and each recipe cover picture, PDFs excluded', () => {
+    addPhotos(['av1', 'd1', 'd2']);
     addPhotos(['pdf1'], 'application/pdf');
     h.state.family.members = [{ id: 'm1', avatarPhotoId: 'av1' }];
     h.state.recipes.recipes = [
       { id: 'r1', name: 'Pancakes', photoIds: ['d1'] },
-      { id: 'r2', name: 'Menu', photoIds: ['pdf1', 'av1'] },
+      // A recipe that leads with a document still offers its first picture.
+      { id: 'r2', name: 'Menu', photoIds: ['pdf1', 'd2'] },
     ];
     const s = start();
-    expect(deckIds(s).sort()).toEqual(['av1', 'd1']);
+    expect(deckIds(s).sort()).toEqual(['av1', 'd1', 'd2']);
   });
 
   it('keeps the seed of the night it started when the date changes', async () => {

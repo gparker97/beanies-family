@@ -959,12 +959,12 @@ export const THE_POD_ARTICLES: HelpArticle[] = [
   {
     slug: 'adding-photos',
     category: 'features',
-    title: 'Adding Photos',
+    title: 'Adding Photos and Files',
     excerpt:
-      'Attach photos to milestones, recipes, medications, activities, and your beans’ profile pictures — and understand how they’re stored.',
+      'Attach photos, PDFs and common documents to milestones, recipes, medications and activities, add your beans’ profile pictures, and understand how it all is stored.',
     icon: '📷',
     readTime: 4,
-    updatedDate: '2026-05-12',
+    updatedDate: '2026-12-06',
     sections: [
       {
         type: 'heading',
@@ -986,12 +986,12 @@ export const THE_POD_ARTICLES: HelpArticle[] = [
       {
         type: 'paragraph',
         content:
-          'Photos work a little differently from the rest of your family data. Your pod — accounts, to-dos, milestones, all of it — is <strong>encrypted</strong>. Photos aren’t: each one is saved as an ordinary image file in <strong>your own Google Drive</strong>, in the same private <code>beanies.family</code> folder your pod lives in, and a link to it is stored inside your encrypted pod. Photos are simply too big to pack into the pod file — so this keeps your pod small and fast, and your pictures sit in <em>your</em> Drive, alongside the rest of your photos and files.',
+          'Photos work a little differently from the rest of your family data. Your pod — accounts, to-dos, milestones, all of it — is <strong>encrypted</strong>. Photos aren’t: each one is saved as a file in <strong>your own Google Drive</strong>, in the same private <code>beanies.family</code> folder your pod lives in, and a link to it is stored inside your encrypted pod. Photos are simply too big to pack into the pod file — so this keeps your pod small and fast, and your pictures sit in <em>your</em> Drive, alongside the rest of your photos and files.',
       },
       {
         type: 'paragraph',
         content:
-          'When you add a photo, beanies.family resizes it to a sensible size and saves it as a JPEG before uploading — so it loads quickly, though it won’t be the exact original file. Everyone in your pod can see each other’s photos, because that Drive folder is shared with all your family members.',
+          'When you add a photo, beanies.family resizes it and saves it as a JPEG before uploading, so it loads quickly, though it won’t be the exact original file. PDFs and other documents are kept exactly as they are. Everyone in your pod can see each other’s photos, because that Drive folder is shared with all your family members.',
       },
       {
         type: 'callout',
@@ -1003,13 +1003,13 @@ export const THE_POD_ARTICLES: HelpArticle[] = [
       {
         type: 'infoBox',
         content:
-          'A bit of detail for the curious: each photo’s link is a long, unguessable Google address, and those links live only inside your encrypted pod — which only your family can open. So in everyday terms your photos are visible to your family, just like everything else here. They’re not <em>separately</em> encrypted the way your pod is, though — worth knowing if you’re ever attaching something especially private.',
+          'A bit of detail for the curious: each photo’s or file’s link is a long, unguessable Google address, and those links live only inside your encrypted pod — which only your family can open. So in everyday terms they’re visible to your family, just like everything else here. They’re not <em>separately</em> encrypted the way your pod is, though, and anyone who has a file’s link can open it — so think before attaching something sensitive.',
         title: 'A note on photo privacy',
         icon: 'ℹ️',
       },
       {
         type: 'heading',
-        content: 'Adding a photo',
+        content: 'Adding a photo or file',
         level: 2,
         id: 'adding',
       },
@@ -1018,8 +1018,8 @@ export const THE_POD_ARTICLES: HelpArticle[] = [
         content: '',
         items: [
           'Open the thing you want a photo on — a milestone, a recipe, a medication, an activity, or a bean’s profile',
-          'Tap <strong>Add Photos</strong> (or <strong>Add Photo</strong>) where the photos go',
-          'Choose <strong>Take Photo</strong> (on a phone) or <strong>From Library</strong> — or just drag a photo onto the spot',
+          'Tap <strong>Add File</strong> where the photos and files go. On something you’re still creating, the button may read <strong>Add Photo</strong> or <strong>Add Photos</strong> instead; it does the same thing',
+          'Pick a photo or file from your device, or tap <strong>Take Photo</strong> on a phone to use the camera. You can also drag a photo or file onto the spot',
           'It uploads and attaches. Repeat to add more (up to the limit below)',
         ],
       },
@@ -1029,6 +1029,9 @@ export const THE_POD_ARTICLES: HelpArticle[] = [
         items: [
           'Most forms let you attach a photo straight away. A few want a detail or two first — a recipe needs a name, a medication needs its name, dose, and frequency, a milestone needs you to have picked who it’s for — and will show a small hint if something’s missing',
           'You can attach <strong>up to 4 photos</strong> to most items. A few — a profile photo, a medication’s bottle photo — take just one',
+          'Besides photos you can attach <strong>PDFs</strong> and common documents such as <strong>Word, Excel, PowerPoint and text files</strong>. A document shows as a file tile that you can open or save. Each file can be up to <strong>25 MB</strong>. Programs, archives and web pages are refused',
+          'PDFs work right away. Word, Excel and other non-PDF documents switch on once everyone in the family is on the latest version of the app',
+          'Attached files are stored in your family’s Drive folder the same way photos are, and anyone who has a file’s link can open it, so think before attaching something sensitive',
           '<strong>HEIC</strong> photos (the iPhone default) can’t always be read in the browser. If one won’t go, save or export it as a <strong>JPEG</strong> first',
           'If you’re <strong>offline</strong> when you add a photo, it waits in a queue and uploads automatically once you’re back online',
         ],
@@ -1042,12 +1045,12 @@ export const THE_POD_ARTICLES: HelpArticle[] = [
       {
         type: 'paragraph',
         content:
-          'Tap a photo to open it full-size — you can flip between photos and download one if you want. To take a photo off, use <strong>Remove</strong> on it (or <strong>Replace</strong> to swap it for another) — you’ll be asked to confirm first.',
+          'Tap a photo to open it full-size — you can flip between photos and download one if you want. To take a photo off, use <strong>Remove</strong> on it (or <strong>Replace</strong> to swap a picture for another one; Replace is for pictures only) — you’ll be asked to confirm first.',
       },
       {
         type: 'infoBox',
         content:
-          'Items that have photos show a little badge (e.g. <em>“2 photos attached”</em>), so you can spot them at a glance — handy on the Family Planner and in the Scrapbook.',
+          'Items that have photos show a little badge (e.g. <em>“2 files attached”</em>), so you can spot them at a glance. That’s handy on the Family Planner and in the Scrapbook.',
         title: 'A small photo badge',
         icon: 'ℹ️',
       },

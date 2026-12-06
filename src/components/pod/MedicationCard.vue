@@ -21,9 +21,12 @@
  *                 the dose flow via `useGiveDose`)
  */
 import { computed } from 'vue';
+import DocumentTile from '@/components/media/DocumentTile.vue';
 import { useAvatarPhotoUrl } from '@/composables/useAvatarPhotoUrl';
 import { useTranslation } from '@/composables/useTranslation';
 import { isMedicationActive } from '@/stores/medicationsStore';
+import { usePhotoStore } from '@/stores/photoStore';
+import { documentLabel } from '@/utils/attachmentFilePolicy';
 import { useToday } from '@/composables/useToday';
 import type { Medication } from '@/types/models';
 
@@ -34,7 +37,16 @@ defineEmits<{
 }>();
 
 const { t } = useTranslation();
-const { url: photoUrl } = useAvatarPhotoUrl(() => props.medication.photoIds?.[0]);
+const photoStore = usePhotoStore();
+const coverId = computed(() => photoStore.coverPhotoId(props.medication.photoIds));
+const { url: photoUrl } = useAvatarPhotoUrl(() => coverId.value ?? undefined);
+/** No picture but a file attached (a prescription PDF): the slot shows its document tile. */
+const documentRecord = computed(() => {
+  if (coverId.value) return null;
+  const id = props.medication.photoIds?.[0];
+  // eslint-disable-next-line security/detect-object-injection -- id is a UUID from the doc
+  return id ? (photoStore.photos[id] ?? null) : null;
+});
 const { today } = useToday();
 
 const isActive = computed(() => isMedicationActive(props.medication, today.value));
@@ -73,7 +85,7 @@ const scheduleLabel = computed(() => {
       <!-- Visual anchor: photo OR apothecary fallback -->
       <div
         class="relative aspect-square w-24 flex-shrink-0 overflow-hidden sm:w-28"
-        :class="photoUrl ? 'dark:bg-surface-ground bg-slate-100' : ''"
+        :class="photoUrl || documentRecord ? 'dark:bg-surface-ground bg-slate-100' : ''"
       >
         <img
           v-if="photoUrl"
@@ -82,6 +94,12 @@ const scheduleLabel = computed(() => {
           class="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           referrerpolicy="no-referrer"
         />
+        <div v-else-if="documentRecord" class="absolute inset-0 p-4">
+          <DocumentTile
+            :label="documentLabel(documentRecord)"
+            :file-name="documentRecord.fileName"
+          />
+        </div>
         <div
           v-else
           class="absolute inset-0 flex items-center justify-center overflow-hidden"

@@ -73,3 +73,24 @@ export const KDF_READ_BOTH_SINCE = '0.93';
  * strings. `__tests__/appVersion.test.ts` pins the lower bound.
  */
 export const SCALAR_READ_SINCE = '1.0.3';
+
+/**
+ * The first build that READS every attachment kind: images, PDFs and the other documents
+ * (Word, Excel, PowerPoint, OpenDocument, iWork, RTF, text, CSV).
+ *
+ * A build before this one classes every non-PDF attachment as an image: it shows a document
+ * as a broken photo tile, marks it missing after two failed loads, and offers "Replace photo",
+ * which swaps the document for a picture and lets the GC delete the document's Drive file.
+ * So non-PDF documents are WRITTEN only once the update floor (`promptBelowVersion`) is at or
+ * above this version (`utils/attachmentFilePolicy.ts`, via `floorVerdict`; fail closed). PDFs
+ * are not gated: every older build already recognises a PDF and hides Replace for it.
+ *
+ * Release-order pointer: this names the release that ships the readers. It is set AHEAD of
+ * `APP_VERSION` until that release; if it ships under a different version, set it equal to
+ * `APP_VERSION` in the bump commit (runbook section 7). A value ahead of the shipped version
+ * only keeps the gate closed for longer.
+ *
+ * ⚠️ NEVER LOWER IT below the readers build: a floor below it would let a document land on a
+ * fleet that still offers Replace photo on it. `__tests__/appVersion.test.ts` pins the lower bound.
+ */
+export const DOCUMENTS_READ_SINCE = '1.8.0';

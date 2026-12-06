@@ -28,7 +28,7 @@ const props = withDefaults(
 const photoStore = usePhotoStore();
 
 const url = computed<string | null>(() => {
-  const id = props.photoIds?.[0];
+  const id = photoStore.coverPhotoId(props.photoIds);
   return id ? photoStore.getPublicUrl(id, 'thumb') : null;
 });
 

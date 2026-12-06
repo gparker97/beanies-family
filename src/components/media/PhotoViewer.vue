@@ -13,9 +13,18 @@ import { usePhotoStore } from '@/stores/photoStore';
 import { useTranslation } from '@/composables/useTranslation';
 import { confirm } from '@/composables/useConfirm';
 import { useFilePicker } from '@/composables/useFilePicker';
-import { attachmentKind } from '@/utils/attachmentKind';
+import { attachmentKind, deliveryKind, isImage } from '@/utils/attachmentKind';
+import {
+  AttachmentRejectedError,
+  attachmentFileName,
+  deliveryMime,
+  documentLabel,
+  IMAGE_TYPES,
+  rejectionMessage,
+} from '@/utils/attachmentFilePolicy';
 import { pdfToPageImages } from '@/utils/pdfRender';
 import { deliverFile } from '@/utils/deliverFile';
+import { formatBytes } from '@/utils/format';
 import { showToast } from '@/composables/useToast';
 import type { UUID } from '@/types/models';
 
@@ -66,10 +75,26 @@ const currentPhotoId = computed(() => props.photoIds[currentIndex.value] ?? null
 const currentPhoto = computed(() =>
   currentPhotoId.value ? store.photos[currentPhotoId.value] : undefined
 );
-const isPdfDoc = computed(
-  () => !!currentPhoto.value && attachmentKind(currentPhoto.value) === 'pdf'
+const currentKind = computed(() =>
+  currentPhoto.value ? attachmentKind(currentPhoto.value) : null
 );
-const docFileName = computed(() => currentPhoto.value?.fileName);
+/** A PDF: rasterised inline with pdf.js, falling back to the no-preview panel. */
+const isPdfDoc = computed(() => currentKind.value === 'pdf');
+/** Any other non-image file (Word, spreadsheet, text...): the no-preview panel, never an <img>. */
+const isDocument = computed(() => currentKind.value === 'document');
+/** Replace is image-only (the store compresses, and refuses anything else). */
+const isImageRecord = computed(() => !!currentPhoto.value && isImage(currentPhoto.value));
+/** The no-preview panel's details: name, short type and size. */
+const panelFileName = computed(() =>
+  currentPhoto.value ? attachmentFileName(currentPhoto.value) : ''
+);
+const panelType = computed(
+  () => (currentPhoto.value && documentLabel(currentPhoto.value)) || t('photos.document.generic')
+);
+const panelSize = computed(() => {
+  const bytes = currentPhoto.value?.sizeBytes ?? 0;
+  return bytes > 0 ? formatBytes(bytes) : '';
+});
 const isMissing = computed(
   () => !!currentPhotoId.value && store.isUnresolved(currentPhotoId.value)
 );
@@ -100,6 +125,12 @@ watch(currentPhotoId, () => {
 function resolve(): void {
   cleanupPdfPages();
   if (!currentPhotoId.value) {
+    fullUrl.value = null;
+    loading.value = false;
+    return;
+  }
+  if (isDocument.value) {
+    // No preview and no image URL for a non-PDF document: the panel offers Save.
     fullUrl.value = null;
     loading.value = false;
     return;
@@ -220,7 +251,7 @@ async function handleDelete(): Promise<void> {
 // Kept as a composable return object (not destructured) so vue-tsc
 // tracks the template ref attribute correctly.
 const replacePicker = useFilePicker({
-  accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif',
+  accept: IMAGE_TYPES.flatMap((row) => [row.mime, ...row.exts.map((ext) => `.${ext}`)]).join(','),
   multiple: false,
   onPick: async (files) => {
     if (!currentPhotoId.value || files.length === 0) return;
@@ -230,7 +261,17 @@ const replacePicker = useFilePicker({
       await store.replacePhotoFile(currentPhotoId.value, file);
       resolve();
     } catch (e) {
-      console.warn('[PhotoViewer] replace failed', e);
+      if (e instanceof AttachmentRejectedError) {
+        // An expected refusal the store has already logged (`rejected`): say why, no report.
+        showToast('warning', rejectionMessage(e.reason, t));
+        return;
+      }
+      // The error toast reports itself (useToast), so no separate reportError.
+      showToast('error', t('photos.uploadFailed'), undefined, {
+        surface: 'photo-replace',
+        context: { action: 'replace-failed' },
+        error: e,
+      });
     }
   },
 });
@@ -257,8 +298,16 @@ async function handleSaveDocument(): Promise<void> {
   // had swiped to in the meantime: photo A's PDF bytes were delivered under
   // photo B's name, and Android types a share by its extension. Nothing
   // disables the chevrons while a save is in flight, so the swipe is ordinary.
-  const isPdf = isPdfDoc.value;
-  const name = docFileName.value || `beanies-photo-${id}.${isPdf ? 'pdf' : 'jpg'}`;
+  // The type comes from the RECORD, never `blob.type`: Drive can hand back a
+  // generic type, and Android types a share by it.
+  const record = {
+    id,
+    mime: currentPhoto.value?.mime ?? '',
+    fileName: currentPhoto.value?.fileName,
+  };
+  const name = attachmentFileName(record);
+  const kind = deliveryKind(record);
+  const mimeType = deliveryMime(record);
   isSaving.value = true;
   try {
     const blob = await store.getFileBlob(id);
@@ -269,17 +318,17 @@ async function handleSaveDocument(): Promise<void> {
       // lands here. `source`, not `encode` — no bytes ever existed to encode.
       showToast('error', t('photos.downloadFailed'), t('photos.downloadFailedHelp'), {
         surface: 'file-delivery',
-        context: { action: 'delivery-failed', kind: 'photo', stage: 'source' },
+        context: { action: 'delivery-failed', kind, stage: 'source' },
       });
       return;
     }
     await deliverFile({
       blob,
       filename: name,
-      mimeType: blob.type || 'application/octet-stream',
+      mimeType,
       title: t('photos.download'),
-      kind: 'photo',
-      // A photo the user asked to SAVE. On a share-capable desktop the sheet
+      kind,
+      // A file the user asked to SAVE. On a share-capable desktop the sheet
       // offers no plain save-to-disk; native ignores this and shares, which is
       // where "Save to Files" lives.
       preferDownload: true,
@@ -381,7 +430,7 @@ async function handleSaveDocument(): Promise<void> {
         which would clip the footer (delete/download) off the bottom.
       -->
       <div
-        v-else-if="isPdfDoc"
+        v-else-if="isPdfDoc || isDocument"
         class="absolute inset-0 flex flex-col items-center gap-4 overflow-y-auto px-4 py-6"
       >
         <div v-if="loading" class="flex flex-1 flex-col items-center justify-center text-white/80">
@@ -399,10 +448,46 @@ async function handleSaveDocument(): Promise<void> {
             {{ t('photos.pdf.truncated') }}
           </p>
         </template>
-        <!-- Render failed (or no bytes) → the open/download actions still work. -->
-        <div v-else class="flex flex-1 flex-col items-center justify-center gap-4 text-center">
+        <!--
+          No-preview panel: every non-PDF document, and a PDF that could not be
+          rendered. Name, type and size, plus a Save button IN the panel (the
+          footer's is hidden when read-only).
+
+          The backdrop is dark in BOTH themes, so the panel uses the fixed light
+          colours the rest of the viewer chrome uses (the ink tokens are for
+          `dark:` only): solid white and the solid light slate secondary-100,
+          no opacity modifier on readable text.
+        -->
+        <div
+          v-else
+          class="flex flex-1 flex-col items-center justify-center gap-4 text-center"
+          data-testid="no-preview-panel"
+        >
           <span class="text-5xl" aria-hidden="true">📄</span>
-          <p class="max-w-xs text-sm text-white/70">{{ t('photos.pdf.previewFailed') }}</p>
+          <div class="flex max-w-sm flex-col items-center gap-1">
+            <p class="font-outfit text-base font-semibold break-all text-white">
+              {{ panelFileName }}
+            </p>
+            <dl class="text-secondary-100 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
+              <div class="flex gap-1">
+                <dt>{{ t('photos.document.type') }}</dt>
+                <dd class="font-medium text-white">{{ panelType }}</dd>
+              </div>
+              <div v-if="panelSize" class="flex gap-1">
+                <dt>{{ t('photos.document.size') }}</dt>
+                <dd class="font-medium text-white">{{ panelSize }}</dd>
+              </div>
+            </dl>
+          </div>
+          <p class="text-secondary-100 max-w-xs text-sm">{{ t('photos.pdf.previewFailed') }}</p>
+          <button
+            type="button"
+            :disabled="isSaving"
+            class="font-outfit from-primary-500 to-terracotta-400 hover:from-primary-600 hover:to-terracotta-500 rounded-[16px] bg-gradient-to-r px-6 py-3 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:shadow-md disabled:opacity-50"
+            @click="handleSaveDocument"
+          >
+            {{ t('photos.download') }}
+          </button>
         </div>
       </div>
 
@@ -522,10 +607,10 @@ async function handleSaveDocument(): Promise<void> {
 
         <!-- Primary: Close (or Replace photo when the file is missing).
              Mirrors BeanieFormModal's flex-1 gradient-orange Save button. -->
-        <!-- Replace is image-only: replacePhotoFile compresses, which would
-             corrupt a PDF. For a missing PDF we fall through to Close. -->
+        <!-- Replace is image-only: replacePhotoFile compresses, and refuses
+             anything else. A missing document falls through to Close. -->
         <button
-          v-if="isMissing && !isPdfDoc"
+          v-if="isMissing && isImageRecord"
           type="button"
           class="font-outfit from-primary-500 to-terracotta-400 hover:from-primary-600 hover:to-terracotta-500 flex-1 rounded-[16px] bg-gradient-to-r py-3.5 text-sm font-bold text-white shadow-sm transition-all duration-200 hover:shadow-md"
           @click="replacePicker.open"

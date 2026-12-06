@@ -64,7 +64,7 @@ const photoCount = computed(() => props.milestone.photoIds?.length ?? 0);
 const hasPhotos = computed(() => photoCount.value > 0);
 const isInteractive = computed(() => hasPhotos.value && !props.disableLightbox);
 
-const photoId = computed(() => props.milestone.photoIds?.[0] ?? null);
+const photoId = computed(() => photoStore.coverPhotoId(props.milestone.photoIds));
 
 const photoUrl = computed(() => {
   const id = photoId.value;

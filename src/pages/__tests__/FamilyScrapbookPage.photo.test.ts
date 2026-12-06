@@ -9,6 +9,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import FamilyScrapbookPage from '@/pages/FamilyScrapbookPage.vue';
 import { useMilestoneLightbox } from '@/composables/useMilestoneLightbox';
+import { usePhotoStore } from '@/stores/photoStore';
 import type { ScrapbookEntry } from '@/composables/useScrapbookFeed';
 
 const { pushMock } = vi.hoisted(() => ({ pushMock: vi.fn() }));
@@ -76,6 +77,22 @@ describe('FamilyScrapbookPage photo tap', () => {
     await pageButton(w).trigger('click');
     expect(useMilestoneLightbox().isOpen.value).toBe(false);
     expect(pushMock).toHaveBeenCalledWith('/pod/m1/milestones');
+  });
+
+  it('opens the viewer on the cover picture, not on a leading document', async () => {
+    const w = mountPage();
+    // 'doc' is a document, so the milestone's cover (what its polaroid shows) is 'p1'.
+    vi.spyOn(usePhotoStore(), 'coverPhotoId').mockReturnValue('p1');
+    // The lightbox opens on the cover only when it can be drawn.
+    vi.spyOn(usePhotoStore(), 'getPublicUrl').mockReturnValue('https://example.test/p1');
+    w.findComponent({ name: 'EveryoneSpread' }).vm.$emit(
+      'photo-click',
+      milestone('swim', 'm1', ['doc', 'p1'])
+    );
+    await nextTick();
+    const viewer = w.findComponent({ name: 'PhotoViewer' });
+    expect(viewer.props('photoIds')).toEqual(['doc', 'p1']);
+    expect(viewer.props('initialIndex')).toBe(1);
   });
 
   it('a family-wide photo opens the viewer with no page button', async () => {

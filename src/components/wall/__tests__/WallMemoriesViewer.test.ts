@@ -12,7 +12,10 @@ import { __resetEscapeCloseForTests, escapeLayerCount } from '@/composables/useE
 import type { ScrapbookEntry, ScrapType } from '@/composables/useScrapbookFeed';
 import type { FamilyMember } from '@/types/models';
 
-const { entriesRef } = vi.hoisted(() => ({ entriesRef: { value: [] as unknown[] } }));
+const { entriesRef, photoRecords } = vi.hoisted(() => ({
+  entriesRef: { value: [] as unknown[] },
+  photoRecords: {} as Record<string, { mime: string }>,
+}));
 
 vi.mock('@/composables/useScrapbookFeed', () => ({
   useScrapbookFeed: () => ({
@@ -35,14 +38,18 @@ vi.mock('@/composables/useMemberAvatar', () => ({
 vi.mock('@/utils/errorReporter', () => ({ reportError: vi.fn() }));
 const { logEventMock } = vi.hoisted(() => ({ logEventMock: vi.fn() }));
 vi.mock('@/services/telemetry/logEvent', () => ({ logEvent: logEventMock }));
-vi.mock('@/stores/photoStore', () => ({
-  usePhotoStore: () => ({
-    photos: {},
-    isUnresolved: () => false,
-    getPublicUrl: (id: string) => `https://example.test/${id}`,
-    markUnresolved: vi.fn(),
-  }),
-}));
+vi.mock('@/stores/photoStore', async () => {
+  const { firstImageId } = await import('@/utils/attachmentKind');
+  return {
+    usePhotoStore: () => ({
+      photos: photoRecords,
+      coverPhotoId: (ids: string[] | undefined) => firstImageId(ids, photoRecords),
+      isUnresolved: () => false,
+      getPublicUrl: (id: string) => `https://example.test/${id}`,
+      markUnresolved: vi.fn(),
+    }),
+  };
+});
 vi.mock('@/utils/deliverFile', () => ({ deliverFile: vi.fn() }));
 vi.mock('@/utils/pdfRender', () => ({ pdfToPageImages: vi.fn() }));
 
@@ -218,6 +225,20 @@ describe('WallMemoriesViewer', () => {
       context: { kind: 'open' },
     });
     w.unmount();
+  });
+
+  it('opens the viewer on the cover picture the polaroid showed, not on a leading document', async () => {
+    photoRecords.doc = { mime: 'application/pdf' };
+    photoRecords.pic = { mime: 'image/jpeg' };
+    entriesRef.value = [milestone('forms', ['doc', 'pic'])];
+    const w = mountWithPhotos();
+    await w.find('.photo').trigger('click');
+    const viewer = w.findComponent({ name: 'PhotoViewer' });
+    expect(viewer.props('photoIds')).toEqual(['doc', 'pic']);
+    expect(viewer.props('initialIndex')).toBe(1);
+    w.unmount();
+    delete photoRecords.doc;
+    delete photoRecords.pic;
   });
 
   it('one Escape closes only the photo; the next closes the scrapbook', async () => {

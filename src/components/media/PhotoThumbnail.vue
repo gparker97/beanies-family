@@ -9,7 +9,8 @@ import BeanieSpinner from '@/components/ui/BeanieSpinner.vue';
 import DocumentTile from '@/components/media/DocumentTile.vue';
 import { usePhotoStore } from '@/stores/photoStore';
 import { useTranslation } from '@/composables/useTranslation';
-import { attachmentKind } from '@/utils/attachmentKind';
+import { isImage } from '@/utils/attachmentKind';
+import { documentLabel } from '@/utils/attachmentFilePolicy';
 import type { UUID } from '@/types/models';
 
 interface Props {
@@ -31,19 +32,18 @@ const imgError = ref(false);
 
 const isPending = computed(() => !!props.pendingLabel);
 const photo = computed(() => (props.photoId ? store.photos[props.photoId] : undefined));
-// PDF attachments have no raster URL — render the boarding-pass DocumentTile
-// instead of resolving an image. (Missing-PDF state is surfaced in the viewer
-// on open, not in the tile.)
-const isPdfDoc = computed(
-  () => !isPending.value && !!photo.value && attachmentKind(photo.value) === 'pdf'
-);
+// Anything that is not an image (a PDF, a Word file, a spreadsheet...) has no
+// raster URL: render the boarding-pass DocumentTile instead of resolving one.
+// (A missing document is surfaced in the viewer on open, not in the tile.)
+// A record not synced in yet counts as an image, as it always has.
+const isDocument = computed(() => !isPending.value && !!photo.value && !isImage(photo.value));
 const photoIsMissing = computed(() => !!props.photoId && store.isUnresolved(props.photoId));
 const showBroken = computed(
-  () => !isPdfDoc.value && (photoIsMissing.value || (!loading.value && imgError.value))
+  () => !isDocument.value && (photoIsMissing.value || (!loading.value && imgError.value))
 );
 
 function resolve(): void {
-  if (!props.photoId || isPending.value || isPdfDoc.value) {
+  if (!props.photoId || isPending.value || isDocument.value) {
     url.value = null;
     loading.value = false;
     return;
@@ -86,6 +86,9 @@ watch(
     resolve();
   }
 );
+// A record that syncs in after mount can turn out to be a document: stop
+// treating it as a picture.
+watch(isDocument, resolve);
 </script>
 
 <template>
@@ -109,8 +112,12 @@ watch(
       }}</span>
     </div>
 
-    <!-- PDF document tile (boarding-pass stub) -->
-    <DocumentTile v-else-if="isPdfDoc" :file-name="photo?.fileName" />
+    <!-- Document tile (boarding-pass stub) -->
+    <DocumentTile
+      v-else-if="isDocument && photo"
+      :label="documentLabel(photo)"
+      :file-name="photo.fileName"
+    />
 
     <!-- Broken / missing state -->
     <div

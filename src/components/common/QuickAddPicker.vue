@@ -127,15 +127,18 @@ const tiles = computed<PickerTile[]>(() => {
     case 'recipeId':
       return [...recipesStore.recipes]
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((r) => ({
-          id: r.id,
-          name: r.name,
-          visual: {
-            kind: 'photo',
-            src: r.photoIds?.[0] ? photoStore.getPublicUrl(r.photoIds[0], 'thumb') : null,
-            emojiFallback: '\u{1F35C}', // 🍜
-          },
-        }));
+        .map((r) => {
+          const coverId = photoStore.coverPhotoId(r.photoIds);
+          return {
+            id: r.id,
+            name: r.name,
+            visual: {
+              kind: 'photo',
+              src: coverId ? photoStore.getPublicUrl(coverId, 'thumb') : null,
+              emojiFallback: '\u{1F35C}', // 🍜
+            },
+          };
+        });
     case 'medicationId':
       return medicationsStore.active.map((med) => {
         const owner = familyStore.members.find((m) => m.id === med.memberId);

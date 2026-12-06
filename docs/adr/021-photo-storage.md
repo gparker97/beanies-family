@@ -97,6 +97,10 @@ The unresolved flag is not written to Automerge. A photo unresolved in one sessi
 - **Per-file sharing in Drive (no folder share).** Solves the multi-member access problem without trusting the folder, but adds a per-photo share call on every upload and a sweep on every member-added event. The API load scales with `families × photos × members` — unworkable even at small scale. Not chosen.
 - **Encrypted blobs in Drive (owned folder, not shared).** Best privacy, but the thumbnailLink CDN wouldn't work (Google can't generate thumbnails of ciphertext), so we'd need client-side thumbnail generation (BlurHash or encrypted micro-JPEG) and decrypt-on-render. Net result: ~4× the client code, worse UX. Not chosen for this round; remains the upgrade path if privacy requirements change.
 
+## Update 2026-12-06: common documents
+
+Common documents (Word, Excel, PowerPoint and text files) are now stored the same way as photos and PDFs: raw bytes in the family's Drive folder, unencrypted, reachable by public link. Greg accepted this on 2026-12-06. Each file is capped at 25 MB. Non-PDF documents are gated by a version-floor write gate, so they can only be attached once every member is on a build that can read them; PDFs are unaffected.
+
 ## Related
 
 - [ADR-016: Google Drive Integration](016-google-drive-integration.md)

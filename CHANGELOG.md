@@ -12,7 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ### Added
 
+- PDFs can now be attached to activities, recipes, milestones, medications and cook logs, and common documents (Word, Excel, PowerPoint, text) follow once everyone is on the latest version.
 - A one-time special reward now leaves the chore board on its own at the end of the week it was achieved in, or stays until it is marked as given (with an Undo). The choice is on each reward.
+
+### Fixed
+
+- A PDF picked on Android sometimes failed to attach.
 
 ### Changed
 

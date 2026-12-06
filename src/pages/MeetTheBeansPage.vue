@@ -95,7 +95,7 @@ const railRecipes = computed(() =>
 // Public Drive URL (ADR-021) — sync, no fetch, no cache.
 function thumbForRecipe(recipeId: string): string | null {
   const recipe = recipesStore.recipes.find((r) => r.id === recipeId);
-  const pid = recipe?.photoIds?.[0];
+  const pid = photoStore.coverPhotoId(recipe?.photoIds);
   if (!pid) return null;
   return photoStore.getPublicUrl(pid, 'thumb');
 }

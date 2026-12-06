@@ -18,6 +18,7 @@ import type { ScrapbookEntry } from '@/composables/useScrapbookFeed';
 import ScrapbookPiece from '@/components/scrapbook/ScrapbookPiece.vue';
 import ScrapbookEntryCard from '@/components/scrapbook/ScrapbookEntryCard.vue';
 import { __resetScrapbookImageFailedForTests } from '@/utils/scrapbookImageFailed';
+import { firstImageId } from '@/utils/attachmentKind';
 
 const { reportErrorMock, logEventMock, getPublicUrlMock, markUnresolvedMock } = vi.hoisted(() => ({
   reportErrorMock: vi.fn(),
@@ -36,14 +37,17 @@ vi.mock('@/composables/useTranslation', async () => {
   };
 });
 
+const PHOTOS = vi.hoisted(() => ({
+  'photo-1': { id: 'photo-1', driveFileId: 'drive-abcdWXYZ', mime: 'image/jpeg' },
+  'photo-2': { id: 'photo-2', driveFileId: 'drive-second', mime: 'image/jpeg' },
+}));
+
 vi.mock('@/stores/photoStore', () => ({
   usePhotoStore: () => ({
-    photos: {
-      'photo-1': { id: 'photo-1', driveFileId: 'drive-abcdWXYZ' },
-      'photo-2': { id: 'photo-2', driveFileId: 'drive-second' },
-    },
+    photos: PHOTOS,
     getPublicUrl: getPublicUrlMock,
     markUnresolved: markUnresolvedMock,
+    coverPhotoId: (ids: readonly string[] | null | undefined) => firstImageId(ids, PHOTOS),
   }),
 }));
 

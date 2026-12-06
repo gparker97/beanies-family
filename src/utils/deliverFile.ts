@@ -36,7 +36,9 @@ export type FileKind =
   | 'responsibility-deck-png'
   | 'beanpod'
   | 'readable-json'
-  | 'photo';
+  | 'photo'
+  /** A non-image attachment (PDF, Word, text, ...); derived by `deliveryKind`. */
+  | 'document';
 
 const SURFACE = 'file-delivery';
 

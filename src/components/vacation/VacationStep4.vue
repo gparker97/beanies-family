@@ -370,7 +370,6 @@ function isBus(type: VacationTransportationType): boolean {
             collection="vacations"
             :entity-id="segmentEntityId(item.id)"
             :photo-ids="item.photoIds ?? []"
-            allow-documents
             :max="6"
             @update:photo-ids="updateItemPhotos(index, $event)"
           />

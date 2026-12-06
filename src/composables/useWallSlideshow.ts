@@ -33,7 +33,7 @@ import { useFamilyStore } from '@/stores/familyStore';
 import { usePhotoStore } from '@/stores/photoStore';
 import { useRecipesStore } from '@/stores/recipesStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { attachmentKind } from '@/utils/attachmentKind';
+import { isImage } from '@/utils/attachmentKind';
 import { toDateInputValue } from '@/utils/date';
 import { reportError } from '@/utils/errorReporter';
 import { record as recordPerf } from '@/utils/perfTiming';
@@ -97,10 +97,10 @@ export function useWallSlideshow(options: UseWallSlideshowOptions = {}) {
     reportError({ surface: SURFACE, message, error, severity: 'error' });
   }
 
-  function isImage(photoId: UUID): boolean {
+  function isLiveImage(photoId: UUID): boolean {
     // eslint-disable-next-line security/detect-object-injection -- photoId is a UUID from the doc
     const photo = photoStore.photos[photoId];
-    return !!photo && !photo.deletedAt && attachmentKind(photo) === 'image';
+    return !!photo && !photo.deletedAt && isImage(photo);
   }
 
   function avatars(): SlidePhotoCandidate[] {
@@ -111,7 +111,7 @@ export function useWallSlideshow(options: UseWallSlideshowOptions = {}) {
 
   function dishes(): SlidePhotoCandidate[] {
     return recipesStore.recipes.flatMap((r) => {
-      const photoId = r.photoIds?.[0];
+      const photoId = photoStore.coverPhotoId(r.photoIds);
       return photoId ? [{ photoId, memberId: null, caption: r.name }] : [];
     });
   }
@@ -123,7 +123,7 @@ export function useWallSlideshow(options: UseWallSlideshowOptions = {}) {
         entries: entries.value,
         avatars: avatars(),
         dishes: dishes(),
-        isImage,
+        isImage: isLiveImage,
         seed,
       });
       return { pool, error: false };

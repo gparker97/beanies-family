@@ -33,9 +33,10 @@ import { useFamilyScrapbookFeed } from '@/composables/useFamilyScrapbookFeed';
 import { getMemberAvatarUrl, markMemberAvatarError } from '@/composables/useMemberInfo';
 import { useFamilyStore } from '@/stores/familyStore';
 import { useFamilyContextStore } from '@/stores/familyContextStore';
+import { usePhotoStore } from '@/stores/photoStore';
 import type { ScrapbookEntry } from '@/composables/useScrapbookFeed';
 import type { AvatarVariant } from '@/constants/avatars';
-import type { FamilyMember, UUID } from '@/types/models';
+import type { FamilyMember, Milestone, UUID } from '@/types/models';
 
 const PER_BEAN_LIMIT = 4;
 const FAMILY_WIDE_LIMIT = 4;
@@ -53,6 +54,7 @@ const emit = defineEmits<{
 const { t, isBeanieMode } = useTranslation();
 const familyStore = useFamilyStore();
 const familyContextStore = useFamilyContextStore();
+const photoStore = usePhotoStore();
 
 // Pull the entire family's feed — slicing happens locally per section.
 const { entries } = useFamilyScrapbookFeed();
@@ -60,24 +62,27 @@ const { entries } = useFamilyScrapbookFeed();
 // --- Section computeds ------------------------------------------------
 
 /**
- * Pick the front-cover focal point. Prefer a recent milestone WITH
- * photos so the cover leads with a visual moment (a photo dominates
- * any scrapbook front page). Falls back to the most recent entry of
- * any type when no recent item has photos.
+ * Whether an entry has a picture to emphasise: a milestone with a cover picture
+ * (`photoStore.coverPhotoId`, the one `ScrapbookPiece` draws). A milestone whose only
+ * attachments are documents has none, so it gets neither the hero slot nor the 2-cell
+ * photo span; the piece would draw it as a text card in a cell sized for a photo.
  */
-const heroEntry = computed<ScrapbookEntry | null>(() => {
-  const photoMilestone = entries.value.find(
-    (e) =>
-      e.type === 'milestone' && ((e.payload as { photoIds?: unknown[] }).photoIds?.length ?? 0) > 0
-  );
-  return photoMilestone ?? entries.value[0] ?? null;
-});
+function entryHasPhoto(entry: ScrapbookEntry): boolean {
+  if (entry.type !== 'milestone') return false;
+  return photoStore.coverPhotoId((entry.payload as Milestone).photoIds) !== null;
+}
 
-const heroHasPhoto = computed(() => {
-  const h = heroEntry.value;
-  if (!h || h.type !== 'milestone') return false;
-  return ((h.payload as { photoIds?: unknown[] }).photoIds?.length ?? 0) > 0;
-});
+/**
+ * Pick the front-cover focal point. Prefer a recent milestone WITH
+ * a picture so the cover leads with a visual moment (a photo dominates
+ * any scrapbook front page). Falls back to the most recent entry of
+ * any type when no recent item has one.
+ */
+const heroEntry = computed<ScrapbookEntry | null>(
+  () => entries.value.find(entryHasPhoto) ?? entries.value[0] ?? null
+);
+
+const heroHasPhoto = computed(() => !!heroEntry.value && entryHasPhoto(heroEntry.value));
 
 /**
  * Supporting items clustered around the hero. Excludes the hero
@@ -89,16 +94,6 @@ const supportingEntries = computed<ScrapbookEntry[]>(() => {
   const heroId = heroEntry.value?.id;
   return entries.value.filter((e) => e.id !== heroId).slice(0, SUPPORTING_HERO_LIMIT);
 });
-
-/**
- * Whether an entry has photos to emphasise. Used by the per-bean grid
- * to give photo-bearing milestones a 2-cell span (densely packed).
- */
-function entryHasPhoto(entry: ScrapbookEntry): boolean {
-  if (entry.type !== 'milestone') return false;
-  const m = entry.payload as { photoIds?: unknown[] };
-  return (m.photoIds?.length ?? 0) > 0;
-}
 
 interface BeanSection {
   bean: FamilyMember;

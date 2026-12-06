@@ -25,13 +25,21 @@ vi.mock('@/composables/useTranslation', async () => {
   };
 });
 
-vi.mock('@/stores/photoStore', () => ({
-  usePhotoStore: () => ({
-    photos: { 'photo-1': { id: 'photo-1', driveFileId: 'drive-abcdWXYZ' } },
-    getPublicUrl: getPublicUrlMock,
-    markUnresolved: markUnresolvedMock,
-  }),
-}));
+vi.mock('@/stores/photoStore', async () => {
+  const { firstImageId } =
+    await vi.importActual<typeof import('@/utils/attachmentKind')>('@/utils/attachmentKind');
+  const photos = {
+    'photo-1': { id: 'photo-1', driveFileId: 'drive-abcdWXYZ', mime: 'image/jpeg' },
+  };
+  return {
+    usePhotoStore: () => ({
+      photos,
+      getPublicUrl: getPublicUrlMock,
+      markUnresolved: markUnresolvedMock,
+      coverPhotoId: (ids: readonly string[] | null | undefined) => firstImageId(ids, photos),
+    }),
+  };
+});
 
 vi.mock('@/stores/milestonesStore', () => ({
   useMilestonesStore: () => ({ safeCategoryFor: () => 'other' }),

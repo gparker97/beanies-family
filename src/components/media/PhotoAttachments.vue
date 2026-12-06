@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * Drop-in photo-attachment UI. Integration plans (activities, family
+ * Drop-in attachment UI (photos, PDFs and the documents the attachment file
+ * policy admits). Integration plans (activities, family
  * members, todos, etc.) just drop this component next to the entity's
  * edit form and bind `photoIds` via v-model + the `updatePhotoIds`
  * callback.
@@ -14,6 +15,7 @@ import { useFileDrop } from '@/composables/useFileDrop';
 import { useFilePicker } from '@/composables/useFilePicker';
 import { useIsTouchPrimary } from '@/composables/useIsTouchPrimary';
 import { useTranslation } from '@/composables/useTranslation';
+import { ATTACHMENT_ACCEPT } from '@/utils/attachmentFilePolicy';
 import type { UUID } from '@/types/models';
 
 interface Props {
@@ -33,19 +35,12 @@ interface Props {
    * light since that's where every current caller lives.
    */
   tone?: 'light' | 'dark';
-  /**
-   * Also accept PDFs alongside images (the travel booking-documents
-   * surface). Defaults false — image-only, so existing callers
-   * (activities, medications, recipes…) are unaffected.
-   */
-  allowDocuments?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   tone: 'light',
   max: undefined,
   currentMemberId: undefined,
-  allowDocuments: false,
 });
 const emit = defineEmits<{ 'update:photoIds': [ids: UUID[]] }>();
 
@@ -69,7 +64,6 @@ const { photos, pending, canAdd, atCap, uploading, add, remove } = usePhotos({
   currentMemberId: computed(() => props.currentMemberId),
   updatePhotoIds: (ids) => emit('update:photoIds', ids),
   max: props.max,
-  accept: props.allowDocuments ? 'imagesAndPdf' : 'images',
 });
 
 const viewerOpen = ref(false);
@@ -81,11 +75,10 @@ function openViewer(photoId: UUID): void {
   viewerOpen.value = true;
 }
 
-// Drag-drop. When documents are allowed, widen to also accept PDFs.
+// Drag-drop. Deliberately NO `accept` list: every dropped file must reach
+// `add()`, where the attachment file policy refuses a disallowed one with a
+// toast. An accept filter here would drop it silently.
 const { isDragging, bindings: dropBindings } = useFileDrop({
-  accept: props.allowDocuments
-    ? ['image/*', '.heic', '.heif', 'application/pdf', '.pdf']
-    : ['image/*', '.heic', '.heif'],
   multiple: true,
   onDrop: async (dropped) => {
     await add(dropped.map((d) => d.file));
@@ -103,7 +96,7 @@ const { isDragging, bindings: dropBindings } = useFileDrop({
 // "Take photo" tile (shown on touch-primary devices) covers the camera
 // path directly via `capture="environment"`.
 const galleryPicker = useFilePicker({
-  accept: props.allowDocuments ? 'image/*,application/pdf' : 'image/*',
+  accept: ATTACHMENT_ACCEPT.join(','),
   multiple: (props.max ?? MAX_PHOTOS_DEFAULT) > 1,
   onPick: async (files) => {
     await add(files);
@@ -183,7 +176,9 @@ defineExpose({
         @click="cameraPicker.open"
       >
         <BeanieIcon name="camera" size="md" />
-        <span class="text-[0.625rem]">{{ t('photos.takePhoto') }}</span>
+        <span class="line-clamp-2 px-1 text-center text-xs leading-tight">{{
+          t('photos.takePhoto')
+        }}</span>
       </button>
       <button
         v-if="canAdd"
@@ -197,12 +192,8 @@ defineExpose({
         @click="galleryPicker.open"
       >
         <BeanieIcon name="image" size="md" />
-        <span class="text-[0.625rem]">{{
-          allowDocuments
-            ? t('photos.addFile')
-            : isTouchPrimary
-              ? t('photos.fromLibrary')
-              : t('photos.addPhoto')
+        <span class="line-clamp-2 px-1 text-center text-xs leading-tight">{{
+          t('photos.addFile')
         }}</span>
       </button>
     </div>
@@ -213,7 +204,7 @@ defineExpose({
       class="px-3 pb-2 text-xs"
       :class="tone === 'dark' ? 'text-white/50' : 'text-[var(--color-text-muted)]'"
     >
-      {{ allowDocuments ? t('photos.dropToAddDoc') : t('photos.dropToAdd') }}
+      {{ t('photos.dropToAddDoc') }}
     </p>
     <p
       v-else-if="atCap"

@@ -78,7 +78,7 @@ const HINTS: Record<ImageNoneReason, string> = {
     'this family has cloud photo storage disabled, so nothing can be stored — expected, not a bug',
   at_cap: 'the recipe already holds the maximum number of photos',
   store_rejected:
-    'fetched but not stored; cloud and cap were already ruled out, so this is a decode or upload failure — check sniffImageType against ACCEPTED_MIMES and the usePhotos error above',
+    'fetched but not stored; cloud and cap were already ruled out, so this is a decode or upload failure; check sniffImageType against IMAGE_TYPES (utils/attachmentFilePolicy.ts) and the usePhotos error above',
 };
 
 export interface RecipeReady {
@@ -622,8 +622,8 @@ export function useRecipeCapture(options: UseRecipeCaptureOptions) {
       // Without this the attached source lands with createdBy: undefined, unlike every
       // other attachment in the app.
       currentMemberId: familyStore.currentMemberId ?? undefined,
-      // The source may be a PDF (a scanned recipe card), so this surface must accept both.
-      accept: 'imagesAndPdf',
+      // The source may be a PDF (a scanned recipe card); every attachment surface accepts
+      // photos, PDFs and common documents under the one file policy.
     });
 
     // FETCH AND STORE, never hot-link. A remote <img src> would fire a third-party request
@@ -699,8 +699,8 @@ export function useRecipeCapture(options: UseRecipeCaptureOptions) {
 
     try {
       let added = await photos.add([file]);
-      // The original was refused (unsupported image type, or a PDF over the size cap).
-      // Fall back to the compressed page-1 JPEG the service already produced, which is
+      // The original was refused by the attachment file policy (an unsupported type, or a
+      // document over the size cap). Fall back to the compressed page-1 JPEG the service already produced, which is
       // always an accepted type — losing fidelity beats losing the source entirely.
       if (added.length === 0 && compressed) {
         const fallback = new File([compressed], `recipe-source-${recipeId}.jpg`, {

@@ -1091,7 +1091,6 @@ async function handleSave() {
           collection="vacations"
           :entity-id="attachmentEntityId"
           :photo-ids="segmentPhotoIds"
-          allow-documents
           :max="6"
           @update:photo-ids="onPhotoIds"
         />

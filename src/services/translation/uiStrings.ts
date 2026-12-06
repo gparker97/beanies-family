@@ -11989,7 +11989,6 @@ const STRING_DEFS = {
   // Photo attachments — reusable across activities, family members, todos, etc.
   'photos.addPhoto': { en: 'Add Photo', beanie: 'add photo' },
   'photos.takePhoto': { en: 'Take Photo', beanie: 'take photo' },
-  'photos.fromLibrary': { en: 'From Library', beanie: 'from library' },
   'photos.avatar.upload': { en: 'Upload Photo', beanie: 'upload photo' },
   'photos.avatar.replace': { en: 'Change Photo', beanie: 'change photo' },
   'photos.avatar.remove': { en: 'Remove Photo', beanie: 'remove photo' },
@@ -12007,63 +12006,77 @@ const STRING_DEFS = {
   'photos.noPhotos': { en: 'No photos yet', beanie: 'no photos yet' },
   'photos.uploading': { en: 'Uploading…', beanie: 'counting beans\u2026' },
   'photos.uploadFailed': {
-    en: "Couldn't upload photo. Please try again.",
-    beanie: "couldn't upload photo. please try again.",
+    en: "Couldn't upload that file. Please try again.",
+    beanie: "couldn't upload that file. please try again.",
   },
   'photos.queueFailed': {
-    en: "Couldn't save your photo for later. Please check your device storage and try again.",
-    beanie: "couldn't save your photo for later. please check your device storage and try again.",
+    en: "Couldn't save your file for later. Please check your device storage and try again.",
+    beanie: "couldn't save your file for later. please check your device storage and try again.",
   },
   'photos.queuedOffline': {
-    en: "Photo queued - we'll finish uploading when your connection is ready.",
-    beanie: "photo queued - we'll finish uploading when your connection is ready.",
+    en: "File queued - we'll finish uploading when your connection is ready.",
+    beanie: "file queued - we'll finish uploading when your connection is ready.",
   },
   'photos.queueAtCap': {
-    en: 'A lot of photos are waiting to upload. Reconnect soon.',
-    beanie: 'a lot of photos are waiting to upload. reconnect soon.',
+    en: 'A lot of files are waiting to upload. Reconnect soon.',
+    beanie: 'a lot of files are waiting to upload. reconnect soon.',
   },
   'photos.cloudRequired': {
-    en: 'Photos need cloud sync. Turn on Google Drive in Settings.',
-    beanie: 'photos need cloud sync. turn on google drive in settings.',
+    en: 'Files need cloud sync. Turn on Google Drive in Settings.',
+    beanie: 'files need cloud sync. turn on google drive in settings.',
   },
   'photos.heicUnsupported': {
     en: "This browser can't read HEIC photos. Try a JPEG or PNG.",
     beanie: "this browser can't read heic photos. try a jpeg or png.",
   },
   'photos.maxReached': { en: 'Up to 4 photos per item', beanie: 'up to 4 photos per item' },
-  'photos.maxReached.one': { en: 'One photo per item', beanie: 'one photo per item' },
-  'photos.maxReached.n': { en: 'Up to {n} photos per item', beanie: 'up to {n} photos per item' },
-  'photos.invalidType': {
-    en: 'Only JPEG, PNG, and HEIC photos are supported.',
-    beanie: 'only jpeg, png, and heic photos are supported.',
+  'photos.maxReached.one': {
+    en: 'One photo or file per item',
+    beanie: 'one photo or file per item',
   },
-  'photos.pdfTooLarge': {
-    en: 'PDFs must be under 10 MB.',
-    beanie: 'pdfs must be under 10 mb.',
+  'photos.maxReached.n': {
+    en: 'Up to {n} photos or files per item',
+    beanie: 'up to {n} photos or files per item',
+  },
+  'photos.invalidType': {
+    en: "That file type can't be attached. Photos, PDFs and common documents work.",
+    beanie: "that file type can't be attached. photos, pdfs and common documents work.",
+  },
+  'photos.fileTooLarge': {
+    en: 'Files can be up to {mb} MB each.',
+    beanie: 'files can be up to {mb} mb each.',
+  },
+  'photos.fileEmpty': {
+    en: "That file is empty, so it can't be attached.",
+    beanie: "that file is empty, so it can't be attached.",
   },
   'photos.addFile': { en: 'Add File', beanie: 'add file' },
   'photos.dropToAddDoc': {
-    en: 'Drop an image or PDF to add',
-    beanie: 'drop an image or pdf to add',
+    en: 'Drop a photo or file to add',
+    beanie: 'drop a photo or file to add',
   },
   'photos.pdf.truncated': {
     en: 'Showing the first pages. Open it to see the whole document.',
     beanie: 'showing the first pages. open it to see the whole document.',
   },
   'photos.pdf.previewFailed': {
-    en: "This PDF can't be shown here. Save it to open it in another app.",
-    beanie: "this pdf can't be shown here. save it to open it in another app.",
+    en: 'No preview for this file. Download it to open it.',
+    beanie: 'no preview for this file. download it to open it.',
   },
   'photos.downloadFailed': {
-    en: "Couldn't fetch that photo",
-    beanie: "couldn't fetch that photo",
+    en: "Couldn't fetch that file",
+    beanie: "couldn't fetch that file",
   },
   'photos.downloadFailedHelp': {
     en: 'It may have been removed from your family drive, or you may not have access to it.',
     beanie: 'it may have been removed from your family drive, or you may not have access to it.',
   },
-  'photos.document.tile': { en: 'PDF document', beanie: 'pdf document' },
-  'photos.document.tileNamed': { en: 'PDF: {name}', beanie: 'pdf: {name}' },
+  'photos.document.tile': { en: '{type} document', beanie: '{type} document' },
+  'photos.document.tileNamed': { en: '{type} document: {name}', beanie: '{type} document: {name}' },
+  'photos.document.size': { en: 'Size', beanie: 'size' },
+  'photos.document.type': { en: 'Type', beanie: 'type' },
+  'photos.document.generic': { en: 'File', beanie: 'file' },
+  'photos.document.genericNamed': { en: 'File: {name}', beanie: 'file: {name}' },
 
   // AI document-extraction wedge (#133) — photo/invitation → prefilled activity.
   // Share target (#64) — beanies as a share destination for another app's photo or PDF.
@@ -14282,16 +14295,15 @@ const STRING_DEFS = {
     en: "We couldn't verify the key right now. Check your connection and try again.",
     beanie: "we couldn't verify the key right now. check your connection and try again.",
   },
-  'photos.dropToAdd': { en: 'Drop photo to add', beanie: 'drop photo to add' },
-  'photos.missing.tile': { en: 'Photo missing', beanie: 'photo missing' },
-  'photos.missing.title': { en: "We Can't Find This Photo", beanie: "we can't find this photo" },
+  'photos.missing.tile': { en: 'File missing', beanie: 'file missing' },
+  'photos.missing.title': { en: "We Can't Find This File", beanie: "we can't find this file" },
   'photos.missing.body': {
     en: "It may have been moved, deleted, or you don't have access anymore.",
     beanie: "it may have been moved, deleted, or you don't have access anymore.",
   },
   'photos.replace': { en: 'Replace', beanie: 'replace' },
   'photos.remove': { en: 'Remove', beanie: 'remove' },
-  'photos.deleteConfirm.title': { en: 'Remove This Photo?', beanie: 'remove this photo?' },
+  'photos.deleteConfirm.title': { en: 'Remove This File?', beanie: 'remove this file?' },
   'photos.deleteConfirm.body': {
     en: "It'll be cleaned up on everyone's device.",
     beanie: "it'll be cleaned up on everyone's device.",
@@ -14308,16 +14320,16 @@ const STRING_DEFS = {
   // update that pins the photoId rejects — without this the photo silently
   // becomes a Drive orphan that the user can't see.
   'photos.label': { en: 'Photos', beanie: 'photos' },
-  'photos.indicator.one': { en: '1 photo attached', beanie: '1 photo attached' },
-  'photos.indicator.many': { en: '{n} photos attached', beanie: '{n} photos attached' },
+  'photos.indicator.one': { en: '1 file attached', beanie: '1 file attached' },
+  'photos.indicator.many': { en: '{n} files attached', beanie: '{n} files attached' },
   'photos.linkFailed.title': {
-    en: "Couldn't Save Your Photo",
-    beanie: "couldn't save your photo",
+    en: "Couldn't Save Your File",
+    beanie: "couldn't save your file",
   },
   'photos.linkFailed.body': {
-    en: "The photo uploaded but we couldn't link it to this entry. Try again — we'll clean up the unlinked file automatically if it stays orphaned.",
+    en: "The file uploaded but we couldn't link it to this entry. Try again; we'll clean up the unlinked file automatically if it stays orphaned.",
     beanie:
-      "the photo uploaded but we couldn't link it to this entry. try again — we'll clean up the unlinked file automatically if it stays orphaned.",
+      "the file uploaded but we couldn't link it to this entry. try again; we'll clean up the unlinked file automatically if it stays orphaned.",
   },
 
   // Quick-add FAB — chrome

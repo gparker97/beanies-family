@@ -348,8 +348,13 @@ export async function shareOrDownloadFile(
     return run;
   }
 
+  // The anchor paths build their object URL from the blob itself, so the blob must carry the
+  // type the caller named: a fetched blob's own `type` is whatever the server said (or empty),
+  // and an attachment must arrive as its canonical type, never as the source's guess.
+  const typed = blob.type === mimeType ? blob : new Blob([blob], { type: mimeType });
+
   if (opts.preferDownload) {
-    return downloadFile(blob, filename);
+    return downloadFile(typed, filename);
   }
 
   const file = new File([blob], filename, { type: mimeType });
@@ -369,7 +374,7 @@ export async function shareOrDownloadFile(
         return { outcome: 'cancelled', delivered: false, mechanism: 'web-share' };
       }
       if (isShareRefused(err)) {
-        const saved = downloadFile(blob, filename);
+        const saved = downloadFile(typed, filename);
         return saved.delivered ? { ...saved, mechanism: 'anchor-after-share' } : saved;
       }
       return {
@@ -383,5 +388,5 @@ export async function shareOrDownloadFile(
   }
 
   // No file-share support → download instead.
-  return downloadFile(blob, filename);
+  return downloadFile(typed, filename);
 }

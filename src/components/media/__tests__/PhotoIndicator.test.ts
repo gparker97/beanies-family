@@ -28,7 +28,7 @@ describe('PhotoIndicator', () => {
     const span = wrapper.find('span[role="img"]');
     expect(span.exists()).toBe(true);
     expect(span.text()).toBe('📷');
-    expect(span.attributes('aria-label')).toContain('1 photo attached');
+    expect(span.attributes('aria-label')).toContain('1 file attached');
   });
 
   it('renders the camera icon and plural aria-label with count when many photos', () => {
@@ -36,7 +36,7 @@ describe('PhotoIndicator', () => {
     const span = wrapper.find('span[role="img"]');
     expect(span.exists()).toBe(true);
     expect(span.text()).toBe('📷');
-    expect(span.attributes('aria-label')).toContain('3 photos attached');
+    expect(span.attributes('aria-label')).toContain('3 files attached');
   });
 
   it('shows the count when showCount is true and there are multiple photos', () => {

@@ -35,6 +35,7 @@ import { usePermissions } from '@/composables/usePermissions';
 import { useAppBack } from '@/composables/useAppBack';
 import { logEvent } from '@/services/telemetry';
 import { reportError } from '@/utils/errorReporter';
+import { AttachmentRejectedError, rejectionMessage } from '@/utils/attachmentFilePolicy';
 import BackLink from '@/components/common/BackLink.vue';
 import { showToast, UNDO_TOAST_MS } from '@/composables/useToast';
 import { useDocumentToTravel, type TravelReady } from '@/composables/useDocumentToTravel';
@@ -248,12 +249,28 @@ async function onReviewSubmit(payload: {
           );
         }
       } catch (err) {
-        console.error('[travel-extract] document attach failed (trip kept):', err);
-        showToast(
-          'warning',
-          t('travelExtract.attachFailed.title'),
-          t('travelExtract.attachFailed.message')
-        );
+        if (err instanceof AttachmentRejectedError) {
+          // The file policy refused it (the store already logged `rejected`): say why, using
+          // the same message as every other attachment surface.
+          showToast(
+            'warning',
+            t('travelExtract.attachFailed.title'),
+            rejectionMessage(err.reason, t)
+          );
+        } else {
+          reportError({
+            surface: 'travel',
+            severity: 'warning',
+            message: 'source document attach failed; the trip was kept',
+            error: err,
+            context: { action: 'attach_source_failed' },
+          });
+          showToast(
+            'warning',
+            t('travelExtract.attachFailed.title'),
+            t('travelExtract.attachFailed.message')
+          );
+        }
       }
     }
 

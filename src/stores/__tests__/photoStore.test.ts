@@ -121,6 +121,12 @@ vi.mock('@/stores/syncStore', () => ({
   useSyncStore: () => ({ driveFileId: 'beanpod-file-1' }),
 }));
 
+// The document write gate reads the persisted update floor; drive it per test.
+const floorGate = vi.hoisted(() => ({ verdict: 'open' as 'open' | 'closed' | 'unknown' }));
+vi.mock('@/services/appUpdate/updateFloorStore', () => ({
+  floorVerdict: () => floorGate.verdict,
+}));
+
 const familyCtx = vi.hoisted(() => ({ activeFamilyId: 'fam-photostore-test' }));
 vi.mock('@/stores/familyContextStore', () => ({
   useFamilyContextStore: () => familyCtx,
@@ -129,6 +135,7 @@ vi.mock('@/stores/familyContextStore', () => ({
 // --- Imports (after mocks are set up) --------------------------------
 
 import { usePhotoStore, __internals as storeInternals } from '../photoStore';
+import { AttachmentRejectedError } from '@/utils/attachmentFilePolicy';
 import {
   __internals as queueInternals,
   deletePhotoQueueDatabase,
@@ -140,6 +147,16 @@ import {
 
 function makeFile(name = 'photo.jpg'): File {
   return new File([new Uint8Array([0xff, 0xd8, 0xff])], name, { type: 'image/jpeg' });
+}
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+function makeDocx(name = 'Permission slip.docx'): File {
+  return new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])], name, { type: '' });
+}
+
+function makePdf(name = 'letter.pdf', type = 'application/pdf'): File {
+  return new File([new TextEncoder().encode('%PDF-1.7\n')], name, { type });
 }
 
 function setOnlineStatus(online: boolean): void {
@@ -204,6 +221,7 @@ describe('photoStore', () => {
     await installInlineBackend();
     setOnlineStatus(true);
     familyCtx.activeFamilyId = 'fam-photostore-test';
+    floorGate.verdict = 'open';
 
     // Reset mocks
     driveMocks.createFile.mockReset().mockResolvedValue({ fileId: 'drive-file-1', name: 'x' });
@@ -353,6 +371,153 @@ describe('photoStore', () => {
     expect(record!.width).toBe(0);
     expect(record!.height).toBe(0);
     expect(record!.fileName).toBe('United eticket.pdf');
+  });
+
+  describe('the attachment file policy gate', () => {
+    beforeEach(async () => {
+      storeInternals.registerPhotoCollection('activities');
+      await ensureEntity('activities', 'act-doc');
+    });
+
+    it('stores a document raw with its canonical mime, 0×0 and its file name', async () => {
+      const store = usePhotoStore();
+      const { compress } = await import('@/services/photos/photoCompression');
+      vi.mocked(compress).mockClear();
+      const docx = makeDocx();
+
+      const { photoId, status } = await store.addPhoto(docx, 'activities', 'act-doc', 'm-1');
+
+      expect(status).toBe('completed');
+      expect(compress).not.toHaveBeenCalled();
+      const [, , filename, blob, mime] = driveMocks.createFile.mock.calls[0]!;
+      expect(filename).toBe(`beanies-doc-${photoId}.docx`);
+      // Canonical, never the empty declared type.
+      expect(mime).toBe(DOCX_MIME);
+      expect(blob).toBe(docx);
+      const record = projection.getById('photos', photoId)!;
+      expect(record.mime).toBe(DOCX_MIME);
+      expect(record.width).toBe(0);
+      expect(record.height).toBe(0);
+      expect(record.fileName).toBe('Permission slip.docx');
+    });
+
+    it('takes the PDF branch for a PDF whose declared type is empty or octet-stream', async () => {
+      const store = usePhotoStore();
+      const { compress } = await import('@/services/photos/photoCompression');
+      vi.mocked(compress).mockClear();
+
+      const { photoId } = await store.addPhoto(
+        makePdf('document', 'application/octet-stream'),
+        'activities',
+        'act-doc'
+      );
+
+      expect(compress).not.toHaveBeenCalled();
+      const [, , filename, , mime] = driveMocks.createFile.mock.calls[0]!;
+      expect(filename).toBe(`beanies-doc-${photoId}.pdf`);
+      expect(mime).toBe('application/pdf');
+      expect(projection.getById('photos', photoId)!.mime).toBe('application/pdf');
+    });
+
+    it('throws AttachmentRejectedError for a disallowed file, logs rejected once, uploads nothing', async () => {
+      const store = usePhotoStore();
+      const exe = new File([new Uint8Array([0x4d, 0x5a, 0x90, 0x00])], 'setup.exe', {
+        type: 'application/x-msdownload',
+      });
+
+      const err = await store.addPhoto(exe, 'activities', 'act-doc').catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(AttachmentRejectedError);
+      expect((err as AttachmentRejectedError).reason).toBe('type');
+      expect(driveMocks.createFile).not.toHaveBeenCalled();
+      expect(eventsFor('photo-upload', 'rejected')).toEqual([
+        { action: 'rejected', detail: 'type', count: 1 },
+      ]);
+    });
+
+    it('refuses a renamed executable under an allowed name', async () => {
+      const store = usePhotoStore();
+      const fake = new File([new Uint8Array([0x4d, 0x5a, 0x90, 0x00])], 'invoice.pdf', {
+        type: 'application/pdf',
+      });
+      await expect(store.addPhoto(fake, 'activities', 'act-doc')).rejects.toBeInstanceOf(
+        AttachmentRejectedError
+      );
+      expect(driveMocks.createFile).not.toHaveBeenCalled();
+    });
+
+    it('refuses a document as gated while the write gate is closed; a PDF still attaches', async () => {
+      floorGate.verdict = 'closed';
+      const store = usePhotoStore();
+
+      const err = await store
+        .addPhoto(makeDocx(), 'activities', 'act-doc')
+        .catch((e: unknown) => e);
+      expect((err as AttachmentRejectedError).reason).toBe('gated');
+      expect(eventsFor('photo-upload', 'rejected')).toEqual([
+        { action: 'rejected', detail: 'gated', count: 1 },
+      ]);
+
+      const { status } = await store.addPhoto(makePdf(), 'activities', 'act-doc');
+      expect(status).toBe('completed');
+    });
+
+    it('emits uploaded with the kind on every successful finalize', async () => {
+      const store = usePhotoStore();
+      await store.addPhoto(makeFile(), 'activities', 'act-doc');
+      await store.addPhoto(makePdf(), 'activities', 'act-doc');
+      await store.addPhoto(makeDocx(), 'activities', 'act-doc');
+
+      expect(eventsFor('photo-upload', 'uploaded')).toEqual([
+        { action: 'uploaded', kind: 'image' },
+        { action: 'uploaded', kind: 'pdf' },
+        { action: 'uploaded', kind: 'document' },
+      ]);
+    });
+
+    it('getPublicUrl is null for a document, never an image URL', async () => {
+      const store = usePhotoStore();
+      const { photoId } = await store.addPhoto(makePdf(), 'activities', 'act-doc');
+      expect(store.photos[photoId]).toBeDefined();
+      expect(store.getPublicUrl(photoId)).toBeNull();
+      expect(store.getPublicUrl(photoId, 'screen', { ignoreUnresolved: true })).toBeNull();
+    });
+
+    it('coverPhotoId skips documents and returns the first image', async () => {
+      const store = usePhotoStore();
+      const { photoId: pdfId } = await store.addPhoto(makePdf(), 'activities', 'act-doc');
+      const { photoId: docId } = await store.addPhoto(makeDocx(), 'activities', 'act-doc');
+      const { photoId: imgId } = await store.addPhoto(makeFile(), 'activities', 'act-doc');
+
+      expect(store.coverPhotoId([pdfId, docId, imgId])).toBe(imgId);
+      expect(store.coverPhotoId([pdfId, docId])).toBeNull();
+      // An id with no record yet (still syncing in) counts as an image, as before.
+      expect(store.coverPhotoId([pdfId, 'not-synced-yet'])).toBe('not-synced-yet');
+      expect(store.coverPhotoId(undefined)).toBeNull();
+    });
+
+    it('replacePhotoFile refuses a document record', async () => {
+      const store = usePhotoStore();
+      const { photoId } = await store.addPhoto(makePdf(), 'activities', 'act-doc');
+      driveMocks.createFile.mockClear();
+
+      await expect(store.replacePhotoFile(photoId, makeFile('new.jpg'))).rejects.toThrow(
+        /only an image/
+      );
+      expect(driveMocks.createFile).not.toHaveBeenCalled();
+      expect(projection.getById('photos', photoId)!.mime).toBe('application/pdf');
+    });
+
+    it('replacePhotoFile refuses a document as the new file', async () => {
+      const store = usePhotoStore();
+      const { photoId } = await store.addPhoto(makeFile(), 'activities', 'act-doc');
+      driveMocks.createFile.mockClear();
+
+      const err = await store.replacePhotoFile(photoId, makePdf()).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AttachmentRejectedError);
+      expect(driveMocks.createFile).not.toHaveBeenCalled();
+      expect(projection.getById('photos', photoId)!.mime).toBe('image/jpeg');
+    });
   });
 
   it('gcOrphans aborts (deletes nothing) when a collect hook throws — fail-safe', async () => {

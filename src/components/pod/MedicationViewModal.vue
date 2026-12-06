@@ -23,6 +23,7 @@ import BeanieFormModal from '@/components/ui/BeanieFormModal.vue';
 import ModalSecondaryButton from '@/components/ui/ModalSecondaryButton.vue';
 import BeanieAvatar from '@/components/ui/BeanieAvatar.vue';
 import PhotoViewer from '@/components/media/PhotoViewer.vue';
+import DocumentTileButton from '@/components/media/DocumentTileButton.vue';
 import MedicationLogRow from '@/components/pod/MedicationLogRow.vue';
 import MedicationDayHeader from '@/components/pod/MedicationDayHeader.vue';
 import ShowMoreToggle from '@/components/ui/ShowMoreToggle.vue';
@@ -32,6 +33,7 @@ import { useExpandableList } from '@/composables/useExpandableList';
 import { useGiveDose } from '@/composables/useGiveDose';
 import { useMedicationsStore } from '@/stores/medicationsStore';
 import { useFamilyStore } from '@/stores/familyStore';
+import { usePhotoStore } from '@/stores/photoStore';
 import { useTranslation } from '@/composables/useTranslation';
 import { showToast } from '@/composables/useToast';
 import { confirm } from '@/composables/useConfirm';
@@ -40,6 +42,7 @@ import { formatLogEntryTime, relativeDayLabel, toDateInputValue } from '@/utils/
 import { groupByDate } from '@/utils/groupByDate';
 import { fillTemplate } from '@/utils/fillTemplate';
 import { getDailyDoseStatus } from '@/utils/doseLimit';
+import { viewerIndexOf } from '@/utils/attachmentKind';
 import type { AvatarVariant } from '@/constants/avatars';
 import type { Medication } from '@/types/models';
 
@@ -74,8 +77,20 @@ const roleLabel = computed(() => (member.value ? getMemberRoleLabel(member.value
 const { url: memberAvatarUrl } = useAvatarPhotoUrl(() => member.value?.avatarPhotoId);
 
 // Medication photo
-const medicationPhotoId = computed(() => props.medication?.photoIds?.[0]);
+// Medication photo: the first attachment that is a picture (a prescription PDF can come first).
+const photoStore = usePhotoStore();
+const medicationPhotoId = computed(
+  () => photoStore.coverPhotoId(props.medication?.photoIds) ?? undefined
+);
 const { url: medicationPhotoUrl } = useAvatarPhotoUrl(medicationPhotoId);
+/**
+ * No picture that can be drawn, but a document attached: the hero shows it as a tile, so it
+ * stays reachable. Keyed on the URL, not the cover id, because a cover whose record has not
+ * arrived yet draws nothing either.
+ */
+const medicationDocumentId = computed(() =>
+  medicationPhotoUrl.value ? null : photoStore.firstDocumentId(props.medication?.photoIds)
+);
 
 // Log list
 const logs = computed(() =>
@@ -134,6 +149,14 @@ watch(
 );
 
 const photoLightboxOpen = ref(false);
+const photoLightboxIndex = ref(0);
+/** Open the viewer on `photoId` (the cover picture, or the tapped document), not always the first. */
+function openPhotoLightbox(photoId: string | undefined | null): void {
+  const ids = props.medication?.photoIds ?? [];
+  if (ids.length === 0) return;
+  photoLightboxIndex.value = viewerIndexOf(ids, photoId);
+  photoLightboxOpen.value = true;
+}
 
 // Log list ref for pulse targeting
 const logListEl = ref<HTMLElement | null>(null);
@@ -195,7 +218,7 @@ const scheduleMeta = computed(() => {
           type="button"
           class="dark:bg-surface-ground relative block h-40 w-full overflow-hidden bg-slate-100 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#AED6F1]"
           :aria-label="t('photos.viewer.open')"
-          @click="photoLightboxOpen = true"
+          @click="openPhotoLightbox(medicationPhotoId)"
         >
           <img
             :src="medicationPhotoUrl"
@@ -203,6 +226,13 @@ const scheduleMeta = computed(() => {
             class="h-full w-full object-cover"
           />
         </button>
+        <!-- Only documents attached: the first as a tile, opening the viewer on it. -->
+        <div
+          v-else-if="medicationDocumentId"
+          class="dark:bg-surface-ground flex h-36 w-full items-center justify-center bg-slate-100"
+        >
+          <DocumentTileButton :photo-id="medicationDocumentId" @open="openPhotoLightbox" />
+        </div>
         <div
           v-else
           class="relative flex h-32 w-full items-center justify-center overflow-hidden"
@@ -375,6 +405,7 @@ const scheduleMeta = computed(() => {
     v-if="medication?.photoIds?.length"
     :open="photoLightboxOpen"
     :photo-ids="medication.photoIds"
+    :initial-index="photoLightboxIndex"
     read-only
     @close="photoLightboxOpen = false"
   />

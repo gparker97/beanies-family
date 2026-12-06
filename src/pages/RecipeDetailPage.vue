@@ -24,6 +24,7 @@ import RecipeListSheet from '@/components/pod/RecipeListSheet.vue';
 import StatStrip from '@/components/pod/shared/StatStrip.vue';
 import EmptyState from '@/components/pod/shared/EmptyState.vue';
 import PhotoViewer from '@/components/media/PhotoViewer.vue';
+import DocumentTileButton from '@/components/media/DocumentTileButton.vue';
 import RecipeFormModal from '@/components/pod/RecipeFormModal.vue';
 import RecipeShareModal from '@/components/pod/RecipeShareModal.vue';
 import RecipeRefetchAction from '@/components/pod/RecipeRefetchAction.vue';
@@ -35,6 +36,7 @@ import { useRecipesStore } from '@/stores/recipesStore';
 import { useFamilyStore } from '@/stores/familyStore';
 import { usePhotoStore } from '@/stores/photoStore';
 import { fillTemplate } from '@/utils/fillTemplate';
+import { viewerIndexOf } from '@/utils/attachmentKind';
 import { formatServes, servingsOf } from '@/utils/recipeServings';
 import { useRecipePhotoPending } from '@/composables/useRecipePhotoPending';
 import { usePermissions } from '@/composables/usePermissions';
@@ -90,9 +92,12 @@ const editingEntry = ref<CookLogEntry | null>(null);
 // download is the only useful action and we let the standard PhotoViewer
 // chrome handle that.
 const lightboxOpen = ref(false);
+const lightboxIndex = ref(0);
 const lightboxPhotoIds = computed<string[]>(() => recipe.value?.photoIds ?? []);
-function openLightbox(): void {
+/** Open the viewer on `photoId` (the cover picture, or the tapped document), not always the first. */
+function openLightbox(photoId: string | null): void {
   if (lightboxPhotoIds.value.length === 0) return;
+  lightboxIndex.value = viewerIndexOf(lightboxPhotoIds.value, photoId);
   lightboxOpen.value = true;
 }
 
@@ -121,12 +126,22 @@ function openEditCookLog(e: CookLogEntry): void {
  */
 const photoCount = computed(() => recipe.value?.photoIds?.length ?? 0);
 
-// Hero photo — public Drive URL (ADR-021). Sync, no fetch.
+// Hero photo: the first attachment that is a picture (a recipe can lead with a PDF).
+// Public Drive URL (ADR-021). Sync, no fetch.
+const heroPhotoId = computed(() => photoStore.coverPhotoId(recipe.value?.photoIds));
 const heroUrl = computed<string | null>(() => {
-  const pid = recipe.value?.photoIds?.[0];
+  const pid = heroPhotoId.value;
   if (!pid) return null;
   return photoStore.getPublicUrl(pid, 'full');
 });
+/**
+ * No picture that can be drawn, but a document attached: the hero shows it as a tile, so it
+ * stays reachable. Keyed on the URL, not the cover id, because a cover whose record has not
+ * arrived yet draws nothing either.
+ */
+const heroDocumentId = computed(() =>
+  heroUrl.value ? null : photoStore.firstDocumentId(recipe.value?.photoIds)
+);
 
 const statStrip = computed(() => {
   if (!recipe.value) return [];
@@ -222,7 +237,7 @@ watch(recipe, (now, before) => {
               ? fillTemplate(t('recipes.detail.openPhotos'), { count: String(photoCount) })
               : t('recipes.detail.openPhoto')
           "
-          @click="openLightbox"
+          @click="openLightbox(heroPhotoId)"
         >
           <PolaroidImage
             :src="heroUrl"
@@ -240,6 +255,10 @@ watch(recipe, (now, before) => {
             <span>{{ photoCount }}</span>
           </span>
         </button>
+        <!-- Only documents attached: the first as a tile, opening the viewer on it. -->
+        <div v-else-if="heroDocumentId" class="flex min-h-40 items-center justify-center">
+          <DocumentTileButton :photo-id="heroDocumentId" @open="openLightbox" />
+        </div>
         <!-- The photo is fetched AFTER the recipe saves, so for a few seconds a freshly
              captured recipe has none. Saying so in the polaroid itself is the honest place:
              it is exactly where the picture is about to appear. -->
@@ -522,6 +541,7 @@ watch(recipe, (now, before) => {
         v-if="lightboxPhotoIds.length"
         :open="lightboxOpen"
         :photo-ids="lightboxPhotoIds"
+        :initial-index="lightboxIndex"
         read-only
         @close="lightboxOpen = false"
       />

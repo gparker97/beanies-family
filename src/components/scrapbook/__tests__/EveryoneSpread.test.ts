@@ -8,7 +8,10 @@ import { mount } from '@vue/test-utils';
 import type { ScrapbookEntry } from '@/composables/useScrapbookFeed';
 import type { FamilyMember } from '@/types/models';
 
-const { entriesHolder } = vi.hoisted(() => ({ entriesHolder: { value: [] as unknown[] } }));
+const { entriesHolder, photosHolder } = vi.hoisted(() => ({
+  entriesHolder: { value: [] as unknown[] },
+  photosHolder: { value: {} as Record<string, { mime: string }> },
+}));
 
 vi.mock('@/composables/useTranslation', async () => {
   const { ref } = await import('vue');
@@ -30,6 +33,14 @@ vi.mock('@/stores/familyStore', () => ({
 vi.mock('@/stores/familyContextStore', () => ({
   useFamilyContextStore: () => ({ activeFamilyName: 'Test Family' }),
 }));
+vi.mock('@/stores/photoStore', async () => {
+  const { firstImageId } = await import('@/utils/attachmentKind');
+  return {
+    usePhotoStore: () => ({
+      coverPhotoId: (ids: string[] | undefined) => firstImageId(ids, photosHolder.value),
+    }),
+  };
+});
 vi.mock('@/composables/useMemberInfo', () => ({
   getMemberAvatarUrl: () => undefined,
   markMemberAvatarError: vi.fn(),
@@ -79,6 +90,24 @@ describe('EveryoneSpread', () => {
     const forwarded = (w.emitted('photo-click') ?? []).map(([e]) => (e as ScrapbookEntry).id);
     expect(forwarded).toEqual(['hero', 'fav', 'family', 'hero', 'fav', 'family']);
     expect(w.emitted('entry-click')).toBeUndefined();
+  });
+
+  it('a milestone with only documents is neither the hero nor given a photo span', async () => {
+    photosHolder.value = { doc: { mime: 'application/pdf' }, pic: { mime: 'image/jpeg' } };
+    const docOnly = entry('docs', 'milestone', 'm1', { title: 'Forms', photoIds: ['doc'] });
+    const withPic = entry('pic', 'milestone', 'm1', { title: 'Swim', photoIds: ['doc', 'pic'] });
+    entriesHolder.value = [docOnly, withPic];
+
+    const w = mount(EveryoneSpread, { global: { stubs: { BeanieAvatar: true } } });
+    const [heroCard] = w.findAllComponents({ name: 'ScrapbookEntryCard' });
+    expect(heroCard!.props('entry').id).toBe('pic');
+    expect(heroCard!.props('emphasizePhoto')).toBe(true);
+    const docCards = w
+      .findAllComponents({ name: 'ScrapbookEntryCard' })
+      .filter((c) => c.props('entry').id === 'docs');
+    expect(docCards.length).toBeGreaterThan(0);
+    for (const card of docCards) expect(card.props('emphasizePhoto')).toBe(false);
+    photosHolder.value = {};
   });
 
   it('a card tap still emits entry-click, not photo-click', async () => {

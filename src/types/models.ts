@@ -2321,21 +2321,25 @@ export type UpdateFamilyVacationInput = Partial<
 // The driveFileId is the canonical reference; thumbnailLink is looked up on demand
 // via driveService.getFileMetadata and never persisted (signed URLs expire in hours).
 //
-// Despite the historical name, this record holds BOTH images and non-image
-// documents (PDFs — travel booking attachments). For non-image attachments
-// `width`/`height` are 0 and `fileName` carries the original filename. Branch
-// on kind via `attachmentKind()` / `isPdf()` (src/utils/attachmentKind.ts) —
-// never assume `mime` is an image. The name stays "Photo" for storage-compat
-// (the `doc.photos` Automerge key + every existing call site); see
-// docs/plans/2026-06-04-travel-segment-attachments.md.
+// Despite the historical name, this record (like `photoIds` and `photoStore`) holds ANY
+// allowed attachment file: images, PDFs and the common documents the attachment file policy
+// admits (src/utils/attachmentFilePolicy.ts). Naming contract:
+//   - branch on kind via `attachmentKind()` / `isImage()` (src/utils/attachmentKind.ts),
+//     never by reading `mime` directly; a missing mime is an image (old records), and an
+//     unknown mime is a `document`, never an image;
+//   - `width`/`height` 0 with a `fileName` means a non-raster file;
+//   - a document's Drive name `beanies-doc-<id>.<ext>` is a display name only; nothing parses it.
+// The name stays "Photo" for storage-compat (the `doc.photos` Automerge key + every existing
+// call site); see docs/plans/2026-06-04-travel-segment-attachments.md and
+// docs/plans/2026-12-06-attach-any-reasonable-file.md.
 export interface PhotoAttachment {
   id: UUID;
   driveFileId: string;
   mime: string;
-  width: number; // 0 for non-raster attachments (PDFs)
-  height: number; // 0 for non-raster attachments (PDFs)
+  width: number; // 0 for non-raster attachments (PDFs, documents)
+  height: number; // 0 for non-raster attachments (PDFs, documents)
   sizeBytes: number;
-  fileName?: string; // original filename — set for PDFs; optional for images
+  fileName?: string; // original filename: set for PDFs and documents; optional for images
   createdBy?: UUID;
   createdAt: ISODateString;
   updatedAt: ISODateString;

@@ -26,6 +26,8 @@ import { useEscapeClose } from '@/composables/useEscapeClose';
 import { useTranslation } from '@/composables/useTranslation';
 import { logEvent } from '@/services/telemetry/logEvent';
 import { fillTemplate } from '@/utils/fillTemplate';
+import { viewerIndexOf } from '@/utils/attachmentKind';
+import { usePhotoStore } from '@/stores/photoStore';
 import type { ScrapbookEntry, ScrapType } from '@/composables/useScrapbookFeed';
 import type { WallMemoriesCloseKind, WallMemoriesEmptyDetail } from '@/composables/useWallMemories';
 import type { FamilyMember, Milestone, UUID } from '@/types/models';
@@ -43,6 +45,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useTranslation();
+const photoStore = usePhotoStore();
 
 /** Local, so a fresh mount is always everyone. */
 const memberId = ref<UUID | null>(null);
@@ -62,12 +65,15 @@ useEscapeClose(ref(true), () => emit('close', 'escape'));
 
 /** The tapped memory's photos while the photo viewer is open; empty when it is closed. */
 const photoIds = ref<UUID[]>([]);
+/** Where the viewer opens: the cover picture the polaroid showed, not the first attachment. */
+const photoIndex = ref(0);
 
 function openPhoto(entry: ScrapbookEntry): void {
   // Only a milestone drawn as a polaroid has a photo to tap, and the piece draws one only
-  // when the first photo resolves, so this never opens an empty viewer.
+  // when its cover picture resolves, so this never opens an empty viewer.
   const ids = entry.type === 'milestone' ? ((entry.payload as Milestone).photoIds ?? []) : [];
   if (ids.length === 0) return;
+  photoIndex.value = viewerIndexOf(ids, photoStore.coverPhotoId(ids));
   photoIds.value = [...ids];
   logEvent({
     level: 'info',
@@ -142,7 +148,7 @@ onMounted(() => {
     <PhotoViewer
       :open="photoIds.length > 0"
       :photo-ids="photoIds"
-      :initial-index="0"
+      :initial-index="photoIndex"
       read-only
       @close="closePhoto"
     />

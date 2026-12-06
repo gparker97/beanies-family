@@ -73,6 +73,25 @@ describe('shareOrDownloadFile', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock');
   });
 
+  it('downloads a blob carrying the given mime type, never the source blob type', async () => {
+    delete (navigator as { canShare?: unknown }).canShare;
+    delete (navigator as { share?: unknown }).share;
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    // A fetched attachment whose blob came back untyped (or typed by the server).
+    const untyped = new Blob(['%PDF-1.7'], { type: '' });
+
+    await shareOrDownloadFile(untyped, 'letter.pdf', 'application/pdf', 'Letter');
+    const created = (URL.createObjectURL as ReturnType<typeof vi.fn>).mock.calls[0]![0] as Blob;
+    expect(created.type).toBe('application/pdf');
+    expect(created.size).toBe(untyped.size);
+
+    await shareOrDownloadFile(untyped, 'letter.pdf', 'application/pdf', 'Letter', {
+      preferDownload: true,
+    });
+    const preferred = (URL.createObjectURL as ReturnType<typeof vi.fn>).mock.calls[1]![0] as Blob;
+    expect(preferred.type).toBe('application/pdf');
+  });
+
   it('treats an AbortError from the share sheet as cancelled, not failed', async () => {
     (navigator as { canShare?: unknown }).canShare = vi.fn(() => true);
     (navigator as { share?: unknown }).share = vi.fn(async () => {

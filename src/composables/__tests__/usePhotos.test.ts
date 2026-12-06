@@ -70,6 +70,11 @@ vi.mock('@/services/google/driveService', () => ({
   DriveFileNotFoundError: driveMocks.DriveFileNotFoundError,
 }));
 vi.mock('@/services/telemetry/logEvent', () => ({ logEvent: vi.fn() }));
+// The document write gate reads the persisted update floor; drive it per test.
+const floorGate = vi.hoisted(() => ({ verdict: 'open' as 'open' | 'closed' | 'unknown' }));
+vi.mock('@/services/appUpdate/updateFloorStore', () => ({
+  floorVerdict: () => floorGate.verdict,
+}));
 vi.mock('@/utils/errorReporter', () => ({ reportError: vi.fn() }));
 
 vi.mock('@/services/photos/photoCompression', () => ({
@@ -91,17 +96,29 @@ vi.mock('@/stores/familyContextStore', () => ({
 }));
 
 // useToast / useTranslation return trivial stubs so we can count calls.
-const toastCalls: Array<{ type: string; title: string }> = [];
+const toastCalls: Array<{
+  type: string;
+  title: string;
+  options?: { surface?: string; context?: Record<string, unknown>; error?: unknown };
+}> = [];
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({
-    showToast: (type: string, title: string) => toastCalls.push({ type, title }),
+    showToast: (
+      type: string,
+      title: string,
+      _message?: string,
+      options?: { surface?: string; context?: Record<string, unknown>; error?: unknown }
+    ) => toastCalls.push({ type, title, options }),
   }),
 }));
 vi.mock('@/composables/useTranslation', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-import { usePhotos, MAX_PHOTOS_PER_SET, PDF_MAX_BYTES } from '../usePhotos';
+import { usePhotos, MAX_PHOTOS_PER_SET } from '../usePhotos';
+import { logEvent } from '@/services/telemetry/logEvent';
+import { reportError } from '@/utils/errorReporter';
+import { ATTACHMENT_MAX_BYTES } from '@/utils/attachmentFilePolicy';
 import { usePhotoStore } from '@/stores/photoStore';
 import {
   __internals as queueInternals,
@@ -124,6 +141,9 @@ describe('usePhotos', () => {
 
   beforeEach(async () => {
     toastCalls.length = 0;
+    floorGate.verdict = 'open';
+    vi.mocked(logEvent).mockClear();
+    vi.mocked(reportError).mockClear();
     setActivePinia(createPinia());
     await installInlineBackend();
     setOnlineStatus(true);
@@ -211,7 +231,7 @@ describe('usePhotos', () => {
     expect(ids).toHaveLength(1); // only 1 slot left of 4
   });
 
-  it('rejects non-image files with a toast and does not upload them', async () => {
+  it('rejects a disallowed file with a toast and does not upload it', async () => {
     const photoIds = ref<string[]>([]);
     const { add } = usePhotos({
       collection: 'activities',
@@ -221,7 +241,7 @@ describe('usePhotos', () => {
         photoIds.value = ids;
       },
     });
-    const ids = await add([makeFile('notes.txt', 'text/plain')]);
+    const ids = await add([makeFile('setup.exe', 'application/x-msdownload')]);
     expect(ids).toHaveLength(0);
     expect(driveMocks.createFile).not.toHaveBeenCalled();
     expect(toastCalls.some((c) => c.title === 'photos.invalidType')).toBe(true);
@@ -319,13 +339,19 @@ describe('usePhotos', () => {
     expect(MAX_PHOTOS_PER_SET).toBe(4);
   });
 
-  describe('PDF attachments (accept: imagesAndPdf)', () => {
-    function pdfFile(name = 'doc.pdf', size = 100): File {
+  describe('documents and the attachment file policy', () => {
+    const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
+    function pdfFile(name = 'doc.pdf', size = 100, type = 'application/pdf'): File {
       const bytes = new Uint8Array(size);
-      bytes.set([0x25, 0x50, 0x44, 0x46, 0x2d]); // %PDF-
-      return new File([bytes], name, { type: 'application/pdf' });
+      bytes.set(enc('%PDF-'));
+      return new File([bytes], name, { type });
     }
-    function setup(accept?: 'images' | 'imagesAndPdf') {
+    const docxFile = (name = 'form.docx'): File =>
+      new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00])], name, { type: '' });
+    const exeFile = (name = 'setup.exe', type = 'application/x-msdownload'): File =>
+      new File([new Uint8Array([0x4d, 0x5a, 0x90, 0x00])], name, { type });
+
+    function setup(max?: number) {
       const photoIds = ref<string[]>([]);
       const api = usePhotos({
         collection: 'activities',
@@ -334,37 +360,122 @@ describe('usePhotos', () => {
         updatePhotoIds: (ids) => {
           photoIds.value = ids;
         },
-        accept,
+        max,
       });
       return { api, photoIds };
     }
 
-    it('accepts a valid PDF when opted in', async () => {
-      const ids = await setup('imagesAndPdf').api.add([pdfFile()]);
+    function rejectedEvents(): Array<Record<string, unknown>> {
+      return vi
+        .mocked(logEvent)
+        .mock.calls.map((c) => c[0])
+        .filter((e) => e.surface === 'photo-upload' && e.context?.action === 'rejected')
+        .map((e) => e.context ?? {});
+    }
+
+    it('accepts a valid PDF on any surface (no opt-in)', async () => {
+      const ids = await setup().api.add([pdfFile()]);
       expect(ids).toHaveLength(1);
       expect(driveMocks.createFile).toHaveBeenCalledTimes(1);
     });
 
-    it('rejects PDFs by default (images only) with the invalid-type toast', async () => {
-      const ids = await setup().api.add([pdfFile()]);
-      expect(ids).toHaveLength(0);
-      expect(driveMocks.createFile).not.toHaveBeenCalled();
-      expect(toastCalls.some((c) => c.title === 'photos.invalidType')).toBe(true);
+    it('a mixed batch: the right files reach the store, one toast and one event per reason', async () => {
+      const big = pdfFile('big.pdf', ATTACHMENT_MAX_BYTES + 1);
+      const { api } = setup(8);
+
+      const ids = await api.add([
+        makeFile('a.jpg'),
+        pdfFile(),
+        docxFile(),
+        exeFile(),
+        exeFile('page.html', 'text/html'),
+        big,
+      ]);
+
+      expect(ids).toHaveLength(3);
+      const mimes = driveMocks.createFile.mock.calls.map((c) => c[4]);
+      expect(mimes).toEqual([
+        'image/jpeg',
+        'application/pdf',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      ]);
+      expect(toastCalls.filter((c) => c.title === 'photos.invalidType')).toHaveLength(1);
+      expect(toastCalls.filter((c) => c.title === 'photos.fileTooLarge')).toHaveLength(1);
+      expect(rejectedEvents()).toEqual([
+        { action: 'rejected', detail: 'type', count: 2 },
+        { action: 'rejected', detail: 'size', count: 1 },
+      ]);
     });
 
-    it('rejects an oversized PDF with the size toast (not invalid-type)', async () => {
-      const ids = await setup('imagesAndPdf').api.add([pdfFile('big.pdf', PDF_MAX_BYTES + 1)]);
+    it('respects the free slots across a mixed batch', async () => {
+      const { api } = setup(2);
+      const ids = await api.add([exeFile(), pdfFile(), docxFile(), makeFile('later.jpg')]);
+      expect(ids).toHaveLength(2);
+      expect(driveMocks.createFile).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses an empty file with its own message', async () => {
+      const ids = await setup().api.add([new File([], 'empty.pdf', { type: 'application/pdf' })]);
       expect(ids).toHaveLength(0);
-      expect(toastCalls.some((c) => c.title === 'photos.pdfTooLarge')).toBe(true);
+      expect(toastCalls.some((c) => c.title === 'photos.fileEmpty')).toBe(true);
     });
 
     it('rejects a non-PDF masquerading as .pdf (magic-byte check)', async () => {
       const fake = new File([new Uint8Array([0x00, 0x01, 0x02])], 'fake.pdf', {
         type: 'application/pdf',
       });
-      const ids = await setup('imagesAndPdf').api.add([fake]);
+      const ids = await setup().api.add([fake]);
       expect(ids).toHaveLength(0);
       expect(toastCalls.some((c) => c.title === 'photos.invalidType')).toBe(true);
+    });
+
+    it('attaches a PDF the Android picker typed application/octet-stream', async () => {
+      const ids = await setup().api.add([pdfFile('document', 100, 'application/octet-stream')]);
+      expect(ids).toHaveLength(1);
+      expect(driveMocks.createFile.mock.calls[0]![4]).toBe('application/pdf');
+    });
+
+    it('with the write gate closed: a PDF attaches, a DOCX gets the type message and a gated event', async () => {
+      floorGate.verdict = 'closed';
+      const ids = await setup().api.add([pdfFile(), docxFile()]);
+      expect(ids).toHaveLength(1);
+      expect(toastCalls.filter((c) => c.title === 'photos.invalidType')).toHaveLength(1);
+      expect(rejectedEvents()).toEqual([{ action: 'rejected', detail: 'gated', count: 1 }]);
+    });
+
+    it('shows one type toast when both type and gated refusals are in the batch', async () => {
+      floorGate.verdict = 'closed';
+      await setup().api.add([docxFile(), exeFile()]);
+      expect(toastCalls.filter((c) => c.title === 'photos.invalidType')).toHaveLength(1);
+      expect(rejectedEvents()).toHaveLength(2);
+    });
+
+    it('an unreadable file toasts uploadFailed and is reported as a warning with its error', async () => {
+      const unreadable = pdfFile();
+      const boom = new Error('NotReadableError');
+      vi.spyOn(unreadable, 'slice').mockImplementation(() => {
+        throw boom;
+      });
+      const ids = await setup().api.add([unreadable]);
+      expect(ids).toHaveLength(0);
+      expect(toastCalls.some((c) => c.title === 'photos.uploadFailed')).toBe(true);
+      expect(reportError).toHaveBeenCalledWith(
+        expect.objectContaining({ surface: 'photo-upload', severity: 'warning', error: boom })
+      );
+    });
+
+    it('logs an upload failure with allowlisted keys only (action + kind)', async () => {
+      driveMocks.createFile
+        .mockReset()
+        .mockRejectedValueOnce(new Error('Drive upload failed: 400'));
+      await setup().api.add([pdfFile()]);
+      // The error toast auto-reports with these options; nothing off the allowlist (no file
+      // name, mime or size) rides along.
+      const toast = toastCalls.find((c) => c.title === 'photos.uploadFailed');
+      expect(toast?.type).toBe('error');
+      expect(toast?.options?.surface).toBe('photo-upload');
+      expect(toast?.options?.context).toEqual({ action: 'upload-failed', kind: 'pdf' });
+      expect(toast?.options?.error).toBeInstanceOf(Error);
     });
   });
 

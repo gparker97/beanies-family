@@ -1658,7 +1658,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
       {
         type: 'infoBox',
         content:
-          'Attachments are stored in your family’s encrypted Drive, just like photos — so cloud sync needs to be on. Images are compressed automatically; PDFs are kept as-is, up to 10 MB each. Removing an attachment is reversible only within a short grace window before it’s cleaned up.',
+          'Attachments are stored in your family’s Drive folder the same way photos are — so cloud sync needs to be on. They are not separately encrypted, and anyone who has a file’s link can open it, so think before attaching something sensitive. Images are compressed automatically; PDFs are kept as-is, up to 25 MB each. Removing an attachment is reversible only within a short grace window before it’s cleaned up.',
         title: 'How attachments are stored',
         icon: '\u{1F510}',
       },

@@ -60,7 +60,18 @@ import { useSyncStore } from '@/stores/syncStore';
 import { useFamilyContextStore } from '@/stores/familyContextStore';
 import type { CollectionName } from '@/types/automerge';
 import type { PhotoAttachment, UUID } from '@/types/models';
-import { PDF_MIME } from '@/utils/attachmentKind';
+import {
+  attachmentKind,
+  deliveryKind,
+  firstDocumentId as firstDocumentIdOf,
+  firstImageId,
+  isImage,
+} from '@/utils/attachmentKind';
+import {
+  AttachmentRejectedError,
+  classifyAttachmentFile,
+  type RejectReason,
+} from '@/utils/attachmentFilePolicy';
 
 const THUMB_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const TOMBSTONE_GRACE_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -80,7 +91,8 @@ function httpStatus(e: unknown): number | undefined {
 /**
  * The photo pipeline's diagnostic events. One greppable surface per stage
  * (`photo-upload`, `photo-public-link`, `photo-detach`, `photo-replace`, `photo-gc`); the
- * context carries only allowlisted keys (`action`, `http_status`, `file_count`, `kind`).
+ * context carries only allowlisted keys (`action`, `http_status`, `file_count`, `kind`,
+ * `detail`, `count`, `stage`).
  */
 function photoEvent(
   surface: 'photo-upload' | 'photo-public-link' | 'photo-detach' | 'photo-replace' | 'photo-gc',
@@ -393,6 +405,17 @@ export const usePhotoStore = defineStore('photos', () => {
 
   // --- Upload ----------------------------------------------------------
 
+  /** The `rejected` event, logged where the refusal is decided (never by the catching caller). */
+  function logRejected(reason: RejectReason, error?: unknown): void {
+    photoEvent(
+      'photo-upload',
+      'info',
+      'attachment refused by the file policy',
+      { action: 'rejected', detail: reason, count: 1 },
+      error
+    );
+  }
+
   /**
    * Attach a photo to an entity.
    *
@@ -410,7 +433,15 @@ export const usePhotoStore = defineStore('photos', () => {
    *     Caller's optimistic UI (rendering a pending tile) is safe — the
    *     photoId is stable for the lifetime of the upload.
    *
+   * Every file is classified by the attachment file policy (`utils/attachmentFilePolicy.ts`)
+   * first, whoever the caller is: this is the one gate. An image is compressed to JPEG; a PDF
+   * or other document is stored raw as `beanies-doc-<id>.<ext>` with the policy's canonical
+   * mime (never `file.type`), `width`/`height` 0 and the original file name.
+   *
    * Throws:
+   *   - `AttachmentRejectedError`: the policy refused the file (type, size, empty, unreadable,
+   *     or a document while the write gate is closed). The `rejected` event is already logged;
+   *     the caller shows `rejectionMessage(err.reason)` and does not log it again.
    *   - `CompressionError` — image couldn't be compressed (corrupt file, etc.)
    *   - `QueueWriteFailedError` — the upload was non-transiently failed
    *     online AND the queue fallback also failed to persist. Photo is lost;
@@ -433,13 +464,14 @@ export const usePhotoStore = defineStore('photos', () => {
     const familyId = familyContextStore.activeFamilyId;
     const photoId = crypto.randomUUID();
 
-    // Two kinds flow through this one path:
-    //   - PDFs (booking documents): stored as-is — no canvas compression
-    //     (createImageBitmap can't decode a PDF). Size/type/magic-byte are
-    //     ALREADY validated upstream in usePhotos.add; this branch trusts that
-    //     and never throws CompressionError. width/height are 0 (non-raster);
-    //     the original filename is preserved for display/download.
-    //   - Images: compressed to JPEG as before.
+    const classified = await classifyAttachmentFile(file);
+    if (!classified.ok) {
+      logRejected(classified.reason, classified.error);
+      throw new AttachmentRejectedError(classified.reason, classified.error);
+    }
+
+    // Branch on the CLASSIFIED type, never `file.type`: an Android picker hands over a PDF as
+    // `application/octet-stream`, and that file used to reach the image compressor.
     let attachmentBlob: Blob;
     let filename: string;
     let mime: string;
@@ -447,14 +479,7 @@ export const usePhotoStore = defineStore('photos', () => {
     let height: number;
     let originalFileName: string | undefined;
 
-    if (file.type === PDF_MIME) {
-      attachmentBlob = file;
-      filename = `beanies-doc-${photoId}.pdf`;
-      mime = PDF_MIME;
-      width = 0;
-      height = 0;
-      originalFileName = file.name;
-    } else {
+    if (attachmentKind({ mime: classified.mime }) === 'image') {
       // Compress first so the queue stores the smaller blob (and we know
       // the final dimensions/mime even before we attempt Drive upload).
       let compressed;
@@ -469,6 +494,16 @@ export const usePhotoStore = defineStore('photos', () => {
       mime = compressed.mime;
       width = compressed.width;
       height = compressed.height;
+    } else {
+      // PDFs and documents: stored byte-for-byte (createImageBitmap cannot decode them).
+      // width/height 0 marks a non-raster record. The Drive name is a display name only;
+      // nothing parses it. The original name is kept for display and saving.
+      attachmentBlob = file;
+      filename = `beanies-doc-${photoId}.${classified.ext}`;
+      mime = classified.mime;
+      width = 0;
+      height = 0;
+      originalFileName = file.name;
     }
 
     const payload = {
@@ -643,9 +678,12 @@ export const usePhotoStore = defineStore('photos', () => {
    *   - on a RETRY (`fromQueue`), the deterministic filename is looked up in the photos folder
    *     before a new file is created, so a crash mid-way does not leave a second copy.
    *
-   * PDFs ride this path byte-for-byte (no re-encode), so their document metadata (author,
-   * producer) stays in the file behind the public link. Follow-up: decide whether booking
-   * documents should get the public-link grant at all, or render through `getFileBlob`.
+   * PDFs and other documents ride this path byte-for-byte (no re-encode), so their document
+   * metadata (author, producer) stays in the file behind the public link (accepted for
+   * documents on 2026-12-06, ADR-021). Follow-up: decide whether documents should get the
+   * public-link grant at all, or render through `getFileBlob`.
+   *
+   * Emits `uploaded` (with `kind`) on success: the success-path counter for every route.
    */
   async function finalizeUpload(
     payload: Omit<QueuedPhotoUpload, 'id' | 'createdAt'>,
@@ -762,6 +800,12 @@ export const usePhotoStore = defineStore('photos', () => {
     // Bust any stale URL cache entry (shouldn't exist yet, but defensive).
     thumbUrlCache.delete(fileId);
     unresolvedIds.value.delete(payload.photoId);
+    // The success-path counter (direct uploads and queue flushes alike), so a refusal or
+    // failure RATE is measurable against it.
+    photoEvent('photo-upload', 'info', 'attachment uploaded', {
+      action: 'uploaded',
+      kind: attachmentKind({ mime: payload.mime }),
+    });
   }
 
   /** The photoUploadQueue flush handler — finalizes a queued entry for the family it drains. */
@@ -893,7 +937,7 @@ export const usePhotoStore = defineStore('photos', () => {
         message: 'photo bytes could not be fetched',
         context: {
           action: 'delivery-failed',
-          kind: 'photo',
+          kind: deliveryKind(photo),
           stage: 'source',
           http_status: status,
         },
@@ -901,6 +945,21 @@ export const usePhotoStore = defineStore('photos', () => {
       });
       return null;
     }
+  }
+
+  /**
+   * The id to show as an item's cover picture: the first of `photoIds` whose record is an
+   * image (an id with no record yet counts as an image, as it always has). `null` when every
+   * attachment is a document, or there are none. Use this, never `photoIds[0]`, anywhere an
+   * item's first attachment is shown as a picture.
+   */
+  function coverPhotoId(photoIds: readonly UUID[] | null | undefined): UUID | null {
+    return firstImageId(photoIds, photos.value);
+  }
+
+  /** The first of `photoIds` that is a live document (not a picture), or `null`. */
+  function firstDocumentId(photoIds: readonly UUID[] | null | undefined): UUID | null {
+    return firstDocumentIdOf(photoIds, photos.value);
   }
 
   /**
@@ -932,6 +991,10 @@ export const usePhotoStore = defineStore('photos', () => {
    * has been flagged unresolved (usually a genuine Drive 404 from a
    * deleted file — UI shows the broken-image tile for these).
    *
+   * Also `null` for a known record that is not an image (a PDF or other document): there is
+   * no picture to build a URL for, so no present or future consumer can load a document as an
+   * `<img>`. Documents render as a file tile and are fetched through `getFileBlob`.
+   *
    * `ignoreUnresolved` skips only the unresolved flag (missing and tombstoned photos still
    * return null). It is for surfaces that keep their own per-image failure state and must
    * not be blanked for a whole session by one failed `<img>` elsewhere, such as a wall that
@@ -946,6 +1009,7 @@ export const usePhotoStore = defineStore('photos', () => {
   ): string | null {
     const photo = photos.value[photoId];
     if (!photo || photo.deletedAt) return null;
+    if (!isImage(photo)) return null;
     if (!opts?.ignoreUnresolved && unresolvedIds.value.has(photoId)) return null;
     const id = encodeURIComponent(photo.driveFileId);
     const px = PHOTO_SIZE_PX[size];
@@ -1084,6 +1148,28 @@ export const usePhotoStore = defineStore('photos', () => {
     if (!existing) throw new Error(`photoStore.replacePhotoFile: unknown photo ${photoId}`);
     if (!photosEnabled.value) {
       throw new Error('photoStore.replacePhotoFile: cloud sync is required.');
+    }
+    // Replace is an image-only action, both ways round: a document is never swapped for a
+    // picture (or a picture for a document) through this path.
+    if (!isImage(existing)) {
+      photoEvent('photo-replace', 'warn', 'replace refused: the record is not an image', {
+        action: 'replace-refused',
+        kind: attachmentKind(existing),
+      });
+      throw new Error('photoStore.replacePhotoFile: only an image can be replaced.');
+    }
+    const classified = await classifyAttachmentFile(newFile);
+    if (!classified.ok || !isImage({ mime: classified.mime })) {
+      const reason: RejectReason = classified.ok ? 'type' : classified.reason;
+      const error = classified.ok ? undefined : classified.error;
+      photoEvent(
+        'photo-replace',
+        'info',
+        'replace refused: the new file is not an accepted image',
+        { action: 'rejected', detail: reason, count: 1 },
+        error
+      );
+      throw new AttachmentRejectedError(reason, error);
     }
 
     const compressed = await compress(newFile);
@@ -1480,6 +1566,8 @@ export const usePhotoStore = defineStore('photos', () => {
     isUnresolved,
     markUnresolved,
     getPublicUrl,
+    coverPhotoId,
+    firstDocumentId,
     invalidateThumbCache,
     replacePhotoFile,
     markDeleted,

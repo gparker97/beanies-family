@@ -113,7 +113,7 @@ const note = computed<MemberNote | null>(() =>
 );
 
 const emphasizedPhotoId = computed<string | null>(() =>
-  props.emphasizePhoto ? (milestone.value?.photoIds?.[0] ?? null) : null
+  props.emphasizePhoto ? photoStore.coverPhotoId(milestone.value?.photoIds) : null
 );
 
 /**
