@@ -14,7 +14,11 @@ import QRCode from 'qrcode';
 import { SITE_URL, STORE_REVIEW_URL } from '@beanies/brand/nav';
 import StoreChooserPage from '../components/StoreChooserPage.astro';
 
-const REASON = 'reviews help other families find beanies.family, and greg reads every one.';
+const DESCRIPTION =
+  'reviews help other families learn about beanies.family, and also help us get more visibility on app stores.';
+const REASON = `we appreciate every review. ${DESCRIPTION}`;
+const PERSONAL =
+  'not to mention, i love hearing what people think about beanies.family, good or bad (but mostly good).';
 
 // Built at build time, so the encoded URL cannot drift from the page and there is no committed
 // asset. Deep Slate on white, not Heritage Orange: orange on white (about 3.5:1) scans unreliably
@@ -32,12 +36,16 @@ const QR_SRC = `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`;
 
 <StoreChooserPage
   title="Rate beanies.family"
-  description={REASON}
+  description={DESCRIPTION}
   path="/review"
   redirectTo={STORE_REVIEW_URL}
 >
   <h1>rate <span>beanies.family</span></h1>
-  <p class="reason">{REASON}</p>
+  <div class="reason">
+    <p>{REASON}</p>
+    <p>{PERSONAL}</p>
+    <p class="signoff">- greg</p>
+  </div>
   <div class="badges">
     <a
       href={STORE_REVIEW_URL.ios}
@@ -71,9 +79,14 @@ const QR_SRC = `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`;
 
 <style>
   .reason {
-    margin: 0;
     max-width: 30rem;
     line-height: 1.5;
+  }
+  .reason p {
+    margin: 0 0 0.75em;
+  }
+  .reason .signoff {
+    margin: 0;
   }
   .badges {
     display: flex;
