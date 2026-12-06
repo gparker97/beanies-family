@@ -173,6 +173,18 @@ const TODAY = '2026-11-01';
 const mergeNext = (o: Parameters<typeof mergeStoreProof>[0]) => mergeStoreProof(o).next;
 
 describe('mergeStoreProof', () => {
+  // A fixed "previous" state for the merge tests below. They compare a scan against what is
+  // already stored, so they must not read the committed file: its counts and dates move on
+  // every deploy's refresh, and a pinned scan would then stop being "unchanged".
+  const pinned = (): StoreProof =>
+    parseStoreProof(
+      withPatch((p) => {
+        p.appStore.storefronts = { us: 4, sg: 2, jp: 2, de: 1, gb: 1 };
+        p.appStore.fetchedAt = '2026-10-01';
+        p.googlePlay.ratingCount = 5;
+        p.googlePlay.fetchedAt = '2026-10-14';
+      })
+    );
   const fullScan = emptyScan({
     counts: { us: 4, sg: 2, jp: 2, de: 1, gb: 1 },
     ratings: { us: 5, sg: 5, jp: 5, de: 5, gb: 5 },
@@ -181,18 +193,18 @@ describe('mergeStoreProof', () => {
 
   it('keeps the previous Play half when the listing has no histogram and no override is given', () => {
     const next = mergeNext({
-      previous: base(),
+      previous: pinned(),
       scan: fullScan,
       play: null,
       playOverride: null,
       today: TODAY,
     });
-    expect(next.googlePlay).toEqual(base().googlePlay);
+    expect(next.googlePlay).toEqual(pinned().googlePlay);
     expect(fiveStarTotal(next)).toBe(15);
   });
 
   it('unchanged scan keeps fetchedAt', () => {
-    const prev = base();
+    const prev = pinned();
     const same = mergeNext({
       previous: prev,
       scan: fullScan,
@@ -219,7 +231,7 @@ describe('mergeStoreProof', () => {
   });
 
   it('an override restating the current Play count still stamps today (a confirmation act)', () => {
-    const prev = base();
+    const prev = pinned();
     const next = mergeNext({
       previous: prev,
       scan: fullScan,
