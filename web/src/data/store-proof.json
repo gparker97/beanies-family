@@ -2,14 +2,14 @@
   "appStore": {
     "rating": 5,
     "storefronts": {
-      "us": 4,
+      "us": 5,
       "jp": 2,
       "sg": 2,
       "de": 1,
       "gb": 1,
       "in": 1
     },
-    "fetchedAt": "2026-11-01"
+    "fetchedAt": "2026-12-06"
   },
   "googlePlay": {
     "ratingCount": 5,
