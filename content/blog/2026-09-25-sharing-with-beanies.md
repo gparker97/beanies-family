@@ -1,7 +1,9 @@
 ---
 title: 'sharing with beanies'
+seoTitle: 'turn a photo of a flyer into a family calendar event'
 slug: sharing-with-beanies
 date: 2026-09-25
+updatedDate: 2026-12-07
 category: use-case
 coverEmoji: 📤
 coverImage: /blog/captain-beanie-saves-baby.webp
@@ -20,6 +22,8 @@ I’d like to introduce you to the wonderful world of sharing.
 
 Now, I’m not talking about the type of sharing my parents begged me to do when I was a kid (and as a parent now, let me tell you, I finally understand the struggle). Back to the topic though, did you know there’s a type of sharing that can actually help get your family life ultra-organized, and you can still keep all of your M&Ms for yourself?
 
+## A school flyer, one photo, and a whole Saturday to plan
+
 The other day was one of those rare Fridays that I was out of work early enough to pick up my son from his after school daycare. As I was heading up the elevator, I noticed a flyer next to the buttons that filled me with an unbridled joy and excitement that only parents would understand.
 
 ![A printed flyer in a plastic sleeve on a wooden wall: Bedok Children's Day Carnival 2026, Saturday 3 October, 2pm to 5pm, Siglap CC basketball court, with bouncy castles, a magic show and a $5 food and goodie bag](/blog/sharing-flyer-bedok-carnival.webp)
@@ -34,6 +38,8 @@ _What now, though?_
 
 Heading down the hall to locate my son’s classroom, I could feel my crooked flyer photo already sinking into the infinite depths of my camera roll, buried in a never-ending gallery of family photos and blurry reminders, destined to be forgotten in the heap of baby pictures, horribly unflattering selfies, and pseudo-artistic out-of-focus nightscape photos we (and our kids, when they swipe our phones) now take in this modern age of ubiquitous phone-camera-ism.
 
+## Share a photo and it becomes a family calendar event
+
 So what did I do instead, that took me exactly 5 seconds more? I [shared that snap to my beanies app](https://beanies.family/help/features/share-to-beanies?utm_source=blog&utm_medium=post&utm_campaign=sharing-with-beanies&utm_content=help-share). You see where this is going, right?
 
 ![Animated phone recording: the carnival flyer photo is shared from the gallery to beanies.family, magic beans read it, and a filled-in activity appears on the family calendar with the date, time, location and notes](/blog/sharing-flyer-share-loop.webp)
@@ -43,6 +49,8 @@ _literally took me 5 seconds. well, with the extra time spent marveling at my ne
 Done and dusted. Not only is the photo itself now saved together with the activity in my family calendar, but we also have the date, time, category, location and lots more. And what else? Every last significant item from the invite has been summarized to bullet points and saved in the notes section, so you don't have to sweat the details. And given it’s a celebration, a [helpful hint](https://beanies.family/blog/my-life-could-use-some-helpful-hints?utm_source=blog&utm_medium=post&utm_campaign=sharing-with-beanies&utm_content=helpful-hints-post) will appear in my to-do list and daily briefing as a reminder when the time comes.
 
 I know: You're welcome. _Again._
+
+## It works for travel plans and recipes, too
 
 By the way, in case you were curious - yes, [it works with travel plans, too](https://beanies.family/blog/travel-plans-intro?utm_source=blog&utm_medium=post&utm_campaign=sharing-with-beanies&utm_content=travel-plans-post):
 
@@ -57,6 +65,8 @@ It [even works for recipes](https://beanies.family/blog/mommy-whats-for-dinner-t
 ![Animated phone recording: a recipe is shared to beanies.family and lands in the family cookbook with its ingredients and steps filled in](/blog/sharing-recipe-share-loop.webp)
 
 _well, i know what i’ll be having for dinner tonight_
+
+## What do magic beans read, and where does it go?
 
 [Magic beans scan everything you send](https://beanies.family/help/security/how-beanies-ai-handles-your-photos?utm_source=blog&utm_medium=post&utm_campaign=sharing-with-beanies&utm_content=help-magic-beans), down to the last detail of the terms and conditions, extracts everything that might be important or useful to you, and loads it straight into your calendar, travel plan, or cookbook as a beautiful recipe, itemized travel plan, or activity with a bulleted summary. And as per the legally documented and agreed terms of our [private and secure AI provider](https://beanies.family/blog/welcome-our-new-ai-overlords?utm_source=blog&utm_medium=post&utm_campaign=sharing-with-beanies&utm_content=ai-provider), it proceeds to immediately forget everything you just sent as soon as it’s done.
 

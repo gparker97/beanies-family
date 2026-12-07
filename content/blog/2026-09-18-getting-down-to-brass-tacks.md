@@ -1,11 +1,13 @@
 ---
 title: 'getting down to brass tacks'
+seoTitle: 'beanies.family pricing: from $30 a year, or self-host it free'
 slug: getting-down-to-brass-tacks
 date: 2026-09-18
+updatedDate: 2026-12-07
 category: updates
 coverEmoji: 💸
 coverImage: /blog/brass-tacks-cover.webp
-excerpt: "let's talk about money. beanies is still free in beta, here's what it'll cost when it isn't, and why you can self-host it and pay me nothing at all."
+excerpt: 'what beanies.family costs, and why: plans from $30 a year after a 90-day free trial, no ads, no data selling, and a self-host option where you pay me nothing.'
 subtitle: 'let’s have the money conversation'
 featured: false
 author: greg
@@ -20,9 +22,13 @@ Before we start, I just want to make it clear that, as of today, September 2026,
 
 We’re free now because I won’t charge users for software that’s not up to my standards for a live app. We're working out the kinks, together, and as an aside, I'm grateful for each and every one of my early adopter beanies who’ve been helping (even passively) to unearth those fiddly little beanie bugs, issues, and errors.
 
+## Why does beanies.family charge at all?
+
 That said, I'm still footing the bill. And as I may have mentioned (once or twice), [we don't harvest user data](https://beanies.family/blog/have-your-cake-and-eat-it-too?utm_source=blog&utm_medium=post&utm_campaign=getting-down-to-brass-tacks&utm_content=privacy-explainer), run ads, or do any other revenue-generating things. So, at some point, Something's Gotta Give, which is a fantastic movie with Jack Nicholson, Diane Keaton, Frances McDormand, Jon Favreau, and about 10 other absolute Hollywood legends that I highly recommend you watch if you’re in the mood to curl up on your couch with a blanket and some popcorn for a solid rom-com movie night. A top notch cast and a great film. In my (humble) opinion.
 
 But getting back to the point - money. Here’s my plan: I spend, frankly, an ungodly amount of my mornings, evenings, and weekends, for months on end, building what is (possibly) the world’s greatest family and finance management software, and in return for that, you give me a little bit of your money. That’s the deal I’m proposing. I know, it sounds crazy.
+
+## Can you self-host beanies.family for free?
 
 There’s also a twist: If you like the software, but would prefer not to give your money to me directly, you can do that, too. Read more about my shrewd self-hosting business plan below (and one more perfectly valid reason my wife thinks I’m nuts).
 
@@ -30,9 +36,13 @@ Just about every cloud hosting provider provides a certain amount of free usage 
 
 On the plus side, that means people are digging beanies, which is amazing, and awesome, and makes me happy. But, on the _slightly less_ plus side (I like to keep my glass half full), while hosting is costing me real money, you can be a part of easing that cost by paying what is, hopefully, a fair price for an app you actually like.
 
+## What happens after the 90-day free trial?
+
 Even more on the plus side: nobody will be charged out of nowhere. You get **90 days of the whole app for free**, which starts from the day v1 lands. Yep, _3 full months_, with the only limitation being the number of AI usages, since I gotta pay for those. At the end of those 90 days, if you decide beanies isn't for you, no hard feelings - it simply goes read-only. Your data stays where it is (on your device or storage provider), and you can always choose to self-host or export it whenever you like. [No data will be held hostage here](https://beanies.family/blog/maple-alternative?utm_source=blog&utm_medium=post&utm_campaign=getting-down-to-brass-tacks&utm_content=maple-shutdown).
 
 On the _also_ plus side (isn’t it great how positive we’re being today), if you are so inclined, you can even self-host the app and _pay nothing_ to me (and probably a very small amount, or maybe even nothing, for your own hardware or hosting provider). There’s even instructions for how to do that on my [github page](https://github.com/gparker97/beanies-family/blob/main/docs/SELF_HOSTING.md), where you can see all of the heavily commented, scary AI-written (though human reviewed, mostly) code that makes [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=getting-down-to-brass-tacks&utm_content=self-host-app) work.
+
+## How much does beanies.family cost?
 
 So let’s get down to it. My pricing plans are live on the [pricing page](https://beanies.family/pricing?utm_source=blog&utm_medium=post&utm_campaign=getting-down-to-brass-tacks&utm_content=pricing-page). Here they are below, as of right now. And if they change, you’ll be the first to know.
 
