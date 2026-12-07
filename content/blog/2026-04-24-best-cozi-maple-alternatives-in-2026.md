@@ -1,21 +1,22 @@
 ---
 title: 'best cozi & maple alternatives in 2026'
+seoTitle: 'best cozi alternatives in 2026: family organizer apps compared'
 slug: best-cozi-maple-alternatives-in-2026
 date: 2026-04-24
 category: review
 coverEmoji: 🫘
 coverImage: /blog/beanies-cozi-comparison-infographic.webp
-excerpt: 'a human + AI co-written tour of cozi, maple, ynab, greenlight, timetree, and other family and finance planning apps worth comparing in 2026.'
+excerpt: 'the best cozi alternatives in 2026, compared on price, pros and cons: maple, timetree, familywall, ynab, greenlight and more. co-written by a human and an AI.'
 subtitle: 'this post was written by AI. sort of.'
 featured: false
 author: greg
-updatedDate: 2026-08-20
+updatedDate: 2026-12-07
 draft: false
 ---
 
 <div class="post-alert is-lead">
 
-**📢 UPDATE as of August 2026: Maple is shutting down.** Maple has announced it's retiring on December 31, 2026, and deleting all user data after that. If you're a Maple user wondering where to go next, here's [**the best Maple alternative, and how to get your data out before it's gone**](/blog/maple-alternative). The quick version is in the Maple section below.
+**📢 UPDATE as of August 2026: Maple is shutting down.** Maple has announced it's retiring on December 31, 2026, and deleting all user data after that. If you're a Maple user wondering where to go next, here's [**the best Maple alternative, and how to get your data out before it's gone**](https://beanies.family/blog/maple-alternative?utm_source=blog&utm_medium=post&utm_campaign=best-cozi-maple-alternatives-in-2026&utm_content=maple-alternative-post). The quick version is in the Maple section below.
 
 </div>
 
@@ -29,17 +30,21 @@ I did surprisingly little competitive research before writing beanies.family. An
 
 In past projects, I would dive into research for weeks, almost to the point that I was dizzy with information. Competitive data filled my head until I hardly had any room left to think about what I actually wanted to build.
 
-beanies is a different animal (it's actually a different vegetable, but that's not the point). I didn't care that there were (probably) other sites out there. Every strategic direction and feature decision for [beanies.family](/) was made because it made sense for me or my family. I didn't set out to make it the most feature-rich, or trendy, or SEO-juicy. I just wanted something that worked.
+beanies is a different animal (it's actually a different vegetable, but that's not the point). I didn't care that there were (probably) other sites out there. Every strategic direction and feature decision for [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=best-cozi-maple-alternatives-in-2026&utm_content=homepage) was made because it made sense for me or my family. I didn't set out to make it the most feature-rich, or trendy, or SEO-juicy. I just wanted something that worked.
 
-A couple months into the project, [family organization-type apps](/guides/family-organization) started popping into my feeds. What genuinely surprised me is how few major players there actually _are_ in this space.
+## What does Cozi do with your family data?
+
+A couple months into the project, [family organization-type apps](https://beanies.family/guides/family-organization?utm_source=blog&utm_medium=post&utm_campaign=best-cozi-maple-alternatives-in-2026&utm_content=pillar-family-organization) started popping into my feeds. What genuinely surprised me is how few major players there actually _are_ in this space.
 
 One of the biggest is an app called C*ozi*, which has been around since 2005. The general commentary is that it feels dated. Cozi was acquired a few years back, and users appear to be pissed off that they started charging. Case in point are these [scathing trustpilot reviews](https://www.trustpilot.com/review/cozi.com). The app had been completely free since its inception.
 
-**_I_** would have been pissed off that _Cozi_ was harvesting and selling my family's data for all those years, so some random company could show me ads (and who knows what else), and now they were both charging me _and_ harvesting my data. But that's just me. **Remember, if you're not paying for the product, you _are_ the product.** (If you've had enough of that, here's [the cozi alternative, and how to move your family across](/from/cozi).) Or, in some cases, you're both. If that makes sense.
+**_I_** would have been pissed off that _Cozi_ was harvesting and selling my family's data for all those years, so some random company could show me ads (and who knows what else), and now they were both charging me _and_ harvesting my data. But that's just me. **Remember, if you're not paying for the product, you _are_ the product.** (If you've had enough of that, here's [the cozi alternative, and how to move your family across](https://beanies.family/from/cozi?utm_source=blog&utm_medium=post&utm_campaign=best-cozi-maple-alternatives-in-2026&utm_content=from-cozi).) Or, in some cases, you're both. If that makes sense.
 
 That being said, here is way more information than I ever cared to know about family and financial planning products. Interestingly, there aren't many that actually do both family _and_ financial planning (or do both well, I should say).
 
 You may like some of these more than beanies, and that's ok. Remember, this was written by AI, so this is the first time I'm seeing it, too.
+
+## The best Cozi alternatives in 2026, compared
 
 ### Cozi
 
@@ -57,7 +62,7 @@ You may like some of these more than beanies, and that's ok. Remember, this was 
 
 <div class="post-alert">
 
-**Heads up! Maple is shutting down on December 31, 2026, and deleting all user data.** If you liked what Maple did, [here's the best alternative for Maple users](/blog/maple-alternative), and how to move your family over before the deadline.
+**Heads up! Maple is shutting down on December 31, 2026, and deleting all user data.** If you liked what Maple did, [here's the best alternative for Maple users](https://beanies.family/blog/maple-alternative?utm_source=blog&utm_medium=post&utm_campaign=best-cozi-maple-alternatives-in-2026&utm_content=maple-alternative-post-2), and how to move your family over before the deadline.
 
 </div>
 
@@ -101,15 +106,15 @@ You may like some of these more than beanies, and that's ok. Remember, this was 
 
 ## What do all of these apps have in common?
 
-All of the above apps store your family's information on their servers. Some sell it, some don't (as of today), but you're [trusting a third party with your financial data](/guides/local-first-family-finance-planning-tools), family information, or personal details.
+All of the above apps store your family's information on their servers. Some sell it, some don't (as of today), but you're [trusting a third party with your financial data](https://beanies.family/guides/local-first-family-finance-planning-tools?utm_source=blog&utm_medium=post&utm_campaign=best-cozi-maple-alternatives-in-2026&utm_content=pillar-local-first-family-finance-planning-tools), family information, or personal details.
 
-**What sets beanies apart? Data ownership.**
+## What sets beanies apart? Data ownership.
 
-[**beanies.family**](/) is [local-first](/guides/local-first-family-finance-planning-tools), [encrypted](/guides/local-first-family-finance-planning-tools#end-to-end-encryption-explained-without-the-math), and your data stays with you. Your data lives in your Google Drive (or other storage location that you choose) as an encrypted .beanpod file - not on our servers, because we don't have any. It's got family planning, links your family with your finances, it's open-source, and it handles multi-currency natively.
+[**beanies.family**](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=best-cozi-maple-alternatives-in-2026&utm_content=homepage-2) is [local-first](https://beanies.family/guides/local-first-family-finance-planning-tools?utm_source=blog&utm_medium=post&utm_campaign=best-cozi-maple-alternatives-in-2026&utm_content=pillar-local-first-family-finance-planning-tools-2), [encrypted](https://beanies.family/guides/local-first-family-finance-planning-tools?utm_source=blog&utm_medium=post&utm_campaign=best-cozi-maple-alternatives-in-2026&utm_content=pillar-local-first-family-finance-planning-tools-3#end-to-end-encryption-explained-without-the-math), and your data stays with you. Your data lives in your Google Drive (or other storage location that you choose) as an encrypted .beanpod file - not on our servers, because we don't have any. It's got family planning, links your family with your finances, it's open-source, and it handles multi-currency natively.
 
 Is it as polished as YNAB or as feature-packed as FamilyWall? Probably not yet. But your data is yours. And that's something, at least.
 
-If you want to learn more about data ownership and local-first tools, [check out my guide on local-first software](/guides/local-first-family-finance-planning-tools), and what it means to be "local-first". It's super helpful to understand more about your data, and what happens to it when you sign up with most cloud software providers.
+If you want to learn more about data ownership and local-first tools, [check out my guide on local-first software](https://beanies.family/guides/local-first-family-finance-planning-tools?utm_source=blog&utm_medium=post&utm_campaign=best-cozi-maple-alternatives-in-2026&utm_content=pillar-local-first-family-finance-planning-tools-4), and what it means to be "local-first". It's super helpful to understand more about your data, and what happens to it when you sign up with most cloud software providers.
 
 Thanks AI. You saved the day.
 

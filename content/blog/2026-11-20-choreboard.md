@@ -1,11 +1,13 @@
 ---
 title: 'what makes a great family choreboard for kids?'
+seoTitle: 'a chore chart app for kids, with stars and rewards'
 slug: choreboard
 date: 2026-11-20
+updatedDate: 2026-12-07
 category: feature announcement
 coverEmoji: 🧹
 coverImage: /blog/choreboard-wall-celebration.webp
-excerpt: 'what makes a great family choreboard for kids? one that actually motivates them. chores by time of day, stars for every tick, and rewards they earn.'
+excerpt: 'what makes a great chore chart app for kids? one that actually motivates them: chores by time of day, stars for every tick, and rewards they earn.'
 subtitle: 'the beanies choreboard is now its own thing!'
 featured: false
 author: greg
@@ -24,11 +26,15 @@ That’s pretty much all there is to say, though if I stop here my _claude-bot_ 
 
 _beanies probably has the greatest humanoid bean-themed choreboard ever made, if i do say so myself_
 
+## Why most chore chart apps for kids don't stick
+
 In all seriousness, raising your kids to be better, more responsible human beings is one of the core challenges of parenthood. [A strong, reliable chores routine](https://beanies.family/guides/family-organization?utm_source=blog&utm_medium=post&utm_campaign=choreboard&utm_content=pillar-family-organization) is a great first step towards that goal. But how do we actually engage our kids to do their chores?
 
 Lots of apps have tried. There’s special lists, animations, points, rewards, and more, but if it’s not built in the right way, it simply doesn’t engage kids the way it should. Even beanies is not immune - I initially used lists as a substitute for a true choreboard. It technically worked, but it wasn’t as engaging as it could be. Chores are their own thing, and a properly done choreboard requires organization, structure, and a special something that’s hard to put your finger on (a flying bean, maybe?).
 
 Given that beanies.family already has the [beanie wall and digital calendar](https://beanies.family/blog/beanie-wall-for-your-whole-family?utm_source=blog&utm_medium=post&utm_campaign=choreboard&utm_content=beanie-wall-post), it has a perfect place to add a kids’ choreboard. The beanie wall is already situated in a place your family (and kids) frequent, and the family looks at it every day. In my house, the beanie wall sits right outside the kitchen, and the kids pass it every day on their way out the door as they’re complaining about not wanting to leave the house (which is a wholly separate issue that I don’t have a solution for. Yet.).
+
+## What can the beanies.family choreboard do?
 
 Anyway, as I mentioned earlier, talk is cheap - what can the _beanie choreboard_ actually do?!
 
@@ -42,7 +48,9 @@ There’s so much more to the new beanie wall choreboard than just a list of cho
 
 _the chores dashboard is your high level summary of chore progress for the week_
 
-You can even customize the number of stars for each chore, and with both weekly and special rewards that you create, there’s no limit to what your kids can earn. And yes - before you even ask - you can award bonus stars when they’re good, and take stars away when they’re bad (honestly - how else will those naughty buggers learn?).
+## Stars and rewards: a digital chore chart kids want to finish
+
+You can even customize the number of stars for each chore, and with both [weekly and special rewards](https://beanies.family/help/features/stars-and-rewards?utm_source=blog&utm_medium=post&utm_campaign=choreboard&utm_content=help-stars-and-rewards) that you create, there’s no limit to what your kids can earn. And yes - before you even ask - you can award bonus stars when they’re good, and take stars away when they’re bad (honestly - how else will those naughty buggers learn?).
 
 ![The Star Report: chores done by each child on each day of the week, stars and bonus stars, stars by week for the last five weeks, and each child's progress towards the special rewards.](/blog/choreboard-star-report-chores-done.webp 'wide')
 
@@ -58,7 +66,9 @@ In our house, the weekly reward is their allowance, and special rewards are thin
 
 _there’s nothing better than motivating your child with raw, irrefutable data. it’s beautiful._
 
-With all of its features, the [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=choreboard&utm_content=homepage-choreboard) choreboard may be the most functional, engaging, and effective choreboard for kids out there today (bean-themed or otherwise). And along with the choreboard, you get all the other great features of [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=choreboard&utm_content=homepage-features) as well!
+With all of its features, the [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=choreboard&utm_content=homepage-features) choreboard may be the most functional, engaging, and effective choreboard for kids out there today (bean-themed or otherwise). And along with the choreboard, you get all the other great features of [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=choreboard&utm_content=homepage-choreboard) as well!
+
+## How to get your kids' chore routine started
 
 So open up your beanpod (or <a href="https://app.beanies.family/create?utm_source=blog&utm_medium=post&utm_campaign=choreboard&utm_content=create-pod" target="_blank" rel="noopener" data-cta="CTA: Create Pod" data-cta-loc="blog-choreboard">create one</a> if you haven’t already) and get your kids’ chore routine down pat. Your kids will love the cool graphics and animations, and you’ll love actually knowing whether they’ve earned their allowance or not.
 
