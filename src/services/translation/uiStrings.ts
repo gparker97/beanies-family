@@ -597,7 +597,7 @@ const STRING_DEFS = {
   'milestone.field.title': { en: 'Title', beanie: 'title' },
   'milestone.field.date': { en: 'Date', beanie: 'date' },
   'milestone.field.description': { en: 'Description', beanie: 'description' },
-  'milestone.field.photos': { en: 'Photos', beanie: 'photos' },
+  'milestone.field.photos': { en: 'Photos & Files', beanie: 'photos & files' },
   'milestone.placeholder.title': {
     en: 'A few words to remember it by',
     beanie: 'a few words to remember it by',
@@ -609,10 +609,10 @@ const STRING_DEFS = {
   'milestone.familyPill': { en: 'Family', beanie: 'family' },
   'milestone.familyChip': { en: 'Family', beanie: 'family' },
   'milestone.unknownBean': { en: 'Unknown member', beanie: 'unknown bean' },
-  'milestone.addPhotos': { en: 'Add photos', beanie: 'add photos' },
+  'milestone.addPhotos': { en: 'Add photos or files', beanie: 'add photos or files' },
   'milestone.addPhotosHint': {
-    en: 'Pick a member first, then add photos any time.',
-    beanie: 'pick a bean first, then add photos any time.',
+    en: 'Pick a member first, then add photos or files any time.',
+    beanie: 'pick a bean first, then add photos or files any time.',
   },
   'milestone.group.firsts': { en: 'Firsts', beanie: 'firsts' },
   'milestone.group.achievements': { en: 'Achievements', beanie: 'achievements' },
@@ -909,10 +909,10 @@ const STRING_DEFS = {
   'recipes.field.ingredients': { en: 'Ingredients', beanie: 'ingredients' },
   'recipes.field.steps': { en: 'Preparation steps', beanie: 'preparation steps' },
   'recipes.field.notes': { en: 'Family notes', beanie: 'family notes' },
-  'recipes.field.photos': { en: 'Photos', beanie: 'photos' },
+  'recipes.field.photos': { en: 'Photos & Files', beanie: 'photos & files' },
   'recipes.photos.saveFirst': {
-    en: 'Add a recipe name above to attach photos',
-    beanie: 'add a recipe name above to attach photos',
+    en: 'Add a recipe name above to attach photos or files',
+    beanie: 'add a recipe name above to attach photos or files',
   },
   'medications.photos.saveFirst': {
     en: 'Fill in name, dose, and frequency to attach a photo',
@@ -14319,7 +14319,7 @@ const STRING_DEFS = {
   // The link-failed pair is surfaced when an upload succeeds but the entity
   // update that pins the photoId rejects — without this the photo silently
   // becomes a Drive orphan that the user can't see.
-  'photos.label': { en: 'Photos', beanie: 'photos' },
+  'photos.label': { en: 'Photos & Files', beanie: 'photos & files' },
   'photos.indicator.one': { en: '1 file attached', beanie: '1 file attached' },
   'photos.indicator.many': { en: '{n} files attached', beanie: '{n} files attached' },
   'photos.linkFailed.title': {
