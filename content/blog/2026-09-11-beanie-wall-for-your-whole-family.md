@@ -1,11 +1,13 @@
 ---
 title: 'behold: a beanie wall for your whole family'
+seoTitle: 'a skylight calendar alternative for the tablet you already own'
 slug: beanie-wall-for-your-whole-family
 date: 2026-09-11
+updatedDate: 2026-12-07
 category: feature announcement
 coverEmoji: 📺
 coverImage: /blog/beanie-wall-daily-view.webp
-excerpt: "my mom's kitchen calendar, my kids' chore board, and the old tablet that now runs both. the beanie wall is live - no new hardware, no subscription."
+excerpt: 'the beanie wall turns a spare ipad or tablet into a family wall calendar and chore board for kids. a skylight calendar alternative with no new hardware to buy.'
 subtitle: 'an alternative to skylight digital family calendar and chores board that works for all your beans, so you can stay one step ahead'
 featured: false
 author: greg
@@ -32,6 +34,8 @@ And by the way, while we’re taking this nice walk down memory lane, another fo
 
 I knew I could fudge some of them without my mom ever knowing, and I’d still get that glorious fistful of dollar bills (well, dollar _bill_), which I’d immediately shove into my pocket while jumping onto my bike to ride down to the Pill Box Drug on PV Boulevard to buy that crinkly brown paper bag full of Lemon Drops, Red Hots, Nerds, and Fun Dip. And to anybody who tells me that Fun Dip was just glorified colored sugar, come down here and say that to my face: I’ll fight ya. (Like Popeye, just let me mainline some Fun Dip first for strength.)
 
+## why a paper chore chart for kids never lasts
+
 A few weeks ago, we started the chores routine in our own house. As long as the boys finish their homework and chores every day for the week, they get their allowance. I did all this with full knowledge that I’d probably be outsmarted by my own kids.
 
 My oldest immediately ran to the printer to get a piece of paper, and wrote down his chore board:
@@ -44,13 +48,17 @@ The original chores paper is gone, but the kids still beg for their allowance ev
 
 The biggest problem is that I know, from my own personal experience, that kids are sneaky little weasels (albeit _cute_ sneaky little weasels). So how do I stay one step ahead of the game?
 
+## what is the beanie wall? a family wall calendar and chore board on a tablet
+
 The [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=beanie-wall-for-your-whole-family&utm_content=centerpiece) app is already the centerpiece of our family. Why not make it the centerpiece of our living room, and the arbiter of completed chores, too?
 
 Well we now have, if I do say so myself, one of the **coolest and most useful features I’ve ever built** for beanies.family: **_the beanie wall_**!
 
 Some apps, [like Skylight](https://beanies.family/from/skylight?utm_source=blog&utm_medium=post&utm_campaign=beanie-wall-for-your-whole-family&utm_content=switching-skylight), already do the living-room-digital-calendar-and-chores-board thing pretty well. I really wanted to offer my precious beanies a new and fantastic experience, and also one that wouldn’t cost you an arm and a leg (and another expensive hardware purchase).
 
-I thought it would be useful to combine the daily calendar, the chores board, and any and all important family info (travel plans, grocery lists, etc.) into a beautiful, supremely useful, and easy-to-use console that truly is the heart of our living room, while also re-using those old tablets that tend to accumulate in your house when you have multiple beanies who all love screens.
+I thought it would be useful to combine the daily calendar, the chores board, and any and all important family info (travel plans, grocery lists, etc.) into a beautiful, supremely useful, and easy-to-use console that truly is the heart of our living room, while also [re-using those old tablets](https://beanies.family/help/getting-started/set-up-the-beanie-wall?utm_source=blog&utm_medium=post&utm_campaign=beanie-wall-for-your-whole-family&utm_content=help-set-up-the-beanie-wall) that tend to accumulate in your house when you have multiple beanies who all love screens.
+
+## how is the beanie wall different from a skylight calendar?
 
 I also wanted to address some of the biggest (actual) complaints about the Skylight calendar we could find across the internet:
 
@@ -58,6 +66,8 @@ I also wanted to address some of the biggest (actual) complaints about the Skyli
 - **Expensive subscription?** Free while we’re in beta, and no hardware purchase required.
 - **Your data is private** - Your family data lives in your own encrypted file, not on our servers.
 - **You don’t even need wifi** (when wifi drops, as home wifi tends to do, the wall will simply resync the next time you connect)
+
+## what the beanie wall looks like on an old ipad or tablet
 
 The result? Well, let me show you. Here it is:
 
@@ -75,7 +85,9 @@ And how do I know my family loves it? Well, check out these (drama) beans.
 
 _members of the academy - for your consideration_
 
-Theatrics notwithstanding, the kids are actually neck-deep into their chore-checking routines now, and it really does seem like they finish their chores more proactively. Not only that, they ask me about upcoming events on the calendar, and run to me for their allowance as soon as their weekly chore board is complete. It’s like a beanie dream come true. Now, if only I could get them to start sharing their toys.
+## does a digital chore chart get kids to do their chores?
+
+Theatrics notwithstanding, the kids are actually neck-deep into their [chore-checking routines](https://beanies.family/blog/choreboard?utm_source=blog&utm_medium=post&utm_campaign=beanie-wall-for-your-whole-family&utm_content=choreboard-post) now, and it really does seem like they finish their chores more proactively. Not only that, they ask me about upcoming events on the calendar, and run to me for their allowance as soon as their weekly chore board is complete. It’s like a beanie dream come true. Now, if only I could get them to start sharing their toys.
 
 On my side, I can flip back in the app at any time to make sure they checked everything off. Of course, whether or not they really did that chore - that requires me to actually check their homework. Someday, I’ll make an app for that, too.
 
