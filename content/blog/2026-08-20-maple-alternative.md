@@ -1,12 +1,13 @@
 ---
 title: 'maple is shutting down, here’s what to do (and why it can’t happen to us)'
+seoTitle: 'maple app is shutting down: what to do before december 31'
 slug: maple-alternative
 date: 2026-08-20
 updatedDate: 2026-08-20
 category: review
 coverEmoji: 🍁
 coverImage: /blog/maple-alternative-hero.webp
-excerpt: 'maple shuts down on december 31, 2026 and deletes every account. here is how to get your family data out, and where to land next.'
+excerpt: 'the maple family app shuts down on december 31, 2026 and deletes every account. here is how to get your data out, and the maple alternative to move to.'
 subtitle: 'a (genuinely shocking) announcement that one of the largest (and most well funded) family apps is being retired. what are the alternatives?'
 featured: false
 author: greg
@@ -15,9 +16,11 @@ draft: false
 
 **📢 BREAKING NEWS 📢**
 
-The [Maple family app](/blog/best-cozi-maple-alternatives-in-2026), one of the biggest VC-backed names in the family organization technology arena (more affectionately known as "FamTech," a term I literally learned today, and instantly fell in love with) has announced that it's **shutting down**. It's over, Johnny. It's over.
+The [Maple family app](https://beanies.family/blog/best-cozi-maple-alternatives-in-2026?utm_source=blog&utm_medium=post&utm_campaign=maple-alternative&utm_content=best-cozi-maple-alternatives-in-2026-post), one of the biggest VC-backed names in the family organization technology arena (more affectionately known as "FamTech," a term I literally learned today, and instantly fell in love with) has announced that it's **shutting down**. It's over, Johnny. It's over.
 
 As of December 31, 2026, Maple is gone, and as per their shutdown announcement, every bit of user data goes with it.
+
+## Why is Maple shutting down?
 
 I was genuinely shocked by this news, because Maple had a serious pedigree: Strong founders (ex-Shopify execs), a slick product, and _actual_ money ($5M in seed funding). I considered them one of the main players in the _FamTech_ (I love that we have that term now) space.
 
@@ -31,7 +34,7 @@ _the facts, for those in a hurry. laid out in beanie form._
 
 <div class="post-alert">
 
-**Thinking of moving to beanies? The step-by-step lives here.** [The maple moving guide](/from/maple) has the deadline, a feature-by-feature comparison, and the three steps to get your family set up.
+**Thinking of moving to beanies? The step-by-step lives here.** [The maple moving guide](https://beanies.family/from/maple?utm_source=blog&utm_medium=post&utm_campaign=maple-alternative&utm_content=from-maple) has the deadline, a feature-by-feature comparison, and the three steps to get your family set up.
 
 </div>
 
@@ -44,7 +47,7 @@ Export your data ASAP, including your calendars, lists, notes, and whatever else
 
 ## Not for nothing, but hey - this is _exactly_ the thing I've been going on about
 
-Not to say I told you so (I would never do that), but I wrote a [whole guide about local-first apps](/guides/local-first-family-finance-planning-tools). One of the main reasons to choose local-first is this exact scenario - your favorite software company disappears, and poof! Your data goes with it.
+Not to say I told you so (I would never do that), but I wrote a [whole guide about local-first apps](https://beanies.family/guides/local-first-family-finance-planning-tools?utm_source=blog&utm_medium=post&utm_campaign=maple-alternative&utm_content=pillar-local-first-family-finance-planning-tools). One of the main reasons to choose local-first is this exact scenario - your favorite software company disappears, and poof! Your data goes with it.
 
 When your data lives on someone else's servers, your family's entire life, activities, schedules, notes, medications, and whatever other little details you spent your time painstakingly cultivating are a business decision away from being jettisoned to oblivion.
 
@@ -54,11 +57,13 @@ Now, here we are. Real families, real data, and a real deletion date on the hori
 
 From what I could tell (although I never truly used it in anger) Maple seemed like a genuinely nice family hub - a shared calendar, chores, grocery lists, meal plans, AI, and all that. Some of what beanies does was inspired by Maple. It's the stuff I also think is important to share the mental load, and keep a household from falling apart.
 
-Now, here comes the pitch, so get ready. You knew this was coming.
+Now, what should we use instead? You probably knew this was coming.
 
-beanies.family does _all_ that, but goes even further into areas Maple never touched - money, linking your family life with your financial life, accounts, budgets, goals, etc. Also, travel plans (bolstered by AI), lists, family data, allergies, medications, recipes. Even (coming soon) meal plans that can be shared with your family, and lots more. It's a secure, private place, where your whole family can gather and your data is yours.
+[beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=maple-alternative&utm_content=homepage) does _all_ that, but goes even further into areas Maple never touched - money, linking your family life with your financial life, accounts, budgets, goals, etc. Also, travel plans (bolstered by AI), lists, family data, allergies, medications, recipes. Even (coming soon) meal plans that can be shared with your family, and lots more. It's a secure, private place, where your whole family can gather and your data is yours.
 
-The real difference is where your data lives. Unlike Maple (and most family organization apps) beanies.family is local-first and fully encrypted, meaning your family's precious personal data lives on **_your storage_, _not mine_**. I can't read it, sell it, or lose it, because I never had it in the first place.
+The real difference is where your data lives. Unlike Maple (and most family organization apps) [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=maple-alternative&utm_content=homepage-2) is local-first and fully encrypted, meaning your family's precious personal data lives on **_your storage_, _not mine_**. I can't read it, sell it, or lose it, because I never had it in the first place.
+
+### Maple vs beanies.family, feature by feature
 
 Check out how we measure up:
 
@@ -84,15 +89,15 @@ And yeah, I know what you're all probably thinking: "greg, you're one cool dude,
 
 Ok, first of all, thanks for thinking I'm cool. And also, how _dare_ you? Like that would ever happen.
 
-But, second of all, yeah, that's kind of the whole point. Let's say I got hit by a bus tomorrow (by the way, why is the go-to IT metaphor for losing somebody always getting hit by a bus? A bit macabre, but sure, let's go with it). Anyway, let's say that I do, in fact, get clobbered by a speeding bus, my body careening across the highway, my bones crushed to a fine powder, bringing the life of an unassuming IT engineer to a violent end. Your data is _still_ not going anywhere. It was always yours. And you're invited to my funeral. There will be cake.
+But, second of all, yeah, that's kind of the whole point. Let's say I got hit by a bus tomorrow (by the way, why is the go-to IT metaphor for losing somebody always getting hit by a bus? A bit macabre, but sure, let's go with it). Anyway, let's say that I do, in fact, get clobbered by a speeding bus, my body careening across the highway, my bones crushed to a fine powder by a steady onslaught of incoming cars, bringing the life of an unassuming IT engineer to an abrupt and violent end. Your data is _still_ not going anywhere. It was always yours. And you're invited to my funeral. There will be cake.
 
 That's what local-first means, and it's what would have saved every Maple family from the scramble they're in now.
 
 ## So yeah, Maple families, you're welcome here.
 
-If you're lost and looking for somewhere to go, give [beanies.family](/) a shot. You're welcome here.
+If you're lost and looking for somewhere to go, give [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=maple-alternative&utm_content=homepage-3) a shot. You're welcome here.
 
-It takes roughly five minutes to set up, your data stays with you, and it's free to start (it's actually free altogether, [for now](/pricing), until some point at which it stops being economically feasible for me to continue burning a hole in my wallet by hosting it myself, and I start charging at the very least to cover my costs.)
+It takes roughly five minutes to set up, your data stays with you, and it's free to start (it's actually free altogether, [for now](https://beanies.family/pricing?utm_source=blog&utm_medium=post&utm_campaign=maple-alternative&utm_content=pricing-page), until some point at which it stops being economically feasible for me to continue burning a hole in my wallet by hosting it myself, and I start charging at the very least to cover my costs.)
 
 No deletion date, no acquisition surprises, and no ads for life. That's the beanies guarantee, which I made up just now. But it's true.
 
@@ -102,4 +107,4 @@ Speak soon my beans, and I'm looking forward to welcoming some lost Maple app so
 
 greg
 
-ps - if you're still not sure if beanies is right for you, have a chat with us (or me) on [discord](/discord).
+ps - if you're still not sure if beanies is right for you, have a chat with us (or me) on [discord](https://beanies.family/discord?utm_source=blog&utm_medium=post&utm_campaign=maple-alternative&utm_content=discord).

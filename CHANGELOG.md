@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ### Changed
 
-- Three older blog posts ("have your cake, and eat it too", "buy fruit" and "behold: a beanie wall for your whole family") now have section headings, clearer search titles and descriptions, and links to the matching help articles. The writing is unchanged.
+- Five older blog posts ("have your cake, and eat it too", "buy fruit", "behold: a beanie wall for your whole family", "keeping your calendars in sync" and "maple is shutting down") now have section headings, clearer search titles and descriptions, and links to the matching help articles. The writing is unchanged.
 
 ## 2026-12-06
 
