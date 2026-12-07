@@ -56,7 +56,7 @@ _Privacy aside (updated September 2026):_ beanies **never reads your events unle
 
 UPDATE! As of November 2026, your calendar (or one that is shared with you) can be added as a _view-only calendar_. A _view-only calendar_ is only accessed when you specifically give consent. Nothing is read otherwise.
 
-One correct to an earlier statement, thanks to my lovely _claude-bot_ - I said that reading only your busy/free status was a limitation of the scopes Google allows. That wasn't accurate, as our scope has always allowed the ability to read event content - not doing it was our choice, not Google's rule (and if you don't believe us, you can [check our code](https://github.com/gparker97/beanies-family/blob/main/src/services/calendar/providers/google/calendarAuth.ts)). The underlying privacy promise remains: we don't read your events unless you ask us to.
+One correction to an earlier statement, thanks to my lovely _claude-bot_ - I said that reading only your busy/free status was a limitation of the scopes Google allows. That wasn't accurate, as our scope has always allowed the ability to read event content - not doing it was our choice, not Google's rule (and if you don't believe us, you can [check our code](https://github.com/gparker97/beanies-family/blob/main/src/services/calendar/providers/google/calendarAuth.ts)). The underlying privacy promise remains: we don't read your events unless you ask us to.
 
 ![the beanies.family settings page showing the calendar box where you connect a google calendar](/blog/beanies-google-calendar-settings.webp)
 
