@@ -1,11 +1,13 @@
 ---
 title: "my dog's ear infection"
+seoTitle: 'a family medication tracker app (that works for pets too)'
 slug: dog-ear-infection
 date: 2026-05-29
+updatedDate: 2026-12-07
 category: use-case
 coverEmoji: 💊
 coverImage: /blog/neily-beanies-soda.jpg
-excerpt: 'We left the vet with 5 boxes of different medications, each given several times a day, in very specific ways, for several weeks. My wife and I both work full time. There was no way we were keeping track of all this without help.'
+excerpt: "a family medication tracker app for kids, parents and pets: what to give, how often, and a log of who gave each dose. it started with my dog's ear infection."
 subtitle: "keeping track of your family's (or your pet's) medications"
 featured: false
 author: greg
@@ -19,6 +21,8 @@ longAndShort:
 Time to get real - no more tired intros about how this post wasn't written by AI, because I suppose you all get it by now, and anyway, this new feature is _actually_ super cool and useful, and I don't want anything to distract from it.
 
 Not to mention, my claude-bot suspiciously told me that my AI-disavowing intros are getting boring, and I should stop writing them. But then I realized: that's exactly what I would say if _I_ were an AI robot. So ignore what I just said, I'm gonna keep doing them. Probably.
+
+## Five medications, three weeks, two working parents
 
 Last week, we took our dog to the vet. We have a toy poodle that gets long hair, and she'd been scratching around her ears a lot. After a short consultation (and a lot of little doggie wrangling), she was diagnosed with an ear infection. We left with 5 boxes of different medications, each of which must be given several times a day, in very specific ways, for several weeks.
 
@@ -40,6 +44,8 @@ My wife and I both work full time. I was already thinking about how we're gonna 
 
 As I walked out of the vet's office, rapidly forgetting everything I just heard, I was grateful that my wife took a video of that explanation. I just wasn't looking forward to watching it 3 times a day to remember what to do.
 
+## Is there an app to track your family's medications?
+
 So my glorious claude-bot and I built **_family medications_**.
 
 You can now (finally) keep track of your family's medications - for yourself, your children, and even your pets. Know what to give, when to give it, and how much. You can even store pictures of the medication bottle or label, just to be 100% sure we're using the right pills. Because we all have trouble reading those tiny labels sometimes.
@@ -48,11 +54,13 @@ You can now (finally) keep track of your family's medications - for yourself, yo
 
 _2 of the original beanies with our happy and fully healed doggie_
 
-To access family medications, simply open up your family pod (meet your beans) and tap any beanie (or pet beanie), and find the **medications** tab. You can even log doses, and view when your family members gave that last steroid pill to your doggy.
+To access [family medications](https://beanies.family/help/features/allergies-and-medications?utm_source=blog&utm_medium=post&utm_campaign=dog-ear-infection&utm_content=help-allergies-and-medications), simply open up your family pod (meet your beans) and tap any beanie (or pet beanie), and find the **medications** tab. You can even log doses, and view when your family members gave that last steroid pill to your doggy.
 
 ![the next time you have to quarter a pill and keep track of how many times a day you gave it to your dog, you'll thank me](/blog/beanies-medications-dog-ear-infection.webp)
 
 _the next time you have to quarter a pill and keep track of how many times a day you gave it to your dog, you'll thank me_
+
+## What the medication tracker keeps track of
 
 Family medications keeps track of all the important big (and small) details you need when helping your little beanies (or doggies) heal and get better:
 
@@ -68,7 +76,7 @@ Special notification reminders for when it's time to administer those all-import
 
 This was one of the most user-requested features, so please let me know if you think this is useful!
 
-📢 **Big Announcement - the [beanies.family](https://beanies.family/) community is on Discord!** 📢
+📢 **Big Announcement - the [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=dog-ear-infection&utm_content=homepage) community is on Discord!** 📢
 
 While we're at it, there's one more thing I'd like to announce: [**_we have a discord!_**](https://discord.com/invite/NE4grWzjxV)
 

@@ -1,11 +1,13 @@
 ---
 title: 'does family trip planning stress you out? me too'
+seoTitle: 'a family trip planner app for flights, hotels and plans'
 slug: travel-plans-intro
 date: 2026-04-10
+updatedDate: 2026-12-07
 category: travel
 coverEmoji: ✈️
 coverImage: /blog/travel-plans-screenshot.webp
-excerpt: "It's a Monday morning. You're at your desk, sipping coffee from your favorite mug. Out of nowhere, the floor begins to shake. A black hole envelops the floor..."
+excerpt: 'a family trip planner app for flights, hotels, activities and travel budgets, so planning the vacation stops being the stressful part. meet travel plans.'
 subtitle: 'caught in the scheduling your vacation vortex'
 featured: false
 author: greg
@@ -31,18 +33,22 @@ That’s right, you’re on holiday - yay!
 
 Does any of this feel familiar?
 
+## Why is planning a family vacation so stressful?
+
 For many of us, holidays are amazing, but they're also jarring. We're escaping the monotony of everyday life and finding ourselves in new, exciting, and unpredictable situations. Somehow, the break from routine resets our perspective and recharges our batteries. Vacations restore order to our lives. But the details, planning, and expense can destroy our sanity before our well-deserved holiday even starts.
 
 Flights, hotels, meals, activities, travel budgets, and the list goes on. What can beanies do to help reduce that burden, even a bit?
 
-Well, check out our newest feature: **travel plans**.
+## A family trip planner app: beanies.family travel plans
+
+Well, check out our newest feature: **[travel plans](https://beanies.family/help/features/travel-plans-and-vacations?utm_source=blog&utm_medium=post&utm_campaign=travel-plans-intro&utm_content=help-travel-plans-and-vacations)**.
 
 Build family (or personal - we're not judging) trips, collaborate on vacation ideas with your family, get helpful hints to improve or fix the gaps in your planning, and more. We even allow you to save pending or tentative plans with less than full detail. Because, if you're anything like me, you _never_ have the full detail until literally the last minute.
 
 ![a real, actual trip i took with my son. not a simulation.](/blog/travel-plans-screenshot.webp)
-_[a real, actual trip](/blog/japan-trip-with-my-son) i took with my son. not a simulation._
+_[a real, actual trip](https://beanies.family/blog/japan-trip-with-my-son?utm_source=blog&utm_medium=post&utm_campaign=travel-plans-intro&utm_content=japan-trip-with-my-son-post) i took with my son. not a simulation._
 
-If you're a UI nerd like me, you might notice that the **travel plans** section on [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=travel-plans-intro) is the only place where we depart from the beanies.family theme, and that's not a mistake (well, it was at first, but now it's not). Vacations are a departure from your norm, and we display them that way. Your travel plans are special - so seeing them in a shade of blue or green you've never seen before across the site is a feature, _not_ a bug (let it be known).
+If you're a UI nerd like me, you might notice that the **travel plans** section on [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=travel-plans-intro&utm_content=homepage) is the only place where we depart from the beanies.family theme, and that's not a mistake (well, it was at first, but now it's not). Vacations are a departure from your norm, and we display them that way. Your travel plans are special - so seeing them in a shade of blue or green you've never seen before across the site is a feature, _not_ a bug (let it be known).
 
 So check out **travel plans**, and the next time you're stressing out over planning for what is supposed to be your fun family outing, open up beanies.family, get your thoughts organized, and relax. Tentative plans, general ideas, un-booked flight segments - it's all good, just leave it here. We got you.
 

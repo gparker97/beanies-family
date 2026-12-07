@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ### Changed
 
-- Eleven older blog posts (the cake, buy fruit, beanie wall, google calendar, maple, widget, passwords, v1, AI, choreboard and cozi alternatives posts) now have section headings, clearer search titles and descriptions, and links to the matching help articles. The writing is unchanged.
+- Fourteen older blog posts (the cake, buy fruit, beanie wall, google calendar, maple, widget, passwords, v1, AI, choreboard, cozi alternatives, travel plans, medications and scrapbook posts) now have section headings, clearer search titles and descriptions, and links to the matching help articles. The writing is unchanged.
 
 ## 2026-12-06
 
