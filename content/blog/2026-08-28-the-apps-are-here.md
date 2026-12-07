@@ -1,7 +1,9 @@
 ---
 title: 'THE APPS ARE HERE'
+seoTitle: 'beanies.family is on the App Store and Google Play'
 slug: the-apps-are-here
 date: 2026-08-28
+updatedDate: 2026-12-07
 category: updates
 coverEmoji: 🥳
 coverImage: /blog/the-apps-are-here-badges.webp

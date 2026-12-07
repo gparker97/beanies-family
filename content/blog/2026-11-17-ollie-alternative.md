@@ -1,7 +1,9 @@
 ---
 title: "looking for an ollie or maple alternative? here's one that can't take your data with it"
+seoTitle: "ollie alternative: a family app that can't take your data with it"
 slug: ollie-alternative
 date: 2026-11-17
+updatedDate: 2026-12-07
 category: review
 coverEmoji: 💬
 coverImage: /blog/ollie-alternative-hero.webp
@@ -13,6 +15,8 @@ draft: false
 ---
 
 **📢 Announcement: Another family organization app bites the dust (not that we’re gloating or anything) 📢**
+
+## What happened to Ollie and Maple?
 
 Ollie, a family AI assistant that allowed you to text it like a person, [shut down on November 6](https://techcrunch.com/2026/10/30/ollie-a-privacy-focused-ai-assistant-is-shutting-down/). The announcement was only released a couple weeks ago, so families literally got _one week_ of notice before their data was _gonzo_. Not very thoughtful, although to be fair, these situations can be chaotic.
 

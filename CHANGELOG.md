@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ### Changed
 
-- Twenty older blog posts (from the cake post through to the meal planner, lists and v1 preparation posts) now have section headings, clearer search titles and descriptions, and links to the matching help articles. The writing is unchanged.
+- Twenty-three older blog posts (from the cake post through to the app store and ollie alternative posts) now have section headings, clearer search titles and descriptions, and links to the matching help articles. The writing is unchanged.
 
 ## 2026-12-06
 
