@@ -1,7 +1,9 @@
 ---
 title: 'mommy, what’s for dinner tonight?'
+seoTitle: 'a family meal planner app with an AI recipe reader'
 slug: mommy-whats-for-dinner-tonight
 date: 2026-09-04
+updatedDate: 2026-12-07
 category: use-case
 coverEmoji: 🍳
 coverImage: /blog/meal-planner-week-board.webp
@@ -18,6 +20,8 @@ longAndShort:
 
 Have you ever stopped in the middle of a busy day at the office, felt your tummy grumble a little bit, and wondered, “What’s for dinner?” Then you realized, in your utterly outstretched and overworked brain, that you’re the one who has to figure that out and cook it for the whole family? And as far as you can remember, there’s nothing in your fridge but mayonnaise and toothpaste?
 
+## A weekly meal plan is a way to share the mental load
+
 One of my favorite publications on Substack is [The Dad Mag](https://dadmag.substack.com/) by Jack Neary. For any busy parents out there, I suggest you read it. Lots of great tips and advice.
 
 Recently, Jack posted a short blog about how he prepares the meal plan for his family every Sunday and does food shopping in advance, as a way to help relieve his wife of some of the mental load (he also [interviewed me](https://dadmag.substack.com/p/vibe-coding-dad-of-three), but that’s another story).
@@ -26,7 +30,7 @@ To me, this is a perfect example of the type of habit that’s great to put into
 
 For those of us who work in corporate (or, really, any job), this type of responsibility split is probably second nature: a clear delegation of duties, repeatable habits, and a weekly cadence, with both partners onboard and in sync. It’s a recipe (forgive the pun, which was absolutely intended) for success.
 
-**Talking about the hero parent**
+## Talking about the hero parent
 
 Taking this further, in IT, there’s something called “hero syndrome”. A hero worker is a person who carries all the tribal knowledge, learned experience, and legacy information in his or her own head, and is the person everybody turns to when things go wrong. The hero worker is sometimes referred to as a “SPOF” (Single Point of Failure), and while we all love superheroes, it’s an IT anti-pattern.
 
@@ -36,7 +40,7 @@ Why do we allow one person to carry all the mental load at home, when we wouldn�
 
 In other words, Jack’s plan is a concrete example of how we can help “hero parents” [reduce their mental load](https://beanies.family/guides/family-organization?utm_source=blog&utm_medium=post&utm_campaign=mommy-whats-for-dinner-tonight&utm_content=pillar-family-organization), at least a little bit.
 
-**So, how do we actually implement Jack’s meal plan idea, and relieve your partner (or yourself) of some responsibility?**
+## So, how do we actually implement Jack’s meal plan idea, and relieve your partner (or yourself) of some responsibility?
 
 Jack’s post inspired me to take the meal planner concept off the shelf, wipe off the dust, and actually _build_ it. It took a few rounds of testing, trial and error, and review rounds, but I’m happy to finally introduce to you, hot off the (proverbial) press: the **_beanies meal planner_**!
 
@@ -52,9 +56,9 @@ Once the schedule is created, simply share it with your significant other, your 
 
 _does this mean the next time my kid asks me what’s for dinner, i can just tell him to read the fridge?_
 
-**So in summary**, beanies now has a fully featured meal planner, complete with drag and drop to easily create sumptuous weekly meal plans that can be duplicated and edited anytime, and a beautiful, exportable weekly meal plan summary. _How cool is that?!_
+**So in summary**, beanies now has a fully featured [meal planner](https://beanies.family/help/features/planning-your-familys-meals?utm_source=blog&utm_medium=post&utm_campaign=mommy-whats-for-dinner-tonight&utm_content=help-planning-your-familys-meals), complete with drag and drop to easily create sumptuous weekly meal plans that can be duplicated and edited anytime, and a beautiful, exportable weekly meal plan summary. _How cool is that?!_
 
-**Fine. Since that’s not enough, how about this: what good is a meal planner without an _AI-assisted recipe reader_?!**
+## Fine. Since that’s not enough, how about this: what good is a meal planner without an _AI-assisted recipe reader_?!
 
 Some of my favorite recipes are either on YouTube, bookmarked on my browser, or cut out Bon Appétit cooking magazine articles my mom has kept stored in the kitchen drawer since 1984 (the year of our lord).
 

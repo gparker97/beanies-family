@@ -1,10 +1,12 @@
 ---
 title: 'getting your beans in a row'
+seoTitle: 'shared family lists: recurring grocery lists and trip checklists'
 slug: getting-your-beans-in-a-row
 date: 2026-06-20
+updatedDate: 2026-12-07
 category: feature announcement
 coverImage: /blog/beanies-lists-daily-briefing.webp
-excerpt: "This feature wasn't actually my idea — it came from you. Introducing beanie lists: dedicated checklists for trips, recurring grocery runs that reset themselves, and every honey-do in between, surfaced right in your daily briefing."
+excerpt: 'beanie lists: shared family checklists for trips, a recurring grocery list that resets itself every week, and every honey-do in between, in your daily briefing.'
 subtitle: "this feature wasn't actually my idea"
 featured: false
 author: greg
@@ -39,11 +41,15 @@ There the ask, verbatim, from early beanie _Brian_ (names changed to protect the
 
 So it's not my story to tell, but what the hell, I'll tell it anyway.
 
-Introducing: **_beanie lists!_**
+## What are beanie lists, and how are they different from to-dos?
+
+Introducing: **_[beanie lists!](https://beanies.family/help/features/beanie-lists?utm_source=blog&utm_medium=post&utm_campaign=getting-your-beans-in-a-row&utm_content=help-beanie-lists)_**
 
 Some people (including me, at one point) may be asking: Don't we already have to-dos? Isn't a to-do list a list?
 
 You wouldn't be wrong. But it turns out, there's lots of different types of lists.
+
+## A shared checklist for a family trip
 
 In my family, we're preparing for an imminent trip to China. My wife is already there, and I'm literally (well, not _literally_, but just about) packing our stuff as I type this.
 
@@ -57,7 +63,7 @@ I'll answer that question for you: Yes, it would.
 
 _yes, this is useful. very useful._
 
-**That's great for one-off projects, but what about those regular, daily grind type chores that happen on a regular basis?**
+## That's great for one-off projects, but what about those regular, daily grind type chores that happen on a regular basis?
 
 Glad you asked.
 
@@ -71,11 +77,11 @@ Yes, it would.
 
 _a weekly recurring grocery list that resets itself every saturday, just like my sanity_
 
-**So, where can I find my lists?**
+## So, where can I find my lists?
 
 But wait a minute, I hear my little beans tweeting (do beans tweet?) - what good are lists if they're buried deep in the bowels of my app, hiding behind collapsed sidebars and multiple menus?
 
-That's true - if your lists don't surface at the right place and at the right time, they're not very useful - that's why they're front and center, as part of your [daily briefing](https://beanies.family/blog/buy-fruit).
+That's true - if your lists don't surface at the right place and at the right time, they're not very useful - that's why they're front and center, as part of your [daily briefing](https://beanies.family/blog/buy-fruit?utm_source=blog&utm_medium=post&utm_campaign=getting-your-beans-in-a-row&utm_content=buy-fruit-post).
 
 No really - it's true. Go ahead and try it out:
 
@@ -83,9 +89,11 @@ No really - it's true. Go ahead and try it out:
 
 _my daily briefing telling me for the fourth time this month that it's time to go to our favorite place in the world, the market._
 
+## Fair Play-inspired categories for every list
+
 Another thing we've added to _beanie lists_ is a set of [_Fair Play_](https://www.fairplaylife.com/)-inspired categories.
 
-You can set a category for each list, based on who has the responsibility for a certain type of activity. In an "at-some-point-in-the-future" release (meaning, if people ask for it), I'll even include the ability to add tags to lists and list items - such as conception, planning, execution, or anything else. So for those who follow the [_Fair Play_](https://www.fairplaylife.com/) system (which, by the way - I [_highly recommend_](https://beanies.family/guides/family-organization)), you can supercharge your [**family organization**](https://beanies.family/guides/family-organization) here by taking it to the next level.
+You can set a category for each list, based on who has the responsibility for a certain type of activity. In an "at-some-point-in-the-future" release (meaning, if people ask for it), I'll even include the ability to add tags to lists and list items - such as conception, planning, execution, or anything else. So for those who follow the [_Fair Play_](https://www.fairplaylife.com/) system (which, by the way - I [_highly recommend_](https://beanies.family/guides/family-organization?utm_source=blog&utm_medium=post&utm_campaign=getting-your-beans-in-a-row&utm_content=pillar-family-organization)), you can supercharge your [**family organization**](https://beanies.family/guides/family-organization?utm_source=blog&utm_medium=post&utm_campaign=getting-your-beans-in-a-row&utm_content=pillar-family-organization-2) here by taking it to the next level.
 
 One other thing - there may be a little animated surprise waiting for you when you complete a list!
 

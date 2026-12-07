@@ -1,11 +1,13 @@
 ---
 title: 'getting ready for the big day'
+seoTitle: 'beanies.family v1: what changed under the hood before launch'
 slug: getting-ready-for-v1
 date: 2026-10-09
+updatedDate: 2026-12-07
 category: stories
 coverEmoji: 🎉
 coverImage: /blog/getting-ready-for-v1-bear-steals-database.webp
-excerpt: 'v1 is nearly here. a look at the under-the-hood work getting beanies.family ready, and some good news: magic beans go from 10 to 25 a day, at no extra cost.'
+excerpt: 'the under-the-hood work that got beanies.family ready for v1: sync reliability, stronger encryption, and magic beans raised from 10 to 25 a day.'
 subtitle: 'as release day approaches, i come bearing good news'
 featured: false
 author: greg
@@ -21,7 +23,7 @@ The day is nearly upon us, my friends (and beans).
 
 I’m here again, in the wee hours of the morning, standing in front of my computer with a bleary-eyed gaze, maximizing my tokens at dawn. The issues list is dwindling. The beans are simmering in the saucepan, bubbly and aromatic, as, I suppose, beans are meant to be. The platform is starting to feel like it’s ready.
 
-**So, when is v1 actually coming out?**
+## So, when is v1 actually coming out?
 
 Provided everything goes to plan, v1 should be here around the middle of October. I know, _exciting times_!
 
@@ -39,7 +41,7 @@ Centralized cloud databases are amazing, and they make everything simple - they 
 
 In the meantime, I’ve been doing my best to respond to user feedback, but I’ve had to put some suggestions on the back burner while the focus is on prepping the platform for v1.
 
-**So tell me - what is this “under the hood” stuff you’re talking about?**
+## So tell me - what is this “under the hood” stuff you’re talking about?
 
 Well, here’s a list of some of the things we’ve released already (or are literally in the process of testing and releasing):
 
@@ -53,7 +55,7 @@ Well, here’s a list of some of the things we’ve released already (or are lit
 
 On top of everything, one of the biggest “under the hood” challenges has simply been (bean?) to implement pricing that can weave itself naturally into the app, while still preserving your privacy, and not impacting anything about how you use beanies.family. After some fairly exhaustive research (actually) into various provider options, I’ve decided that our payment provider will be Stripe, which is kind of like saying we did no research at all and just chose Stripe, which might also be a perfectly reasonable thing to do. Stripe is the industry standard, the market leader, and when it comes to billing, it’s a safe and secure option. It also works well internationally and covers all of our key use cases, so, here we are.
 
-**I’m a bit worried about that magic beans limit of 10 per day - what if I need more than that?**
+## I’m a bit worried about that magic beans limit of 10 per day - what if I need more than that?
 
 So for full disclosure: the above is actually a genuine question from me, because, well, I hit the limit. But I’m also happy that I can be in a position to come bearing **good news**: the _magic beans_ tier has been raised to [**_25 magic beans per day_**](https://beanies.family/pricing?utm_source=blog&utm_medium=post&utm_campaign=getting-ready-for-v1&utm_content=pricing-page), rather than 10! And it won’t cost you a dime (or even a bean) more.
 
