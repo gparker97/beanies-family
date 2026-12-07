@@ -1,7 +1,9 @@
 ---
 title: 'who owns what? a new way to do family responsibilities'
+seoTitle: 'who owns what: a fair play-inspired way to split household jobs'
 slug: who-owns-what
 date: 2026-11-13
+updatedDate: 2026-12-07
 category: feature announcement
 coverEmoji: 🃏
 coverImage: /blog/who-owns-what-collage.webp
@@ -45,7 +47,7 @@ _our family responsibilities live here now. and forever (or at least until the k
 
 There are roughly 80 different cards to own, all broken down into nine categories. That may seem like a lot, but the truth is that’s simply the reality of running a household. As Eve Rodsky put it in _Fair Play_, there’s a ton of sh*t to do, and there’s not really any way around that for a household with any amount of children.
 
-**The question is - how do we actually apply these concepts of family management and organization to our daily routine?**
+## The question is - how do we actually apply these concepts of family management and organization to our daily routine?
 
 I love when I ask myself questions, because I always know the answer.
 

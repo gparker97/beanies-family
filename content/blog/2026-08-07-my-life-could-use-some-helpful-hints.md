@@ -1,7 +1,9 @@
 ---
 title: 'my life could use some helpful hints'
+seoTitle: 'family reminders for what slips: visas, gifts and packing'
 slug: my-life-could-use-some-helpful-hints
 date: 2026-08-07
+updatedDate: 2026-12-07
 category: updates
 excerpt: 'I let my China visa lapse two weeks before a family trip. So beanies now nudges you about the things that always slip through the cracks: visas, gifts, packing.'
 coverImage: /blog/shanghai-disney-family.webp
@@ -27,17 +29,17 @@ As I frantically researched the web and prepared the novella-sized stack of docu
 
 Thankfully, things ended up working out - thanks to some expedited visa fees (and a "VIP service fee" to the China Visa Service Centre in Singapore, the purpose of which I still don't fully understand).
 
-But then the thought struck me again. What if - _**if**_ - we could actually have a family trip where we didn't forget anything (some of my loyal readers may remember the [Japan incident](https://beanies.family/blog/japan-trip-with-my-son))? Wouldn't that be _amazing_?
+But then the thought struck me again. What if - _**if**_ - we could actually have a family trip where we didn't forget anything (some of my loyal readers may remember the [Japan incident](https://beanies.family/blog/japan-trip-with-my-son?utm_source=blog&utm_medium=post&utm_campaign=my-life-could-use-some-helpful-hints&utm_content=japan-trip-with-my-son-post))? Wouldn't that be _amazing_?
 
 beanies says: yes, it would, and it would like to help.
 
-As you may know, we (why do I always say "we"?) recently introduced the [beanies lists](https://beanies.family/blog/getting-your-beans-in-a-row) feature, which allows you to create and attach any list of arbitrary things you'd like to remember for an existing travel plan or activity. That's all well and good, provided you know and can recall everything you need to do, and you're well-thought-out enough to list out every detail in advance. To those people: I envy you, I really do.
+As you may know, we (why do I always say "we"?) recently introduced the [beanies lists](https://beanies.family/blog/getting-your-beans-in-a-row?utm_source=blog&utm_medium=post&utm_campaign=my-life-could-use-some-helpful-hints&utm_content=getting-your-beans-in-a-row-post) feature, which allows you to create and attach any list of arbitrary things you'd like to remember for an existing travel plan or activity. That's all well and good, provided you know and can recall everything you need to do, and you're well-thought-out enough to list out every detail in advance. To those people: I envy you, I really do.
 
 For the rest of us, when it comes to those key things like visas, kid's packing, birthday gifts, and more that seem to _always_ [slip through the cracks](/guides/family-organization), there are now: _**helpful hints**_.
 
 ## How does it work?
 
-Schedule a travel plan on [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=helpful-hints), and you might notice something - a new section on your to-do list (and, subsequently, on your [family nook daily briefing](https://beanies.family/blog/buy-fruit) as well) called _helpful hints_.
+Schedule a travel plan on [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=my-life-could-use-some-helpful-hints&utm_content=homepage), and you might notice something - a new section on your to-do list (and, subsequently, on your [family nook daily briefing](https://beanies.family/blog/buy-fruit?utm_source=blog&utm_medium=post&utm_campaign=my-life-could-use-some-helpful-hints&utm_content=buy-fruit-post) as well) called _helpful hints_.
 
 _Helpful hints_ are those little things that seem to trigger, at least for me, constant anxiety and stress. Things like:
 

@@ -1,7 +1,9 @@
 ---
 title: 'your family travel plans now tell you when your flights change'
+seoTitle: 'flight change alerts for your family travel plans'
 slug: flight-change-alerts
 date: 2026-11-27
+updatedDate: 2026-12-07
 category: feature announcement
 coverEmoji: 🛫
 coverImage: /blog/flight-change-alert-card.webp
