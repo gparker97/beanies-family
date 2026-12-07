@@ -1,11 +1,13 @@
 ---
 title: 'passwords are so two-thousand and late'
+seoTitle: 'magic link login: a family app without passwords'
 slug: passwords-are-so-two-thousand-and-late
 date: 2026-10-02
+updatedDate: 2026-12-07
 category: use-case
 coverEmoji: 🔐
 coverImage: /blog/passwords-two-thousand-and-late-hero.webp
-excerpt: 'our helper got locked out and had forgotten her password. so i got rid of passwords. magic links, qr codes, a recovery kit and a family passphrase instead.'
+excerpt: 'our helper got locked out and had forgotten her password. so i got rid of passwords: magic link login, qr codes, a recovery kit and a family passphrase instead.'
 subtitle: 'signing in without logging you out'
 featured: false
 author: greg
@@ -30,9 +32,11 @@ For an app that's designed to hold just about all your important family data, fi
 
 Seriously though, for a [local-first app](https://beanies.family/guides/local-first-family-finance-planning-tools?utm_source=blog&utm_medium=post&utm_campaign=passwords-are-so-two-thousand-and-late&utm_content=pillar-local-first) that holds no sensitive information about you on servers - [not even your password](https://beanies.family/blog/have-your-cake-and-eat-it-too?utm_source=blog&utm_medium=post&utm_campaign=passwords-are-so-two-thousand-and-late&utm_content=privacy-explainer) - signing you in is actually a harder problem than you’d think. I’ve spent the better part of the month trying to make this easier for my beanies, while still preserving your security and privacy.
 
+## Why passwords are the wrong lock for a family app
+
 Passwords really are _so_ last year (or maybe even last **decade**, just like my _two-thousand-and-late_ reference. _Boom Boom Pow_, y’all.). They’re usually the first thing people try, and the first thing to break. Passwords can be hacked, forgotten, stolen from breaches, exfiltrated via social engineering, and more. Passwords are rarely the answer - yet for us, they were (for a while). Because when you have an encrypted file, and you have no server to hold data about you or your key, you need SOME way to unlock that file.
 
-The problem for [beanies.family](http://beanies.family/) was that a password got created once at pod creation time, then saved to your device and never used again. People could easily forget their sufficiently attack-proof 12-character passwords because they were never forced to use them. And what sends a person into a murderous rage faster than any other known annoyance in the universe? Being forced to type a password you haven’t used in 3 months because your login “expired”. I call it password-rage, and it’s a real thing. Just ask my wife.
+The problem for [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=passwords-are-so-two-thousand-and-late&utm_content=homepage) was that a password got created once at pod creation time, then saved to your device and never used again. People could easily forget their sufficiently attack-proof 12-character passwords because they were never forced to use them. And what sends a person into a murderous rage faster than any other known annoyance in the universe? Being forced to type a password you haven’t used in 3 months because your login “expired”. I call it password-rage, and it’s a real thing. Just ask my wife.
 
 ## The grace and beauty of beanie magic links
 
@@ -45,6 +49,8 @@ You may have noticed this new addition to the profile dropdown menu. And if you 
 _take note of this little item - it’s important. no, it really is._
 
 The upshot of all this: passwords are really gone (for new families). In its place: your helpful family member, and a simple PIN for good measure.
+
+### What is a magic link, and how does it work?
 
 Introducing: [_**beanie magic links and QR codes!**_](https://beanies.family/help/security/your-beanies-magic-link?utm_source=blog&utm_medium=post&utm_campaign=passwords-are-so-two-thousand-and-late&utm_content=help-magic-link)
 
