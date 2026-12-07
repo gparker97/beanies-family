@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-08
+
+### Changed
+
+- Phones on an app version older than 1.7.4 are now asked to update.
+- Word, Excel, text and other documents can be attached alongside photos and PDFs from the next release.
+
 ## 2026-12-07
 
 ### Changed

@@ -50,7 +50,7 @@ describe('SCALAR_READ_SINCE', () => {
 });
 
 /** The build that first reads every attachment kind. Never lower DOCUMENTS_READ_SINCE below it. */
-const FIRST_DOCUMENTS_READ_RELEASE = '1.8.0';
+const FIRST_DOCUMENTS_READ_RELEASE = '1.7.4';
 
 describe('DOCUMENTS_READ_SINCE', () => {
   it('is a comparable version', () => {

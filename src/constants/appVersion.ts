@@ -85,12 +85,13 @@ export const SCALAR_READ_SINCE = '1.0.3';
  * above this version (`utils/attachmentFilePolicy.ts`, via `floorVerdict`; fail closed). PDFs
  * are not gated: every older build already recognises a PDF and hides Replace for it.
  *
- * Release-order pointer: this names the release that ships the readers. It is set AHEAD of
- * `APP_VERSION` until that release; if it ships under a different version, set it equal to
- * `APP_VERSION` in the bump commit (runbook section 7). A value ahead of the shipped version
- * only keeps the gate closed for longer.
+ * Release-order pointer: 1.7.4 is the readers build (`7a399866` shipped in the 1.7.4 release
+ * on 2026-12-06). The constant was first set ahead to 1.8.0 before the release was known and
+ * brought back to 1.7.4 on 2026-12-08, when the floor was raised to 1.7.4. A build carrying
+ * this value writes documents once its persisted floor is at or above 1.7.4; a 1.7.4 build
+ * still carries 1.8.0 and keeps refusing them (it reads them fine).
  *
  * ⚠️ NEVER LOWER IT below the readers build: a floor below it would let a document land on a
  * fleet that still offers Replace photo on it. `__tests__/appVersion.test.ts` pins the lower bound.
  */
-export const DOCUMENTS_READ_SINCE = '1.8.0';
+export const DOCUMENTS_READ_SINCE = '1.7.4';
