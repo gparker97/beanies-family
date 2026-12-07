@@ -97,6 +97,10 @@ const tintStyle = [
 
 const modifiedDate = post.data.updatedDate ?? post.data.date;
 
+// The headline stays on the page; a post may carry a separate search title for
+// <title> and social cards (see `seoTitle` in content.config.ts).
+const pageTitle = `${post.data.seoTitle ?? post.data.title} — the beanstalk`;
+
 const blogPosting = {
   '@type': 'BlogPosting',
   headline: post.data.title,
@@ -113,11 +117,11 @@ const jsonLd = post.data.author === 'greg' ? [blogPosting, AUTHOR] : [blogPostin
 ---
 
 <BaseLayout
-  title={`${post.data.title} — the beanstalk`}
+  title={pageTitle}
   description={post.data.excerpt}
   canonicalPath={canonicalPath}
   ogImage={ogImageUrl}
-  ogImageAlt={`${post.data.title} — the beanstalk`}
+  ogImageAlt={pageTitle}
   ogType="article"
   publishedTime={post.data.date.toISOString()}
   author={post.data.author}

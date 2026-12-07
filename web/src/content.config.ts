@@ -43,6 +43,10 @@ const blog = defineCollection({
     coverImage: z.string().optional(),
     excerpt: z.string(),
     subtitle: z.string().optional(),
+    /** Optional search title: used for <title> and the social card title when the
+     *  headline is an idiom or a joke that nobody searches for. The headline on the
+     *  page, the breadcrumb and the BlogPosting headline keep `title`. */
+    seoTitle: z.string().min(1).optional(),
     featured: z.boolean().default(false),
     author: z.string().default('greg'),
     /** Optional. Set when a post has been substantively edited after publish.

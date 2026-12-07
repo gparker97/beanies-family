@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-07
+
+### Changed
+
+- The blog post "have your cake, and eat it too" now has real section headings, a clearer search title and description, and links to the security help articles. The writing is unchanged.
+
 ## 2026-12-06
 
 ### Added
