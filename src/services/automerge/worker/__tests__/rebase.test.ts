@@ -2266,6 +2266,13 @@ describe('Counter adjustments ride the fold ledger, not the baseline (#117 Phase
             events.push((plaintext as Uint8Array)[0] === 0x7b ? 'persist-snapshot' : 'persist-doc');
           vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
           const realTurn = () => new Promise((r) => setImmediate(r));
+          // Real work (decrypt, IndexedDB) takes however long the machine gives it, so wait on
+          // the clock, never on a count of turns: under a loaded full run 200 turns pass before
+          // the merge has even projected. Only setTimeout is faked; Date is real.
+          const until = async (done: () => boolean, ms: number) => {
+            const deadline = Date.now() + ms;
+            while (!done() && Date.now() < deadline) await realTurn();
+          };
           try {
             let settled = false;
             const merge = ap
@@ -2273,13 +2280,13 @@ describe('Counter adjustments ride the fold ledger, not the baseline (#117 Phase
               .finally(() => (settled = true));
             // Real I/O (decrypt, IndexedDB) only, no fake time: the document persist starts and
             // wedges, and the bound's timer is already armed.
-            for (let i = 0; i < 200 && !events.includes('persist-doc'); i++) await realTurn();
+            await until(() => events.includes('persist-doc'), 20_000);
             expect(events).toEqual(['projection', 'persist-doc']); // projection first
             await vi.advanceTimersByTimeAsync(4_999);
             for (let i = 0; i < 20; i++) await realTurn();
             expect(settled).toBe(false); // not before the bound
             await vi.advanceTimersByTimeAsync(1);
-            for (let i = 0; i < 20 && !settled; i++) await realTurn();
+            await until(() => settled, 5_000);
             expect(settled).toBe(true);
             expect(await merge).toMatchObject({
               action: 'rebased',
@@ -2291,7 +2298,7 @@ describe('Counter adjustments ride the fold ledger, not the baseline (#117 Phase
             changeHook.encryptGate = null;
             release();
           }
-        });
+        }, 30_000);
       });
 
       describe('a cache another tab already moved on (cacheAhead): level-only', () => {
