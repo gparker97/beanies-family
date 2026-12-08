@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 - Phones on an app version older than 1.7.4 are now asked to update.
 - Word, Excel, text and other documents can be attached alongside photos and PDFs from the next release.
 - The attachment sections on activities, milestones and recipes are now labelled "Photos & Files", since they take PDFs and documents as well as photos.
+- Search engines are now told when a blog post or guide is updated, so changes are picked up sooner.
 
 ## 2026-12-07
 

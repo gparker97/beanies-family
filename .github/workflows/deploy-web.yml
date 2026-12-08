@@ -1,7 +1,8 @@
 name: Deploy web (Astro marketing site)
 
 # Deploys the Astro marketing site to production. Builds, syncs to S3,
-# invalidates the apex CloudFront distribution, and pings IndexNow.
+# invalidates the apex CloudFront distribution, and pings IndexNow with the
+# pages that changed since the previous deploy.
 
 on:
   workflow_dispatch:
@@ -67,6 +68,17 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
+      - name: Snapshot the live sitemap
+        # Taken before the sync, so it is the PREVIOUS deploy's sitemap: the IndexNow step
+        # compares it with the new one and pings only the pages that are new or carry a new
+        # <lastmod>. A failed fetch only widens that ping to every dated page.
+        run: |
+          mkdir -p /tmp/live-sitemap
+          for f in $(cd web/dist && ls sitemap-*.xml); do
+            curl -sSf "https://beanies.family/$f" -o "/tmp/live-sitemap/$f" \
+              || echo "::warning::could not fetch the live $f; IndexNow will ping every dated page"
+          done
+
       - name: Deploy to S3
         run: |
           aws s3 sync web/dist/ s3://${{ vars.WEB_S3_BUCKET }} --delete
@@ -121,22 +133,40 @@ jobs:
           }
 
       - name: Ping IndexNow
+        # The hub pages always, plus every page that is new or has a new <lastmod> since the
+        # previous deploy (blog posts and guides carry one; see contentLastmod() in
+        # web/astro.config.mjs). Before 2026-12-08 only the four hub pages were sent, so an
+        # SEO pass over 26 posts never reached Bing or ChatGPT search.
         env:
           INDEXNOW_KEY: e7a3f2b1c9d4487895612d0a4f8b3e67
         run: |
-          curl -sS -X POST https://api.indexnow.org/indexnow \
-            -H "Content-Type: application/json" \
-            -d "$(cat <<EOF
-          {
-            "host": "beanies.family",
-            "key": "${INDEXNOW_KEY}",
-            "keyLocation": "https://beanies.family/${INDEXNOW_KEY}.txt",
-            "urlList": [
-              "https://beanies.family/",
-              "https://beanies.family/blog",
-              "https://beanies.family/help",
-              "https://beanies.family/sitemap-index.xml"
-            ]
-          }
+          python3 - <<'EOF' > /tmp/indexnow.json || { echo "::warning::IndexNow list failed; nothing pinged (non-fatal)"; exit 0; }
+          import glob, json, os, sys, xml.etree.ElementTree as ET
+          NS = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
+          def entries(pattern):
+              out = {}
+              for path in sorted(glob.glob(pattern)):
+                  try:
+                      root = ET.parse(path).getroot()
+                  except (OSError, ET.ParseError):
+                      continue
+                  for url in root.iter(NS + 'url'):
+                      out[url.findtext(NS + 'loc')] = url.findtext(NS + 'lastmod')
+              return out
+          new = entries('web/dist/sitemap-[0-9]*.xml')
+          old = entries('/tmp/live-sitemap/sitemap-[0-9]*.xml')
+          changed = sorted(u for u, lastmod in new.items() if lastmod and old.get(u) != lastmod)
+          hubs = ['https://beanies.family/', 'https://beanies.family/blog',
+                  'https://beanies.family/help', 'https://beanies.family/sitemap-index.xml']
+          key = os.environ['INDEXNOW_KEY']
+          print(json.dumps({'host': 'beanies.family', 'key': key,
+                            'keyLocation': f'https://beanies.family/{key}.txt',
+                            'urlList': hubs + [u for u in changed if u not in hubs]}))
+          for u in changed:
+              print('changed:', u, file=sys.stderr)
+          print(f'{len(changed)} changed page(s) of {len(new)} in the sitemap', file=sys.stderr)
           EOF
-          )" || echo "IndexNow ping failed (non-fatal)"
+          curl -sS -X POST https://api.indexnow.org/indexnow \
+            -H "Content-Type: application/json; charset=utf-8" \
+            --data @/tmp/indexnow.json -w "IndexNow HTTP %{http_code}\n" \
+            || echo "IndexNow ping failed (non-fatal)"

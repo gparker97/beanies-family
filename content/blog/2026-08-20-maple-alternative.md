@@ -3,7 +3,7 @@ title: 'maple is shutting down, here’s what to do (and why it can’t happen t
 seoTitle: 'maple app is shutting down: what to do before december 31'
 slug: maple-alternative
 date: 2026-08-20
-updatedDate: 2026-08-20
+updatedDate: 2026-12-07
 category: review
 coverEmoji: 🍁
 coverImage: /blog/maple-alternative-hero.webp

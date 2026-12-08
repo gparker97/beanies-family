@@ -11,6 +11,39 @@ import rehypeImageDims from './src/lib/rehype-image-dims.mjs';
 import rehypeTableWrap from './src/lib/rehype-table-wrap.mjs';
 import rehypeWideImages from './src/lib/rehype-wide-images.mjs';
 import assertCtaTagged from './src/lib/assert-cta-tagged.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+
+/**
+ * Sitemap <lastmod> per page, from content frontmatter: a blog post's updatedDate (else its
+ * date) and a guide's lastUpdated. Google uses lastmod only while it stays accurate, so a
+ * page with no real date (home, help, legal) gets none rather than the build time. The
+ * deploy's IndexNow step also reads these dates to ping only the pages that changed.
+ * Frontmatter is read with a regex because the config runs before content collections load.
+ */
+function contentLastmod() {
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  /** @type {Array<[dir: string, path: string, keys: string[]]>} */
+  const sources = [
+    ['blog', '/blog/', ['updatedDate', 'date']],
+    ['guides', '/guides/', ['lastUpdated']],
+  ];
+  for (const [dir, path, keys] of sources) {
+    const root = new URL(`../content/${dir}/`, import.meta.url);
+    for (const file of readdirSync(root)) {
+      if (!file.endsWith('.md')) continue;
+      const fm =
+        readFileSync(new URL(file, root), 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+      const get = (/** @type {string} */ k) =>
+        fm.match(new RegExp(`^${k}:\\s*['"]?([^'"\\r\\n]+?)['"]?\\s*$`, 'm'))?.[1];
+      const slug = get('slug');
+      const date = keys.map(get).find((d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? ''));
+      if (slug && date) out.set(`https://beanies.family${path}${slug}`, date);
+    }
+  }
+  return out;
+}
+const LASTMOD = contentLastmod();
 
 export default defineConfig({
   site: 'https://beanies.family',
@@ -84,6 +117,10 @@ export default defineConfig({
         !/^\/(unsubscribe|discord|musical|yt-musical|download|ios|android|review)(\.html|\/)?$/.test(
           new URL(page).pathname
         ),
+      serialize(item) {
+        const lastmod = LASTMOD.get(item.url.replace(/\/$/, ''));
+        return lastmod ? { ...item, lastmod } : item;
+      },
     }),
     // Fails the build if any link into the app lacks data-cta. See the file
     // header for why this is checked on built HTML rather than in lint.
