@@ -19,6 +19,8 @@ import { readFileSync, readdirSync } from 'node:fs';
  * page with no real date (home, help, legal) gets none rather than the build time. The
  * deploy's IndexNow step also reads these dates to ping only the pages that changed.
  * Frontmatter is read with a regex because the config runs before content collections load.
+ * The two fs reads are exempted from the security lint: their paths are the repo's own
+ * content folders and the files listed in them, at build time, never input.
  */
 function contentLastmod() {
   /** @type {Map<string, string>} */
@@ -30,14 +32,18 @@ function contentLastmod() {
   ];
   for (const [dir, path, keys] of sources) {
     const root = new URL(`../content/${dir}/`, import.meta.url);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- the repo's content folder
     for (const file of readdirSync(root)) {
       if (!file.endsWith('.md')) continue;
       const fm =
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- a file listed just above
         readFileSync(new URL(file, root), 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
-      const get = (/** @type {string} */ k) =>
-        fm.match(new RegExp(`^${k}:\\s*['"]?([^'"\\r\\n]+?)['"]?\\s*$`, 'm'))?.[1];
-      const slug = get('slug');
-      const date = keys.map(get).find((d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? ''));
+      /** @type {Map<string, string>} */
+      const fields = new Map();
+      for (const m of fm.matchAll(/^(\w+):\s*['"]?([^'"\r\n]+?)['"]?\s*$/gm))
+        fields.set(m[1], m[2]);
+      const slug = fields.get('slug');
+      const date = keys.map((k) => fields.get(k)).find((d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? ''));
       if (slug && date) out.set(`https://beanies.family${path}${slug}`, date);
     }
   }
