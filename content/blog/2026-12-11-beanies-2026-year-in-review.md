@@ -9,7 +9,7 @@ excerpt: "beanies.family's 2026 in review: every feature we shipped in year one,
 subtitle: "the greatest hits from our family organizer app's first year: calendar, chores, meals, travel, money and private AI"
 featured: false
 author: greg
-draft: false
+draft: true
 ---
 
 Well, my beanie friends, here we are. The end of another year. And what a crazy one it’s been.
