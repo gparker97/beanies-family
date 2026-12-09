@@ -53,6 +53,10 @@ on:
         description: 'Ship even though the build cannot share (app-group entitlement missing). ESCAPE HATCH for an unrelated urgent release — sharing and Universal Links will NOT work in it.'
         type: boolean
         default: false
+      flag_preview:
+        description: 'TESTFLIGHT ONLY: comma-separated feature flags to switch ON in this build (only ids in PREVIEWABLE_FLAGS, src/config/flagRegistry.ts; any other id fails the build). Ignored for appstore-*. Never attach a preview build to an App Store version.'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -189,6 +193,13 @@ jobs:
           # keyless free endpoints; adding the secret moves weather to the customer endpoints
           # with no code change. Ships in the bundle (quota exposure only).
           VITE_OPEN_METEO_API_KEY: ${{ secrets.OPEN_METEO_API_KEY }}
+          # Build-time flag preview (plan 2026-12-09, #160): switches opted-in flags ON in a
+          # TESTFLIGHT build only. The `destination` guard makes an appstore-* build empty
+          # whatever the input says; vite.config.ts fails the build on an id outside
+          # PREVIEWABLE_FLAGS. A tripwire in workflowEnvParity.test.ts pins this line and keeps
+          # it out of deploy.yml and both Android lanes. Never attach a preview build to an App
+          # Store version in App Store Connect (see scripts/deploy/mobile-release-guide.md).
+          VITE_FLAG_PREVIEW: ${{ inputs.destination == 'testflight' && inputs.flag_preview || '' }}
           VITE_BUILD_SHA: ${{ github.sha }}
 
       # A .swift file in ios/App/App/ is NOT compiled just because it is committed — the

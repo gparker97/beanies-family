@@ -30,5 +30,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(WidgetBridgePlugin())
         // Deliberately iOS-only: Android shows its own review card, so MainActivity.java has no counterpart.
         bridge?.registerPluginInstance(StoreReviewPlugin())
+        // Deliberately iOS-only: the Apple Calendar import reads EventKit, so MainActivity.java has no counterpart.
+        bridge?.registerPluginInstance(DeviceCalendarPlugin())
     }
 }

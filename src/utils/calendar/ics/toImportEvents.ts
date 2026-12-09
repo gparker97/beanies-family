@@ -264,6 +264,16 @@ interface Ctx {
   zoneCache: Map<string, string | null>;
 }
 
+/** One read's context. Shared by {@link toImportEvents} and {@link masterOccurrences} so the
+ *  two cannot read a zone differently. */
+function newCtx(homeZone: string, method?: string): Ctx {
+  return {
+    zone: isValidTimeZone(homeZone) ? homeZone : deviceTimeZone(),
+    methodCancel: (method ?? '').toUpperCase() === 'CANCEL',
+    zoneCache: new Map(),
+  };
+}
+
 /** `YYYY-MM-DD` when y/m/d is a real date within 1900-2100, else null. */
 function realYmd(y: number, m: number, d: number): string | null {
   if (y < MIN_YEAR || y > MAX_YEAR || m < 1 || m > 12 || d < 1) return null;
@@ -463,7 +473,7 @@ function eventTimes(
 // ---------------------------------------------------------------------------
 
 /** `YYYY-MM-DD` to the compact RRULE date form. */
-const compactYmd = (ymd: string): string => ymd.replace(/-/g, '');
+export const compactYmd = (ymd: string): string => ymd.replace(/-/g, '');
 
 /**
  * An UNTIL value as the home-zone date of the LAST occurrence it allows. A date value is
@@ -922,11 +932,7 @@ export async function toImportEvents(
   events: IcsEvent[],
   options: ToImportEventsOptions
 ): Promise<ImportEvent[]> {
-  const ctx: Ctx = {
-    zone: isValidTimeZone(options.homeZone) ? options.homeZone : deviceTimeZone(),
-    methodCancel: (options.method ?? '').toUpperCase() === 'CANCEL',
-    zoneCache: new Map(),
-  };
+  const ctx = newCtx(options.homeZone, options.method);
   const onSlice = options.onSlice;
   const total = events.length * 2;
   let done = 0;
@@ -967,6 +973,27 @@ export async function toImportEvents(
     if (onSlice) await onSlice(Math.min(done, total), total);
   }
   return top.map(finish);
+}
+
+/**
+ * The dates in `[fromYmd, toYmd]` (inclusive, `YYYY-MM-DD`) that a series MASTER's repeat rule
+ * generates, read through the very conversion {@link toImportEvents} applies (the yearly
+ * rewrite, UNTIL to a home-zone date, COUNT to an end date, the zone-date-shift refusal), so
+ * a caller can never expand a rule differently from the import. Null when that conversion
+ * leaves no supported rule (no repeat, a refusal, a canceled or unreadable master, or an
+ * edit). EXDATE is not applied. Synchronous and pure: the device-calendar adapter uses it to
+ * tell which occurrences EventKit left out.
+ */
+export function masterOccurrences(
+  ics: IcsEvent,
+  homeZone: string,
+  fromYmd: string,
+  toYmd: string
+): string[] | null {
+  const w = convertSafely(ics, newCtx(homeZone));
+  const { rule, startYmd, problem } = w.ev;
+  if (w.isEdit || problem || !rule || !startYmd) return null;
+  return occurrencesInRange(rule, startYmd, fromYmd, toYmd);
 }
 
 // ---------------------------------------------------------------------------

@@ -43,6 +43,39 @@ describe('ChoiceModal', () => {
     expect(w.emitted('select')?.[0]).toEqual(['b']);
   });
 
+  it('renders a disabled option as a non-interactive row that emits nothing', async () => {
+    const w = mountModal({
+      options: [
+        ...options,
+        {
+          id: 'c',
+          icon: 'phone',
+          label: 'Gamma',
+          description: 'only on the phone',
+          disabled: true,
+        },
+      ],
+    });
+    // Not a button: the two enabled options are the only buttons.
+    expect(optionButton(w, 'Gamma')).toBeUndefined();
+    expect(w.findAll('button').filter((b) => b.text().includes('Alpha'))).toHaveLength(1);
+    const row = w.find('[data-disabled="true"]');
+    expect(row.exists()).toBe(true);
+    expect(row.element.tagName).toBe('DIV');
+    expect(row.text()).toContain('Gamma');
+    expect(row.text()).toContain('only on the phone');
+    // No hover, no pointer; a non-interactive border in dark; readable ink, never an opacity.
+    expect(row.classes()).not.toContain('cursor-pointer');
+    expect(row.classes().some((c) => c.startsWith('hover:'))).toBe(false);
+    expect(row.classes()).toContain('dark:border-line');
+    for (const p of row.findAll('p')) {
+      expect(p.classes()).toContain('dark:text-ink-soft');
+      expect(p.classes().some((c) => c.startsWith('opacity-'))).toBe(false);
+    }
+    await row.trigger('click');
+    expect(w.emitted('select')).toBeUndefined();
+  });
+
   it('re-emits close when the underlying BaseModal closes', () => {
     const w = mountModal();
     w.findComponent(BaseModal).vm.$emit('close');

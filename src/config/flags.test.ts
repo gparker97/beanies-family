@@ -6,7 +6,7 @@ import {
   listFlags,
   type DevFlag,
 } from './flags';
-import { FLAG_IDS } from './flagRegistry';
+import { FLAG_IDS, parseFlagPreview } from './flagRegistry';
 import { COMMITTED_FLAGS } from './featureFlags.committed';
 
 // Pin committed state so these tests are deterministic no matter what the dev
@@ -23,6 +23,17 @@ vi.mock('./featureFlags.committed', () => ({
 const FLAG: DevFlag = 'aiPhotoExtract';
 const KEY = `beanies:flag:${FLAG}`;
 
+// `vi.restoreAllMocks()` does not undo a spy on happy-dom's `localStorage`, so a throwing
+// `getItem`/`setItem` would leak into every later test. Each storage spy is restored by hand.
+const storageSpies: { mockRestore(): void }[] = [];
+function spyOnStorage(method: 'getItem' | 'setItem'): void {
+  storageSpies.push(
+    vi.spyOn(localStorage, method).mockImplementation(() => {
+      throw new Error('storage disabled');
+    })
+  );
+}
+
 describe('config/flags', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -30,6 +41,7 @@ describe('config/flags', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    for (const spy of storageSpies.splice(0)) spy.mockRestore();
     vi.restoreAllMocks();
     localStorage.clear();
   });
@@ -76,9 +88,7 @@ describe('config/flags', () => {
   it('falls back to the env default and warns when localStorage.getItem throws', () => {
     vi.stubEnv('DEV', true);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
-      throw new Error('storage disabled');
-    });
+    spyOnStorage('getItem');
 
     expect(isFlagEnabled(FLAG)).toBe(true); // env default, no throw out of isFlagEnabled
     expect(warn).toHaveBeenCalled();
@@ -86,9 +96,7 @@ describe('config/flags', () => {
 
   it('setFlagOverride warns (no throw) when localStorage.setItem throws', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
-      throw new Error('storage disabled');
-    });
+    spyOnStorage('setItem');
     expect(() => setFlagOverride(FLAG, true)).not.toThrow();
     expect(warn).toHaveBeenCalled();
   });
@@ -107,5 +115,55 @@ describe('config/flags', () => {
       // specific true/false, so toggling a flag never breaks this test)
       expect(f.committed).toBe(COMMITTED_FLAGS[f.id] === true);
     }
+  });
+
+  describe('build-time preview (VITE_FLAG_PREVIEW)', () => {
+    const PREVIEWABLE: DevFlag = 'appleCalendarImport';
+    const PREVIEW_KEY = `beanies:flag:${PREVIEWABLE}`;
+
+    it('turns a previewable flag ON in production', () => {
+      vi.stubEnv('DEV', false);
+      expect(isFlagEnabled(PREVIEWABLE)).toBe(false); // committed off (mocked map lacks it)
+      vi.stubEnv('VITE_FLAG_PREVIEW', PREVIEWABLE);
+      expect(isFlagEnabled(PREVIEWABLE)).toBe(true);
+    });
+
+    it('never turns on a flag that has not opted in', () => {
+      vi.stubEnv('DEV', false);
+      vi.stubEnv('VITE_FLAG_PREVIEW', `${FLAG},${PREVIEWABLE}`);
+      expect(isFlagEnabled(FLAG)).toBe(false);
+      expect(isFlagEnabled(PREVIEWABLE)).toBe(true);
+    });
+
+    it('unset or empty means no preview', () => {
+      vi.stubEnv('DEV', false);
+      vi.stubEnv('VITE_FLAG_PREVIEW', '');
+      expect(isFlagEnabled(PREVIEWABLE)).toBe(false);
+      vi.stubEnv('VITE_FLAG_PREVIEW', ' , ');
+      expect(isFlagEnabled(PREVIEWABLE)).toBe(false);
+    });
+
+    it('reads the env at call time and tolerates spaces around ids', () => {
+      vi.stubEnv('DEV', false);
+      vi.stubEnv('VITE_FLAG_PREVIEW', ` ${PREVIEWABLE} ,`);
+      expect(isFlagEnabled(PREVIEWABLE)).toBe(true);
+      vi.stubEnv('VITE_FLAG_PREVIEW', '');
+      expect(isFlagEnabled(PREVIEWABLE)).toBe(false);
+    });
+
+    it('a per-browser override still wins over the preview', () => {
+      vi.stubEnv('DEV', false);
+      vi.stubEnv('VITE_FLAG_PREVIEW', PREVIEWABLE);
+      localStorage.setItem(PREVIEW_KEY, 'false');
+      expect(isFlagEnabled(PREVIEWABLE)).toBe(false);
+    });
+
+    it('parseFlagPreview splits the value into previewable and rejected ids', () => {
+      expect(parseFlagPreview(undefined)).toEqual({ flags: [], rejected: [] });
+      expect(parseFlagPreview(`${PREVIEWABLE}, podCompaction ,typo`)).toEqual({
+        flags: [PREVIEWABLE],
+        rejected: ['podCompaction', 'typo'],
+      });
+    });
   });
 });

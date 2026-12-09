@@ -146,6 +146,20 @@ export const FLAG_REGISTRY = [
     description:
       'Google Maps address suggestions in location fields, the picked-place map link, and Join Call / Open Link for links in an activity location. ON for everyone since 2026-11-19; the kill switch until it is retired on 2026-12-19.',
   },
+  {
+    // #160 (plan 2026-12-09-apple-calendar-device-import). Gates the "From Apple Calendar" row
+    // in the Import Events chooser and everything behind it: with this off, no Apple Calendar
+    // row shows anywhere and the calendar permission is never requested. The UI is iOS-only
+    // (web and Android show the row disabled with a pointer to the iPhone or iPad app), and
+    // only a real device can prove it, so a dev-build toggle tests very little.
+    // ⚠️ COMMITTED OFF until greg has run the device checklist on a TestFlight build cut with
+    // `flag_preview: appleCalendarImport` (PREVIEWABLE_FLAGS below). Turning it on is a
+    // separate, later commit, which also removes the id from PREVIEWABLE_FLAGS.
+    id: 'appleCalendarImport',
+    label: 'Apple Calendar import',
+    description:
+      'One-time import from the calendars on an iPhone or iPad (EventKit). iOS-only UI; committed off until the device checklist passes on TestFlight.',
+  },
 ] as const;
 
 /** Union of all known flag ids — derived from the registry (single source of truth). */
@@ -157,4 +171,43 @@ export const FLAG_IDS: readonly DevFlag[] = FLAG_REGISTRY.map((f) => f.id);
 /** Type guard: is an arbitrary string a known flag id? */
 export function isKnownFlag(id: string): id is DevFlag {
   return (FLAG_IDS as readonly string[]).includes(id);
+}
+
+/**
+ * Flags a TestFlight build may switch on at BUILD time through `VITE_FLAG_PREVIEW`
+ * (comma-separated ids; see `flags.ts` and the `flag_preview` input of
+ * `.github/workflows/mobile-ios-release.yml`). The Feature Flags card exists only in dev
+ * builds and no link reaches Settings inside the native app, so this is the one way to try a
+ * committed-off flag on a real iPhone.
+ *
+ * A flag must OPT IN here. Deliberately not a general per-device override in production: a
+ * preview of `podCompaction` would rewrite a real family's pod. A const list rather than a
+ * field on the registry tuple, which would widen its union type.
+ *
+ * EXIT: an id leaves this list in the commit that turns its flag on.
+ */
+export const PREVIEWABLE_FLAGS: readonly DevFlag[] = ['appleCalendarImport'];
+
+/** A `VITE_FLAG_PREVIEW` value split into the ids that may be previewed and the ones that may not. */
+export interface FlagPreview {
+  /** Ids in PREVIEWABLE_FLAGS: these are on. */
+  flags: DevFlag[];
+  /** Everything else named (an unknown id, a typo, a flag that has not opted in). The build
+   *  fails on any of these (`vite.config.ts`); at runtime they are ignored. */
+  rejected: string[];
+}
+
+/**
+ * Parse a `VITE_FLAG_PREVIEW` value. Unset or empty means no preview. Pure, so the app
+ * (`flags.ts`, read at call time) and the build guard (`vite.config.ts`) read it the same way.
+ */
+export function parseFlagPreview(raw: string | undefined): FlagPreview {
+  const preview: FlagPreview = { flags: [], rejected: [] };
+  for (const part of (raw ?? '').split(',')) {
+    const id = part.trim();
+    if (!id) continue;
+    if ((PREVIEWABLE_FLAGS as readonly string[]).includes(id)) preview.flags.push(id as DevFlag);
+    else preview.rejected.push(id);
+  }
+  return preview;
 }

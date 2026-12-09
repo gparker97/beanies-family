@@ -1,6 +1,6 @@
 /**
- * Chip tones for the import review lists (calendar import, statement import).
- * Each entry pairs a light ground + ink with its dark partner.
+ * Chip tones for the import review lists (calendar import, statement import), and the
+ * calendar import's notice slab. Each entry pairs a light ground + ink with its dark partner.
  *
  * ⚠️ The text colour is NOT the accent colour. Heritage Orange on its own 50-tint
  * measures 3.06:1, which fails AA for a 12px semibold chip; primary-700 on the
@@ -20,3 +20,12 @@ export const REVIEW_CHIP_TONES = {
 } as const;
 
 export type ReviewChipTone = keyof typeof REVIEW_CHIP_TONES;
+
+/**
+ * The calendar import's notice slab (the file and device-calendar imports): a message with a
+ * leading glyph. Heritage Orange tint and border, never red (CIG); the ink is Deep Slate in
+ * light and `ink` in dark, and the border lifts on dark. The tint custom property carries its
+ * own dark value.
+ */
+export const IMPORT_NOTICE_CLASS =
+  'border-primary-700 dark:border-accent-lift text-secondary-500 dark:text-ink flex items-start gap-2.5 rounded-2xl border bg-[var(--tint-orange-8)] p-3 text-sm leading-snug';

@@ -1,5 +1,5 @@
 import type { HelpArticle } from './types';
-import { ADDRESS_SUGGESTIONS_HELP_LIVE } from './liveFlags';
+import { ADDRESS_SUGGESTIONS_HELP_LIVE, APPLE_CALENDAR_IMPORT_HELP_LIVE } from './liveFlags';
 
 // View-only external calendars (#145). Published 2026-11-23, in the same change that
 // flipped the `viewOnlyCalendars` flag in `src/config/featureFlags.committed.ts` after
@@ -232,6 +232,122 @@ const ADDRESS_SUGGESTIONS_ARTICLE: HelpArticle = {
       items: [
         '<a href="/help/features/family-planner-and-activities">Family planner and activities</a>: where the location and link live',
         '<a href="/help/features/weather-on-the-wall-and-nook">Weather on the wall and Nook</a>: where the home town is set',
+      ],
+    },
+  ],
+};
+
+// Apple Calendar import on iPhone and iPad (#160). Gated by APPLE_CALENDAR_IMPORT_HELP_LIVE,
+// which follows the committed `appleCalendarImport` flag. The labels in <strong> are the
+// `en` values of `calendarDevice.*` in `uiStrings.ts`.
+const IMPORT_FROM_APPLE_CALENDAR_ARTICLE: HelpArticle = {
+  slug: 'import-from-apple-calendar',
+  category: 'features',
+  title: 'Import from Apple Calendar',
+  excerpt:
+    'On an iPhone or iPad, bring events across from the calendars on your device with one permission tap, review them first, and undo the import if you change your mind. No file needed.',
+  icon: '\u{1F4C5}',
+  readTime: 5,
+  updatedDate: '2026-12-09',
+  sections: [
+    {
+      type: 'paragraph',
+      content:
+        'If your family schedule lives in Apple Calendar, you should not have to retype it. On the beanies.family app for iPhone and iPad, you can read the calendars on your device, choose the events you want, and bring them across as ordinary activities. No file to export and no Mac needed.',
+    },
+    {
+      type: 'paragraph',
+      content:
+        'By the end of this guide you will have your chosen Apple Calendar events on your family calendar, and you will know exactly what beanies.family does and does not touch.',
+    },
+    { type: 'heading', content: 'Importing your events', level: 2, id: 'how-to-import' },
+    {
+      type: 'steps',
+      content: '',
+      items: [
+        'Open the beanies.family app on your iPhone or iPad',
+        'Go to <strong>Settings</strong> and open the <strong>Calendars</strong> card',
+        'Tap <strong>Import Events</strong>, then choose <strong>From Apple Calendar</strong>',
+        'Read the short note and tap <strong>Continue</strong>. iOS asks if beanies.family may read your calendars; tap to allow it',
+        'Choose the calendars you want (see below)',
+        'Pick how far back to look: <strong>3, 6, 9 or 12 months</strong> of past events. Upcoming events come in too, up to 24 months ahead',
+        'Review the list, then import the events you want',
+      ],
+    },
+    {
+      type: 'paragraph',
+      content:
+        'Only a family member who can manage the pod can import. Everyone in the family then sees the events. This import is only in the iPhone and iPad app. On the web or an Android phone, use <a href="/help/features/import-a-calendar-file">Import a Calendar File</a> instead.',
+    },
+    { type: 'heading', content: 'What the permission means', level: 2, id: 'permission' },
+    {
+      type: 'list',
+      content: '',
+      items: [
+        'beanies.family reads the calendars on your device so you can choose events from them.',
+        '<strong>Nothing in your calendar is changed.</strong> beanies.family never adds, edits or deletes anything in Apple Calendar.',
+        'Your events are read on your device and <strong>are never uploaded to beanies servers</strong>. Only the events you choose to import are saved, inside your family pod.',
+      ],
+    },
+    { type: 'heading', content: 'Choosing calendars', level: 2, id: 'choosing-calendars' },
+    {
+      type: 'list',
+      content: '',
+      items: [
+        'Your ordinary calendars, such as Home, Work and Family, start <strong>ticked</strong>.',
+        'Subscribed calendars, such as holidays or a sports team’s fixtures, start <strong>unticked</strong>. Tick one if you want its events too.',
+        'The built-in Birthdays calendar is not offered.',
+      ],
+    },
+    { type: 'heading', content: 'The review screen', level: 2, id: 'review' },
+    {
+      type: 'list',
+      content: '',
+      items: [
+        'Three counts sit at the top and work as filters: <strong>Will Import</strong>, <strong>Already Here</strong> and <strong>Can’t Import</strong>.',
+        'Events are grouped by month. Use the search box to find one, <strong>select all</strong> to tick everything shown, or tick events one by one.',
+        'beanies guesses a <strong>category</strong> for each event from its title. Tap the category on a row to change it.',
+        '<strong>Who are these for?</strong> starts as Everyone. Choose specific family members if the events belong to them.',
+        'Anything that cannot come across is listed under <strong>Can’t Import</strong> with the reason.',
+      ],
+    },
+    {
+      type: 'paragraph',
+      content:
+        'It is the same review screen as the calendar file import, so the details in <a href="/help/features/import-a-calendar-file#review">The review screen</a> and <a href="/help/features/import-a-calendar-file#what-comes-across">What comes across</a> apply here too.',
+    },
+    { type: 'heading', content: 'A one-time copy, not a sync', level: 2, id: 'one-time' },
+    {
+      type: 'callout',
+      content:
+        'This copies your events once. Changes you make in Apple Calendar later do not arrive in beanies.family, and changes in beanies.family do not go back to Apple Calendar. To pick up new events, run the import again. Events that are already here show under <strong>Already Here</strong>, so you never get second copies.',
+      title: 'Run it again any time',
+      icon: '\u{1F501}',
+    },
+    { type: 'heading', content: 'Removing an import', level: 2, id: 'remove' },
+    {
+      type: 'paragraph',
+      content:
+        'Changed your mind? Go to <strong>Settings → Calendars</strong>, open the import under <strong>Imported</strong> and tap <strong>Remove this import</strong>. It works just like removing a file import: see <a href="/help/features/import-a-calendar-file#remove">Removing an import</a>.',
+    },
+    {
+      type: 'heading',
+      content: 'Turning calendar access back on',
+      level: 2,
+      id: 'calendar-access',
+    },
+    {
+      type: 'paragraph',
+      content:
+        'If you tapped Don’t Allow, or chose a lower level of access, you can change it any time. Go to <strong>Settings › beanies.family › Calendars</strong> in iOS and choose <strong>Full Access</strong>. beanies.family needs full access because iOS only lets an app read events when it has it. iOS restarts the app when you change this setting, which is normal. Then open <strong>Import Events</strong> and choose <strong>From Apple Calendar</strong> again.',
+    },
+    { type: 'heading', content: 'What’s next?', level: 2, id: 'whats-next' },
+    {
+      type: 'list',
+      content: '',
+      items: [
+        '<a href="/help/features/import-a-calendar-file">Import a Calendar File</a>: for Outlook, TimeTree, Cozi and other apps',
+        '<a href="/help/features/import-your-google-calendar">Import your Google Calendar</a>: the one-time import straight from Google',
       ],
     },
   ],
@@ -3691,7 +3807,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
       'Bring your events across from Apple Calendar, Outlook, TimeTree, Cozi or any app that can save a calendar file, review them first, and undo the import if you change your mind.',
     icon: '\u{1F4C5}',
     readTime: 7,
-    updatedDate: '2026-12-03',
+    updatedDate: '2026-12-09',
     sections: [
       {
         type: 'paragraph',
@@ -3735,14 +3851,14 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
       {
         type: 'paragraph',
         content:
-          'Some repeats cannot be matched exactly, for example a pattern beanies has no way to describe. Those are listed under <strong>Can’t import</strong> with the reason, and you can choose to bring them in as <strong>one-time events</strong> on their original date instead. The button tells you how many will arrive.',
+          'Some repeats cannot be matched exactly, for example a pattern beanies has no way to describe. Those are listed under <strong>Can’t Import</strong> with the reason, and you can choose to bring them in as <strong>one-time events</strong> on their original date instead. The button tells you how many will arrive.',
       },
       { type: 'heading', content: 'The review screen', level: 2, id: 'review' },
       {
         type: 'list',
         content: '',
         items: [
-          'Three counts sit at the top and work as filters: <strong>Will import</strong>, <strong>Already in beanies</strong> and <strong>Can’t import</strong>.',
+          'Three counts sit at the top and work as filters: <strong>Will Import</strong>, <strong>Already Here</strong> and <strong>Can’t Import</strong>.',
           'Events are grouped by month. Use the search box to find one, <strong>select all</strong> to tick everything shown, or tick events one by one.',
           'beanies guesses a <strong>category</strong> for each event from its title. Tap the category on a row to change it. If it cannot tell, the event is filed under Other.',
           '<strong>Who are these for?</strong> starts as Everyone. Choose specific family members if the events belong to them.',
@@ -3751,7 +3867,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
       {
         type: 'callout',
         content:
-          'Importing the same file again adds nothing. Anything already in beanies, including events from the Google import, is shown under <strong>Already in beanies</strong> and cannot be picked twice.',
+          'Importing the same file again adds nothing. Anything already in beanies, including events from the Google import, is shown under <strong>Already Here</strong> and cannot be picked twice.',
         title: 'Safe to run twice',
         icon: '\u{1F501}',
       },
@@ -3805,6 +3921,15 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
         content:
           'Apple Calendar can only export a file from the <strong>Calendar app on a Mac</strong>. An iPhone, an iPad or iCloud.com cannot save a calendar file, so borrow a Mac that is signed in to the same Apple account.',
       },
+      ...(APPLE_CALENDAR_IMPORT_HELP_LIVE
+        ? [
+            {
+              type: 'paragraph' as const,
+              content:
+                'On an iPhone or iPad, the beanies.family app can read your Apple calendars directly, so no file is needed. See <a href="/help/features/import-from-apple-calendar">Import from Apple Calendar</a>.',
+            },
+          ]
+        : []),
       {
         type: 'steps',
         content: '',
@@ -4860,4 +4985,5 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
   },
   ...(VIEW_ANOTHER_CALENDAR_HELP_LIVE ? [VIEW_ANOTHER_CALENDAR_ARTICLE] : []),
   ...(ADDRESS_SUGGESTIONS_HELP_LIVE ? [ADDRESS_SUGGESTIONS_ARTICLE] : []),
+  ...(APPLE_CALENDAR_IMPORT_HELP_LIVE ? [IMPORT_FROM_APPLE_CALENDAR_ARTICLE] : []),
 ];

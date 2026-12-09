@@ -3,11 +3,13 @@ import { repoFile } from '@/test/repoFile';
 import { uuidFromParts } from '@/utils/uuidFromParts';
 import { eventTimesToActivityFields } from '../../activityEventBody';
 import { parseRecurrence } from '../../parseRrule';
-import { parseIcs } from '../parseIcs';
+import { occurrencesInRange } from '@/services/recurrence/recurrenceEngine';
+import { parseIcs, type IcsEvent } from '../parseIcs';
 import {
   applyRange,
   capText,
   ICAL_UID_ID_PREFIX,
+  masterOccurrences,
   stripHtml,
   toImportEvents,
   type ImportEvent,
@@ -966,5 +968,75 @@ describe('exporter-shaped fixtures, end to end', () => {
       endTime: '10:45',
     });
     expect(events.every((e) => e.problem === undefined)).toBe(true);
+  });
+});
+
+describe("masterOccurrences: the import's own expansion of one master", () => {
+  function icsOf(props: string[]): IcsEvent {
+    const parsed = parseIcs(calendar(vevent(props)), { maxEvents: 10 });
+    if (parsed.kind !== 'ok') throw new Error(`parse failed: ${parsed.error.kind}`);
+    return parsed.events[0]!;
+  }
+  const WEEKLY_NY = ['DTSTART;TZID=America/New_York:20270104T180000'];
+
+  it("returns the rule's dates inside the range, inclusive both ends", () => {
+    const ics = icsOf([...WEEKLY_NY, 'RRULE:FREQ=WEEKLY;BYDAY=MO']);
+    expect(masterOccurrences(ics, NY, '2027-01-11', '2027-02-01')).toEqual([
+      '2027-01-11',
+      '2027-01-18',
+      '2027-01-25',
+      '2027-02-01',
+    ]);
+  });
+
+  it('applies UNTIL as the import does: an instant before the start time ends the day before', () => {
+    const allows = icsOf([...WEEKLY_NY, 'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20270125T230000Z']);
+    const stops = icsOf([...WEEKLY_NY, 'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20270125T225900Z']);
+    expect(masterOccurrences(allows, NY, '2027-01-01', '2027-12-31')!.at(-1)).toBe('2027-01-25');
+    expect(masterOccurrences(stops, NY, '2027-01-01', '2027-12-31')!.at(-1)).toBe('2027-01-18');
+  });
+
+  it('applies COUNT, and ignores EXDATE', () => {
+    const ics = icsOf([
+      ...WEEKLY_NY,
+      'RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=3',
+      'EXDATE;TZID=America/New_York:20270111T180000',
+    ]);
+    expect(masterOccurrences(ics, NY, '2026-12-01', '2027-12-31')).toEqual([
+      '2027-01-04',
+      '2027-01-11',
+      '2027-01-18',
+    ]);
+  });
+
+  it('agrees with the rule and start toImportEvents gives the same master', async () => {
+    const props = [
+      'DTSTART;VALUE=DATE:20270314',
+      'RRULE:FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=14;UNTIL=20300314T000000Z',
+    ];
+    const ev = await readOne(props, 'Europe/Berlin');
+    expect(ev.rule).toBeDefined();
+    expect(masterOccurrences(icsOf(props), 'Europe/Berlin', '2026-01-01', '2031-01-01')).toEqual(
+      occurrencesInRange(ev.rule!, ev.startYmd!, '2026-01-01', '2031-01-01')
+    );
+  });
+
+  it.each([
+    ['a one-time event', ['DTSTART:20270104T180000Z']],
+    ['a rule the import refuses', [...WEEKLY_NY, 'RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1']],
+    ['two rules', [...WEEKLY_NY, 'RRULE:FREQ=WEEKLY;BYDAY=MO', 'RRULE:FREQ=WEEKLY;BYDAY=TU']],
+    ['an RDATE', [...WEEKLY_NY, 'RRULE:FREQ=WEEKLY;BYDAY=MO', 'RDATE:20270106']],
+    [
+      'a start whose own date differs from its home date',
+      ['DTSTART;TZID=Asia/Tokyo:20270105T080000', 'RRULE:FREQ=WEEKLY;BYDAY=TU'],
+    ],
+    ['a canceled master', [...WEEKLY_NY, 'RRULE:FREQ=WEEKLY;BYDAY=MO', 'STATUS:CANCELLED']],
+    [
+      'an edited occurrence',
+      [...WEEKLY_NY, 'RRULE:FREQ=WEEKLY;BYDAY=MO', 'RECURRENCE-ID:20270111'],
+    ],
+    ['no start', ['RRULE:FREQ=WEEKLY;BYDAY=MO']],
+  ])('is null for %s', (_label, props) => {
+    expect(masterOccurrences(icsOf(props), NY, '2026-12-01', '2027-12-31')).toBeNull();
   });
 });

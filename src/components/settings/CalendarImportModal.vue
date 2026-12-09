@@ -17,7 +17,9 @@ import { computed } from 'vue';
 import BeanieFormModal from '@/components/ui/BeanieFormModal.vue';
 import BaseButton from '@/components/ui/BaseButton.vue';
 import CalendarImportRow from '@/components/settings/CalendarImportRow.vue';
-import TickButton from '@/components/ui/TickButton.vue';
+import CalendarTickList, {
+  type CalendarTickItem,
+} from '@/components/settings/CalendarTickList.vue';
 import { useTranslation } from '@/composables/useTranslation';
 import { confirm } from '@/composables/useConfirm';
 import { showToast } from '@/composables/useToast';
@@ -33,6 +35,19 @@ const emit = defineEmits<{ close: [] }>();
 
 const { t } = useTranslation();
 const store = useCalendarImportStore();
+
+/** The calendar step's rows. A calendar beanies cannot read is listed but cannot be ticked. */
+const calendarItems = computed<CalendarTickItem[]>(() =>
+  store.calendars.map((cal) => {
+    const readable = store.isReadable(cal);
+    return {
+      id: cal.id,
+      label: cal.summary || t('calendarImport.choose.untitled'),
+      disabled: !readable,
+      note: readable ? undefined : t('calendarImport.choose.readOnly'),
+    };
+  })
+);
 
 /** Candidates grouped by their start date, preserving the store's date order. */
 const days = computed(() => groupByDay(store.candidates, (c) => c.draft.date));
@@ -167,40 +182,11 @@ async function onCommit(): Promise<void> {
         {{ t('calendarImport.choose.body') }}
       </p>
 
-      <ul class="dark:bg-surface-raised rounded-3xl bg-white p-2 shadow-[var(--card-shadow)]">
-        <li
-          v-for="cal in store.calendars"
-          :key="cal.id"
-          class="border-secondary-50 dark:border-line flex items-center gap-3 border-b px-2 py-3 last:border-b-0"
-        >
-          <TickButton
-            :selected="store.chosenCalendarIds.has(cal.id)"
-            :disabled="!store.isReadable(cal)"
-            :label="cal.summary || t('calendarImport.choose.untitled')"
-            @toggle="store.toggleCalendar(cal.id)"
-          />
-          <div class="min-w-0">
-            <!-- A fainter ink, never `opacity-*`: an opacity modifier on text is
-                 the CIG's fourth dark-mode trap. -->
-            <div
-              class="font-outfit truncate text-base font-semibold"
-              :class="
-                store.isReadable(cal)
-                  ? 'text-secondary-500 dark:text-ink'
-                  : 'text-secondary-400 dark:text-ink-faint'
-              "
-            >
-              {{ cal.summary || t('calendarImport.choose.untitled') }}
-            </div>
-            <div
-              v-if="!store.isReadable(cal)"
-              class="text-secondary-400 dark:text-ink-faint text-xs"
-            >
-              {{ t('calendarImport.choose.readOnly') }}
-            </div>
-          </div>
-        </li>
-      </ul>
+      <CalendarTickList
+        :items="calendarItems"
+        :selected="store.chosenCalendarIds"
+        @toggle="store.toggleCalendar"
+      />
 
       <p
         class="dark:bg-silk-lift/10 text-secondary-400 dark:text-ink-soft bg-sky-silk-50 mt-4 rounded-[18px] px-4 py-3 text-sm"

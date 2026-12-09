@@ -2,7 +2,8 @@
  * CalendarFileImportModal (plan 2026-12-03, section 7): a view over the calendar file import
  * store. The store is a reactive stand-in here (its own suite covers reading, planning and
  * committing); these tests pin what the person sees in each phase and which store action
- * each control calls, including a visible outcome for every `commit()` result.
+ * each control calls, including a visible outcome for every `commit()` result. The device
+ * source (plan 2026-12-09) swaps the choose step for a stubbed `DeviceCalendarChooser`.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { reactive, ref, nextTick } from 'vue';
@@ -90,6 +91,7 @@ function freshStore() {
     canCommit: false,
     open: vi.fn(),
     chooseFile: vi.fn(),
+    chooseDeviceCalendars: vi.fn(async () => 'ok' as string),
     setRange: vi.fn(),
     toggle: vi.fn(),
     toggleAll: vi.fn(),
@@ -130,15 +132,32 @@ function review() {
 
 enableAutoUnmount(afterEach);
 
-function mountModal() {
+/** The device chooser's stand-in: `read` hands back two calendars; `recheck` is exposed. */
+const chooserRecheck = vi.fn();
+const DEVICE_CALENDARS = [
+  { id: 'cal-1', title: 'Family', account: 'iCloud', accountKind: 'caldav', kind: 'normal' },
+  { id: 'cal-2', title: 'Kids', account: 'iCloud', accountKind: 'caldav', kind: 'normal' },
+];
+
+function mountModal(props: { source?: 'file' | 'device' } = {}) {
   return mount(CalendarFileImportModal, {
-    props: { open: true },
+    props: { open: true, ...props },
     global: {
       stubs: {
+        DeviceCalendarChooser: {
+          emits: ['read'],
+          setup(_: unknown, { expose }: { expose: (e: Record<string, unknown>) => void }) {
+            expose({ recheck: chooserRecheck });
+            return { DEVICE_CALENDARS };
+          },
+          template: `<div data-testid="chooser-stub">
+            <button class="chooser-read" @click="$emit('read', DEVICE_CALENDARS)" />
+          </div>`,
+        },
         BeanieFormModal: {
-          props: ['open', 'title', 'saveLabel', 'saveReady', 'isSubmitting'],
+          props: ['open', 'title', 'saveLabel', 'saveReady', 'isSubmitting', 'icon'],
           emits: ['close', 'save'],
-          template: `<div data-testid="modal" :data-title="title">
+          template: `<div data-testid="modal" :data-title="title" :data-icon="icon">
             <button data-testid="x" @click="$emit('close')" />
             <slot />
             <slot name="footer">
@@ -207,6 +226,13 @@ describe('CalendarFileImportModal: choosing a file', () => {
   it('starts a fresh import when it opens', () => {
     mountModal();
     expect(store.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the store for a file, with the file title and glyph, and no device chooser', () => {
+    const w = mountModal();
+    expect(store.open).toHaveBeenCalledWith('file');
+    expect(w.get('[data-testid="modal"]').attributes('data-icon')).toBe('📄');
+    expect(w.find('[data-testid="chooser-stub"]').exists()).toBe(false);
   });
 
   it('shows the drop zone, the choose button and the five how-to pills', async () => {
@@ -556,5 +582,84 @@ describe('CalendarFileImportModal: every commit result has a visible outcome', (
     expect(push).toHaveBeenCalledWith({ name: 'Activities' });
     expect(store.reset).toHaveBeenCalled();
     expect(w.emitted('update:open')).toEqual([[false]]);
+  });
+});
+
+describe('CalendarFileImportModal: from the calendars on this device', () => {
+  it('opens the store for the device, with its own title and glyph', () => {
+    const w = mountModal({ source: 'device' });
+    expect(store.open).toHaveBeenCalledWith('device');
+    expect(w.get('[data-testid="modal"]').attributes('data-title')).toBe('calendarDevice.title');
+    expect(w.get('[data-testid="modal"]').attributes('data-icon')).toBe('🗓️');
+  });
+
+  it('choosing shows the chooser in place of the drop zone, picker and how-to pills', () => {
+    const w = mountModal({ source: 'device' });
+    expect(w.get('[data-testid="chooser-stub"]').attributes('style') ?? '').not.toContain('none');
+    expect(w.find('[data-testid="calendar-file-drop"]').exists()).toBe(false);
+    expect(w.find('[data-testid="calendar-file-input"]').exists()).toBe(false);
+    expect(w.findAll('[data-testid^="calendar-file-howto-"]')).toHaveLength(0);
+    expect(w.find('[data-testid="calendar-file-cancel"]').exists()).toBe(true);
+  });
+
+  it.each([
+    'calendarDevice.error.tooMany',
+    'calendarDevice.error.unreadable',
+    'calendarDevice.empty',
+  ])('shows the store message %s in the slab above the chooser', (key) => {
+    store.message = { key };
+    const w = mountModal({ source: 'device' });
+    const slab = w.get('[data-testid="calendar-file-error"]');
+    expect(slab.text()).toContain(key);
+    expect(slab.text()).toContain('🗓️');
+    const html = w.html();
+    expect(html.indexOf('calendar-file-error')).toBeLessThan(html.indexOf('chooser-stub'));
+  });
+
+  it('Read Events hands the calendars to the store; a refused read asks the chooser to re-check', async () => {
+    const w = mountModal({ source: 'device' });
+    await w.get('.chooser-read').trigger('click');
+    await flushPromises();
+    expect(store.chooseDeviceCalendars).toHaveBeenCalledWith(DEVICE_CALENDARS);
+    expect(chooserRecheck).not.toHaveBeenCalled();
+
+    store.chooseDeviceCalendars.mockResolvedValueOnce('not-authorized');
+    await w.get('.chooser-read').trigger('click');
+    await flushPromises();
+    expect(chooserRecheck).toHaveBeenCalledTimes(1);
+
+    // A stale list (its calendars left the device) re-lists the same way.
+    store.chooseDeviceCalendars.mockResolvedValueOnce('stale');
+    await w.get('.chooser-read').trigger('click');
+    await flushPromises();
+    expect(chooserRecheck).toHaveBeenCalledTimes(2);
+
+    store.chooseDeviceCalendars.mockResolvedValueOnce('failed');
+    await w.get('.chooser-read').trigger('click');
+    await flushPromises();
+    expect(chooserRecheck).toHaveBeenCalledTimes(2);
+  });
+
+  it('reading says so without a progress bar, and keeps the chooser mounted but hidden', async () => {
+    const w = mountModal({ source: 'device' });
+    store.phase = 'reading';
+    await nextTick();
+    expect(w.text()).toContain('calendarDevice.reading');
+    expect(w.find('[data-testid="progress"]').exists()).toBe(false);
+    const chooser = w.find('[data-testid="chooser-stub"]');
+    expect(chooser.exists()).toBe(true);
+    expect(chooser.attributes('style')).toContain('display: none');
+  });
+
+  it('review is the shared review: no chooser shown, the calendars named like a file', () => {
+    review();
+    store.fileName = 'Family, Kids';
+    const w = mountModal({ source: 'device' });
+    expect(w.get('[data-testid="modal"]').attributes('data-title')).toBe(
+      'calendarFile.review.title'
+    );
+    expect(w.get('[data-testid="calendar-file-name"]').text()).toBe('Family, Kids');
+    expect(w.get('[data-testid="chooser-stub"]').attributes('style')).toContain('display: none');
+    expect(w.findAll('[data-testid^="calendar-file-row-"]')).toHaveLength(3);
   });
 });

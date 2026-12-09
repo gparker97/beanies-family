@@ -91,6 +91,24 @@ describe('CI client-env parity', () => {
     }
   });
 
+  /**
+   * The build-time flag preview (plan 2026-12-09, #160) switches committed-off flags on. It
+   * belongs to TestFlight builds only: on the web deploy it would ship an unfinished feature to
+   * every visitor, and on Android there is no flag it is for. The release-superset loop above
+   * cannot see a var that must be ABSENT, so pin it here, and pin the `destination` guard that
+   * keeps it out of an App Store build of the iOS lane.
+   */
+  it('only the iOS release lane carries the flag preview, and only for TestFlight', () => {
+    for (const lane of ['deploy.yml', 'mobile-android-release.yml', 'mobile-android-build.yml']) {
+      expect(viteVars(lane).has('VITE_FLAG_PREVIEW'), lane).toBe(false);
+    }
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed workflow dir, test-only
+    const ios = readFileSync(resolve(WORKFLOWS, 'mobile-ios-release.yml'), 'utf8');
+    const lines = ios.split('\n').filter((l) => /^\s*VITE_FLAG_PREVIEW:/.test(l));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("inputs.destination == 'testflight' &&");
+  });
+
   it('the shipped store builds wire the feedback webhook', () => {
     // Called out separately from the parity loop: feedback is fire-and-forget over
     // `no-cors` and persisted nowhere, so a missing URL is invisible at both ends.

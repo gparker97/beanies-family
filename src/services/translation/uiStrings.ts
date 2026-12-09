@@ -13247,9 +13247,9 @@ const STRING_DEFS = {
     beanie: "the file picker couldn't open. please try again.",
   },
   'calendarFile.error.generic': {
-    en: 'Something went wrong while getting your events ready. Nothing was saved. Please choose the file again.',
+    en: 'Something went wrong while getting your events ready. Nothing was saved. Please try again.',
     beanie:
-      'something went wrong while getting your events ready. nothing was saved. please choose the file again.',
+      'something went wrong while getting your events ready. nothing was saved. please try again.',
   },
   'calendarFile.error.tooMany': {
     en: "That's more than {max} events for one import. Choose a shorter look-back or untick some events.",
@@ -13267,13 +13267,13 @@ const STRING_DEFS = {
       "we couldn't check {calendar} for events that are already there, so nothing will be imported yet. try again, reconnect it, or disconnect it.",
   },
   'calendarFile.error.partial': {
-    en: '{saved} of {total} events saved. Choose the same file again to finish.',
-    beanie: '{saved} of {total} events saved. choose the same file again to finish.',
+    en: '{saved} of {total} events saved. Run the same import again to finish.',
+    beanie: '{saved} of {total} events saved. run the same import again to finish.',
   },
   'calendarFile.error.unverified': {
-    en: "Your events were saved but are taking a moment to show up. It's safe to import the same file again if any are missing.",
+    en: "Your events were saved but are taking a moment to show up. It's safe to run the same import again if any are missing.",
     beanie:
-      "your events were saved but are taking a moment to show up. it's safe to import the same file again if any are missing.",
+      "your events were saved but are taking a moment to show up. it's safe to run the same import again if any are missing.",
   },
   'calendarFile.reason.unsupportedRepeat': {
     en: "Repeats beanies.family Can't Follow",
@@ -13418,8 +13418,8 @@ const STRING_DEFS = {
     beanie: 'no events match your search.',
   },
   'calendarFile.review.noneToImport': {
-    en: "Nothing new to import. Everything in this file is already here or can't be imported.",
-    beanie: "nothing new to import. everything in this file is already here or can't be imported.",
+    en: "Nothing new to import. Every event is already here or can't be imported.",
+    beanie: "nothing new to import. every event is already here or can't be imported.",
   },
   'calendarFile.review.noneAlready': {
     en: 'None of these events are in beanies.family yet.',
@@ -13483,8 +13483,8 @@ const STRING_DEFS = {
       'for example "the last friday of every month". they can come in as one-time events on their first date.',
   },
   'calendarFile.reason.canceled.desc': {
-    en: 'The file marks them as canceled.',
-    beanie: 'the file marks them as canceled.',
+    en: 'Their calendar marks them as canceled.',
+    beanie: 'their calendar marks them as canceled.',
   },
   'calendarFile.reason.noStart.desc': {
     en: "The file doesn't say when they happen.",
@@ -13584,8 +13584,8 @@ const STRING_DEFS = {
     beanie: 'remove this import?',
   },
   'calendarFile.remove.message': {
-    en: 'Events from this file that nobody has changed since are deleted. Changed ones stay.',
-    beanie: 'events from this file that nobody has changed since are deleted. changed ones stay.',
+    en: 'Events from this import that nobody has changed since are deleted. Changed ones stay.',
+    beanie: 'events from this import that nobody has changed since are deleted. changed ones stay.',
   },
   'calendarFile.remove.detail.remove.one': {
     en: '1 event will be removed.',
@@ -13630,6 +13630,94 @@ const STRING_DEFS = {
   'calendarFile.remove.missing': {
     en: 'That import was already removed.',
     beanie: 'that import was already removed.',
+  },
+  // Apple Calendar import from the calendars on an iPhone or iPad (plan 2026-12-09, #160).
+  // Important surface: permission, settings and read failures keep their real nouns
+  // (calendar, events, permission, settings, device) in beanie mode and only drop case.
+  'calendarDevice.option.name': {
+    en: 'From Apple Calendar',
+    beanie: 'from apple calendar',
+  },
+  'calendarDevice.option.desc': {
+    en: 'Bring in events from the calendars on this iPhone or iPad.',
+    beanie: 'bring in events from the calendars on this iphone or ipad.',
+  },
+  // The one pointer sentence: the disabled chooser row on web and Android, and the
+  // "unavailable" state (an iPhone app running on a Mac). An expectation, never a failure.
+  'calendarDevice.pointer': {
+    en: 'Open beanies.family on your iPhone or iPad to import from Apple Calendar.',
+    beanie: 'open beanies.family on your iphone or ipad to import from apple calendar.',
+  },
+  'calendarDevice.title': {
+    en: 'Import from Apple Calendar',
+    beanie: 'import from apple calendar',
+  },
+  'calendarDevice.explainer': {
+    en: 'beanies.family will read the calendars on this device once, so you can choose which events to import. Nothing in your calendar is changed.',
+    beanie:
+      'beanies.family will read the calendars on this device once, so you can choose which events to import. nothing in your calendar is changed.',
+  },
+  'calendarDevice.choose.body': {
+    en: 'Choose the calendars to import events from.',
+    beanie: 'choose the calendars to import events from.',
+  },
+  'calendarDevice.choose.read': {
+    en: 'Read Events',
+    beanie: 'read events',
+  },
+  'calendarDevice.choose.subscribed': {
+    en: 'A subscribed calendar, so it starts unticked',
+    beanie: 'a subscribed calendar, so it starts unticked',
+  },
+  'calendarDevice.refused': {
+    en: "beanies.family doesn't have permission to read your calendars. You can turn it on in Settings.",
+    beanie:
+      "beanies.family doesn't have permission to read your calendars. you can turn it on in settings.",
+  },
+  'calendarDevice.writeOnly': {
+    en: 'beanies.family has permission to add events, but not to read them. You can choose Full Access in Settings.',
+    beanie:
+      'beanies.family has permission to add events, but not to read them. you can choose full access in settings.',
+  },
+  'calendarDevice.openSettings': {
+    en: 'Open Settings',
+    beanie: 'open settings',
+  },
+  'calendarDevice.noCalendars': {
+    en: 'There are no calendars on this device to import from.',
+    beanie: 'there are no calendars on this device to import from.',
+  },
+  'calendarDevice.empty': {
+    en: 'No events were found in these calendars for this period.',
+    beanie: 'no events were found in these calendars for this period.',
+  },
+  'calendarDevice.reading': {
+    en: 'Reading your calendars',
+    beanie: 'reading your calendars',
+  },
+  'calendarDevice.error.unreadable': {
+    en: "We couldn't read your calendars. Please try again.",
+    beanie: "we couldn't read your calendars. please try again.",
+  },
+  'calendarDevice.error.tooMany': {
+    en: "That's too many events to import at once. Choose fewer calendars and try again.",
+    beanie: "that's too many events to import at once. choose fewer calendars and try again.",
+  },
+  'calendarDevice.error.changed': {
+    en: 'The calendars on this device have changed. Check your choices and try again.',
+    beanie: 'the calendars on this device have changed. check your choices and try again.',
+  },
+  'calendarDevice.error.status': {
+    en: "We couldn't check calendar access on this device. Please try again.",
+    beanie: "we couldn't check calendar access on this device. please try again.",
+  },
+  'calendarDevice.settingsFailed.title': {
+    en: "Settings didn't open",
+    beanie: "settings didn't open",
+  },
+  'calendarDevice.settingsFailed.message': {
+    en: 'You can turn on calendar access in Settings › beanies.family › Calendars.',
+    beanie: 'you can turn on calendar access in settings › beanies.family › calendars.',
   },
   // The Beanie Lab — per-device opt-in to experimental/in-development features.
   'settings.beanieLab.title': { en: 'The Beanie Lab', beanie: 'the beanie lab' },

@@ -72,6 +72,10 @@ describe('uiStrings', () => {
       // Calendar file import (2026-12-03): file errors, the blocked check, partial saves and
       // removal keep "calendar", "events" and "file" in beanie mode.
       'calendarFile.',
+      // Apple Calendar import from the device (2026-12-09, #160): the permission prompt's
+      // explainer, a refused or write-only permission, the route to iOS Settings and read
+      // failures keep "calendar", "events", "permission", "settings" and "device".
+      'calendarDevice.',
       // Stars and rewards (#148): the refusals a parent acts on, every take-away string (what a
       // child reads when stars are taken away keeps its real nouns and only drops case), and the
       // two destructive confirms (removing a bonus entry, deleting a special reward).

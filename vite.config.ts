@@ -10,6 +10,7 @@ import { writeFile } from 'node:fs/promises';
 // `import.meta`) so importing them into the config graph is safe.
 import { applyFlagWrite } from './src/config/featureFlagWrite';
 import { COMMITTED_FLAGS } from './src/config/featureFlags.committed';
+import { PREVIEWABLE_FLAGS, parseFlagPreview } from './src/config/flagRegistry';
 
 /**
  * Fail an *official* production build that is missing an operational webhook.
@@ -46,6 +47,37 @@ function assertOfficialBuildEnv() {
           `[beanies] Official build is missing required env: ${missing.join(', ')}. ` +
             'These gate operational Slack alerting — shipping without them silently drops every ' +
             'notification. Set the matching GitHub secret/variable, then redeploy via "Deploy beanies PROD".'
+        );
+      }
+    },
+  };
+}
+
+/**
+ * Fail a build whose `VITE_FLAG_PREVIEW` names a flag that may not be previewed.
+ *
+ * The preview (`flags.ts`) switches opted-in flags on in one TestFlight build. At runtime an id
+ * outside PREVIEWABLE_FLAGS is simply ignored, so a typo would ship a build that looks
+ * identical to a normal one: invisible on a phone, and a whole TestFlight cycle lost. Throwing
+ * here turns it into a red CI step naming the bad id.
+ *
+ * Reads the RESOLVED env (`config.env`), not `process.env`: it holds exactly what
+ * `import.meta.env` will (the workflow's `env:` block and any `.env*` file), so the check and
+ * the runtime can never read two different values.
+ */
+function assertFlagPreviewEnv() {
+  return {
+    name: 'beanies:assert-flag-preview-env',
+    apply: 'build' as const,
+    configResolved(config: { env: Record<string, unknown> }) {
+      const raw = config.env.VITE_FLAG_PREVIEW;
+      const { rejected } = parseFlagPreview(typeof raw === 'string' ? raw : undefined);
+      if (rejected.length > 0) {
+        throw new Error(
+          `[beanies] VITE_FLAG_PREVIEW names flags that cannot be previewed: ${rejected.join(', ')}. ` +
+            `Previewable flags: ${PREVIEWABLE_FLAGS.join(', ') || '(none)'}. ` +
+            'A flag opts in through PREVIEWABLE_FLAGS in src/config/flagRegistry.ts. Fix the ' +
+            '`flag_preview` input of the iOS release workflow, then run it again.'
         );
       }
     },
@@ -220,6 +252,7 @@ export default defineConfig({
   },
   plugins: [
     assertOfficialBuildEnv(),
+    assertFlagPreviewEnv(),
     featureFlagWriterDev(),
     emitVersionJson(),
     wasm(),

@@ -182,9 +182,12 @@ console.log(
 const PLUGIN_HOST = 'ios/App/App/MainViewController.swift';
 const APP_TARGET_DIR = join(ROOT, 'ios/App/App');
 
-const appTargetPlugins = readdirSync(APP_TARGET_DIR)
+/** Every Swift file in the app target, read once (guards 3 and 5). */
+const appTargetSources = readdirSync(APP_TARGET_DIR)
   .filter((name) => name.endsWith('.swift'))
-  .map((name) => ({ name, text: readFileSync(join(APP_TARGET_DIR, name), 'utf8') }))
+  .map((name) => ({ name, text: readFileSync(join(APP_TARGET_DIR, name), 'utf8') }));
+
+const appTargetPlugins = appTargetSources
   // A plugin is a CAPPlugin subclass. AppDelegate and the bridge controller are not.
   .filter(({ text }) => /\bclass\s+(\w+)\s*:\s*CAPPlugin\b/.test(text))
   .map(({ text }) => /\bclass\s+(\w+)\s*:\s*CAPPlugin\b/.exec(text)[1]);
@@ -339,5 +342,52 @@ if (widgetResources.length > 0) {
 
   console.log(
     `\u2713 all ${widgetResources.length} ${WIDGET_TARGET} resource(s) are in its Resources build phase`
+  );
+}
+
+/**
+ * GUARD 5 - an app-target file that imports EventKit needs BOTH calendar usage strings (#160).
+ *
+ * The app targets iOS 15. iOS 17 and later read `NSCalendarsFullAccessUsageDescription`;
+ * iOS 15 and 16 read `NSCalendarsUsageDescription`. Without the key it reads, iOS 17 refuses
+ * the request on its own and never shows the prompt, and iOS 15 and 16 terminate the app the
+ * moment it asks. Neither shows in a simulator build or a test: the build is green and the
+ * first sign is the Apple Calendar import failing on a person's phone.
+ */
+const INFO_PLIST = 'ios/App/App/Info.plist';
+const CALENDAR_USAGE_KEYS = [
+  'NSCalendarsFullAccessUsageDescription',
+  'NSCalendarsUsageDescription',
+];
+
+const eventKitFiles = appTargetSources
+  .filter(({ text }) => /^\s*import\s+EventKit\b/m.test(text))
+  .map(({ name }) => name);
+
+if (eventKitFiles.length > 0) {
+  // Comments stripped first: a key named only inside an XML comment is not declared. A key
+  // counts only with a non-empty string value directly after it.
+  const plist = readFileSync(join(ROOT, INFO_PLIST), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  const missingKeys = CALENDAR_USAGE_KEYS.filter((key) => {
+    const value = new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`).exec(plist)?.[1];
+    return !value || !value.trim();
+  });
+
+  if (missingKeys.length > 0) {
+    console.error(
+      `\n\u2716 ${eventKitFiles.length} app-target file(s) import EventKit but ${INFO_PLIST}\n` +
+        `  is missing ${missingKeys.length} calendar usage string(s):\n` +
+        missingKeys.map((k) => `    ${k}`).join('\n') +
+        '\n  imported by:\n' +
+        eventKitFiles.map((f) => `    ios/App/App/${f}`).join('\n') +
+        '\n\nBoth are required while the app supports iOS 15 and 16. Without them iOS 17+ refuses\n' +
+        'calendar access without ever showing the prompt, and iOS 15 and 16 terminate the app\n' +
+        'when it asks. The build stays green either way. Add both keys with the same sentence.\n'
+    );
+    process.exit(1);
+  }
+
+  console.log(
+    `\u2713 ${INFO_PLIST.split('/').pop()} has both calendar usage strings for the ${eventKitFiles.length} file(s) that import EventKit`
   );
 }

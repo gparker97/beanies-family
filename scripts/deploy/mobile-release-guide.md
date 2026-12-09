@@ -74,6 +74,15 @@ the App Store for review. **Ask which destination:**
   `"default"` pseudo-locale instead uploads the note but leaves the version localization
   unpopulated, so `submit_for_review` fails with "missing attribute 'whatsNew'" (cost a
   build on the 0.9.13 submit). If a locale is ever added, add its key in the Fastfile.
+- **Flag preview (`flag_preview` input, TestFlight only).** Leave it blank for every normal
+  release. To try a committed-off feature on a real iPhone, pass its flag id (comma-separated
+  for several, for example `appleCalendarImport`): that TestFlight build has the flag on
+  for everyone who installs it. Only ids listed in `PREVIEWABLE_FLAGS`
+  (`src/config/flagRegistry.ts`) are accepted, and any other id fails the web build step
+  before anything is uploaded. The workflow passes the value only when `destination` is
+  `testflight`, so an `appstore-*` run never carries it, but nothing stops a manual
+  promotion in App Store Connect: **a preview TestFlight build must never be attached to an
+  App Store version.** Cut a fresh build without the input for the store.
 
 ### Android — Google Play (`MOBILE_ANDROID: yes`)
 

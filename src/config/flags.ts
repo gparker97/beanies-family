@@ -2,23 +2,34 @@
 // For features we want to build on `main` against PROD without exposing them to
 // users until they're ready.
 //
-// Read model (override → dev → committed):
+// Read model (override → preview → dev → committed):
 //   1. A per-browser localStorage override (`beanies:flag:<id>` = 'true'|'false')
 //      forces the flag for that one browser — the dev's local preview lever.
-//   2. Otherwise: ON in development (every flag is available while building on
+//   2. Otherwise, ON when the build named it in `VITE_FLAG_PREVIEW` (comma-separated)
+//      AND it has opted in through PREVIEWABLE_FLAGS (flagRegistry.ts). This is how a
+//      TestFlight build carries a committed-off flag onto a real iPhone; the iOS release
+//      workflow passes it only for `testflight`, and vite.config.ts fails the build on an id
+//      that has not opted in. A preview only ever turns a flag ON.
+//   3. Otherwise: ON in development (every flag is available while building on
 //      main), and in PRODUCTION the committed state in featureFlags.committed.ts
 //      (`true` = shipped to all prod users). The dev-only Feature Flags card in
 //      Settings is the source of truth for that committed prod state.
 //
-// `import.meta.env.DEV` is read imperatively at call time (so it is testable via
-// vi.stubEnv('DEV', …)); the committed map is a module-load import. Flag changes
-// take effect on the next page load — flip then RELOAD.
+// `import.meta.env.DEV` and `VITE_FLAG_PREVIEW` are read imperatively at call time
+// (so they are testable via vi.stubEnv); the committed map is a module-load import.
+// Flag changes take effect on the next page load — flip then RELOAD.
 //
 // All localStorage access is wrapped: storage can throw in private-mode /
 // hardened browsers. On failure we fall back to the default and warn — never a
 // silent failure, never a page crash.
 
-import { FLAG_REGISTRY, FLAG_IDS, isKnownFlag, type DevFlag } from './flagRegistry';
+import {
+  FLAG_REGISTRY,
+  FLAG_IDS,
+  isKnownFlag,
+  parseFlagPreview,
+  type DevFlag,
+} from './flagRegistry';
 import { COMMITTED_FLAGS } from './featureFlags.committed';
 
 export type { DevFlag };
@@ -64,13 +75,20 @@ function readOverride(flag: DevFlag): boolean | null {
   }
 }
 
+/** True when this build previews the flag (`VITE_FLAG_PREVIEW`, opted-in ids only). */
+function isPreviewed(flag: DevFlag): boolean {
+  return parseFlagPreview(import.meta.env.VITE_FLAG_PREVIEW).flags.includes(flag);
+}
+
 /**
- * True when the flag is enabled: a per-browser override wins; otherwise every
- * flag is on in development and only committed-true flags are on in production.
+ * True when the flag is enabled: a per-browser override wins; then a build-time
+ * preview turns an opted-in flag on; otherwise every flag is on in development and
+ * only committed-true flags are on in production.
  */
 export function isFlagEnabled(flag: DevFlag): boolean {
   const override = readOverride(flag);
   if (override !== null) return override;
+  if (isPreviewed(flag)) return true;
   return import.meta.env.DEV ? true : COMMITTED_FLAGS[flag] === true;
 }
 

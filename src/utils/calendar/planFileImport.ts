@@ -10,8 +10,10 @@
  * - **Already in beanies** (shown, never offered): the event's derived id is already an
  *   activity; or its UID's local part is an event id this pod pushed or linked
  *   (`beaniesEventIds`: the Google import's events and this pod's own pushes); or the remote
- *   event its UID matches already has a link. Two events sharing a UID in one file keep the
- *   first.
+ *   event its UID matches already has a link; or, as a second net for an event beanies pushed
+ *   whose UID did not survive the trip (plan 2026-12-09 section 5), its notes end with
+ *   beanies' own footer naming an activity in the pod. Two events sharing a UID in one file
+ *   keep the first.
  * - **Remote match, by UID only.** A candidate whose UID equals a connected calendar's event
  *   `uid` (a master: no `seriesId`, not canceled) is linked to that event, one
  *   link per connection that holds it, ALWAYS `origin: 'external'`: the file's copy is lossy,
@@ -47,6 +49,7 @@ import {
   remoteEventIdField,
   remoteEventIdOf,
 } from './linkOwnership';
+import { activityIdFromSyncedDescription } from './eventDescription';
 import { draftFromEvent } from './planImport';
 import type { ImportProblem, RangedImportEvent } from './ics/toImportEvents';
 
@@ -153,6 +156,9 @@ export interface FileImportPlan {
   duplicateUids: number;
   /** Candidates linked to an event already in a connected calendar. */
   matched: number;
+  /** Events recognised as already here ONLY by beanies' footer in their notes (none of the
+   *  id, UID or link tests matched): tells whether that second net earns its keep. */
+  ownByNotes: number;
 }
 
 function emptyCannot(): Record<ImportProblem, FileImportRow[]> {
@@ -318,6 +324,7 @@ export function planFileImport(input: PlanFileImportInput): FileImportPlan {
   let outOfRange = 0;
   let zoneGuessed = 0;
   let duplicateUids = 0;
+  let ownByNotes = 0;
   const seen = new Set<string>();
 
   /** The master draft, with the file import's own choices over the Google defaults. */
@@ -357,11 +364,15 @@ export function planFileImport(input: PlanFileImportInput): FileImportPlan {
       if (remote) matches.push({ connectionId, remote });
     }
 
-    const isHere =
+    const hereById =
       existing.has(ev.activityId) ||
       ownEventIds.has(uidLocalPart(ev.uid)) ||
       matches.some((m) => linkedGoogleIds.has(m.remote.id));
-    if (isHere) {
+    // Counted only when it alone decides, so the count says whether the net is needed.
+    const notesId = hereById ? null : activityIdFromSyncedDescription(ev.description);
+    const hereByNotes = notesId !== null && existing.has(notesId);
+    if (hereByNotes) ownByNotes += 1;
+    if (hereById || hereByNotes) {
       alreadyHere.push({
         key: ev.activityId,
         event: ev,
@@ -447,6 +458,7 @@ export function planFileImport(input: PlanFileImportInput): FileImportPlan {
     zoneGuessed,
     duplicateUids,
     matched: candidates.filter((c) => c.links.length > 0).length,
+    ownByNotes,
   };
 }
 

@@ -1,15 +1,24 @@
 <script setup lang="ts">
 /**
- * Import events from a calendar file (.ics), end to end in one modal (plan 2026-12-03,
- * section 7; approved mockup `external-calendars-and-file-import-2026-12-03.html`).
+ * Import events end to end in one modal, from a calendar file (.ics, plan 2026-12-03,
+ * section 7; approved mockup `external-calendars-and-file-import-2026-12-03.html`) or, with
+ * `source="device"`, from the calendars on this iPhone or iPad (Apple Calendar, plan
+ * 2026-12-09 section 6, #160). The source only changes how events are chosen and read; the
+ * review, importing and done phases are the same for both.
  *
- * A view over `calendarFileImportStore`: every phase, count, selection and message is the
- * store's; this file keeps only what is purely presentational (the filter tab, the search
- * text, which reason group is open, which row's category picker is open).
+ * A view over `calendarFileImportStore` (opened with this modal's `source`): every phase,
+ * count, selection and message is the store's; this file keeps only what is purely
+ * presentational (the filter tab, the search text, which reason group is open, which row's
+ * category picker is open). The title, reading line and glyph come from the source.
  *
- *   idle      choose a file: drop zone + button, "how do I get this file from..." pills,
- *             and the store's file message (Heritage Orange, never red) after a refusal
- *   reading   counting beans + the read's progress
+ *   idle      the store's message (Heritage Orange, never red) after a refusal, then either
+ *             choose a file (drop zone + button, "how do I get this file from..." pills) or
+ *             choose the device's calendars (`DeviceCalendarChooser`, which owns calendar
+ *             permission). The chooser stays mounted, hidden, while the read runs, so a
+ *             failed read returns to the person's own ticks, and a read refused for
+ *             permission can ask it to check again
+ *   reading   counting beans + the read's progress (a file only: the device read reports
+ *             none)
  *   checking  counting beans while each connected calendar is read once
  *   reviewing look-back, who, three count tabs that filter, select all + search, month
  *             groups paged 100 at a time, category chips, the Can't import reasons; or the
@@ -39,6 +48,7 @@ import TogglePillGroup from '@/components/ui/TogglePillGroup.vue';
 import CalendarImportRow, {
   type ImportRowDraft,
 } from '@/components/settings/CalendarImportRow.vue';
+import DeviceCalendarChooser from '@/components/settings/DeviceCalendarChooser.vue';
 import { useActivityCategoryLabel } from '@/composables/useActivityCategoryLabel';
 import { useExpandableList } from '@/composables/useExpandableList';
 import { useFileDrop } from '@/composables/useFileDrop';
@@ -52,8 +62,14 @@ import {
   MAX_IMPORT_ACTIVITIES,
   type LookBackMonths,
 } from '@/constants/calendarFileImport';
+import {
+  IMPORT_SOURCE_COPY,
+  IMPORT_SOURCE_GLYPH,
+  type ImportSource,
+} from '@/constants/calendarImportSource';
 import { PLANNER_ROUTE_NAME } from '@/constants/navigation';
-import { REVIEW_CHIP_TONES } from '@/constants/reviewChipTones';
+import { IMPORT_NOTICE_CLASS, REVIEW_CHIP_TONES } from '@/constants/reviewChipTones';
+import type { DeviceCalendarInfo } from '@/services/native/deviceCalendarPlugin';
 import { isNative } from '@/services/sync/capabilities';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 import { useCalendarFileImportStore } from '@/stores/calendarFileImportStore';
@@ -74,7 +90,14 @@ import { groupByDay } from '@/utils/groupByDay';
 import { HELP_PATHS, openHelpArticle } from '@/utils/helpLinks';
 import { isSearchQuery, matchesQuery } from '@/utils/keywordSuggest';
 
-const props = defineProps<{ open: boolean }>();
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    /** Where events come from: a calendar file, or the calendars on this device. */
+    source?: ImportSource;
+  }>(),
+  { source: 'file' }
+);
 const emit = defineEmits<{
   'update:open': [value: boolean];
   /** Run the drawer's Reconnect for the calendar the import could not check. */
@@ -94,14 +117,17 @@ const router = useRouter();
 /** Rows rendered per page of the review list. */
 const PAGE = 100;
 /** Decorative glyphs (not text, so not translated). */
-const FILE_GLYPH = '📄';
-const CALENDAR_GLYPH = '🗓️';
+const CALENDAR_GLYPH = IMPORT_SOURCE_GLYPH.device;
 const DONE_GLYPH = '🎉';
+
+/** The source's own words (title, reading line) and glyph (header and message slabs). */
+const copy = computed(() => IMPORT_SOURCE_COPY[props.source]);
+const glyph = computed(() => IMPORT_SOURCE_GLYPH[props.source]);
 
 watch(
   () => props.open,
   (isOpen) => {
-    if (isOpen) store.open();
+    if (isOpen) store.open(props.source);
   },
   { immediate: true }
 );
@@ -165,6 +191,18 @@ function openHowTo(anchor: string): void {
   openHelpArticle(HELP_PATHS.importCalendarFile, 'calendar-file-import', anchor);
 }
 
+// ── Choosing the device's calendars ──────────────────────────────────────────
+
+const chooser = ref<InstanceType<typeof DeviceCalendarChooser> | null>(null);
+
+/** Read Events: the store reads and plans; a read refused for permission (withdrawn since
+ *  the list was shown), or one whose calendars are no longer on the device, has the chooser
+ *  check again: it shows the way to Settings, or the calendars that are there now. */
+async function onReadDevice(calendars: DeviceCalendarInfo[]): Promise<void> {
+  const outcome = await store.chooseDeviceCalendars(calendars);
+  if (outcome === 'not-authorized' || outcome === 'stale') await chooser.value?.recheck();
+}
+
 // ── Messages ─────────────────────────────────────────────────────────────────
 
 const messageText = computed(() => {
@@ -189,7 +227,7 @@ const reviewNotices = computed(() => {
 const title = computed(() =>
   store.phase === 'reviewing' || store.phase === 'importing'
     ? t('calendarFile.review.title')
-    : t('calendarFile.title')
+    : t(copy.value.title)
 );
 
 const lookBackOptions = computed(() =>
@@ -503,9 +541,6 @@ const doneTitle = computed(() => {
     : fillTemplate(t('calendarFile.done.title.other'), { count: n });
 });
 
-/** Slab classes for a message: Heritage Orange tint, never red (CIG). */
-const NOTICE_CLASS =
-  'border-primary-700 dark:border-accent-lift text-secondary-500 dark:text-ink flex items-start gap-2.5 rounded-2xl border bg-[var(--tint-orange-8)] p-3 text-sm leading-snug';
 /** A card on the modal body: one step up the ladder from it. */
 const CARD_CLASS =
   'dark:bg-surface-raised dark:border-line rounded-2xl border border-[var(--tint-slate-10)] bg-white';
@@ -517,7 +552,7 @@ const LABEL_CLASS =
   <BeanieFormModal
     :open="open"
     :title="title"
-    :icon="FILE_GLYPH"
+    :icon="glyph"
     :save-label="store.phase === 'done' ? t('calendarFile.done.see') : importLabel"
     :save-ready="store.phase === 'done' || store.canCommit"
     :is-submitting="store.phase === 'importing'"
@@ -526,13 +561,30 @@ const LABEL_CLASS =
     @close="close"
     @save="onSave"
   >
-    <!-- ── Choose a file ─────────────────────────────────────────────────── -->
-    <template v-if="store.phase === 'idle'">
-      <p v-if="messageText" :class="NOTICE_CLASS" role="alert" data-testid="calendar-file-error">
-        <span aria-hidden="true">{{ FILE_GLYPH }}</span>
-        <span>{{ messageText }}</span>
-      </p>
+    <!-- ── Choose: the store's message, then the device's calendars or a file ── -->
+    <p
+      v-if="store.phase === 'idle' && messageText"
+      :class="IMPORT_NOTICE_CLASS"
+      role="alert"
+      data-testid="calendar-file-error"
+    >
+      <span aria-hidden="true">{{ glyph }}</span>
+      <span>{{ messageText }}</span>
+    </p>
 
+    <!-- `v-show`, not `v-if`, for the phase: the chooser owns calendar permission and the
+         person's ticks, which must survive the read (a failed read returns to them, and a
+         read refused for permission asks it to check again). Placed BEFORE the phase chain
+         so, hidden, it is never the body's last child (`space-y` would pad the end). -->
+    <DeviceCalendarChooser
+      v-if="props.source === 'device'"
+      v-show="store.phase === 'idle'"
+      ref="chooser"
+      @read="onReadDevice"
+    />
+
+    <!-- ── Choose a file ─────────────────────────────────────────────────── -->
+    <template v-if="store.phase === 'idle' && props.source === 'file'">
       <div
         class="rounded-3xl border-2 border-dashed px-4 py-6 text-center transition-colors sm:py-8"
         :class="
@@ -588,10 +640,11 @@ const LABEL_CLASS =
     >
       <BeanieSpinner size="lg" label />
       <p class="text-secondary-400 dark:text-ink-soft text-sm" aria-live="polite">
-        {{ store.phase === 'reading' ? t('calendarFile.reading') : t('calendarFile.checking') }}
+        {{ store.phase === 'reading' ? t(copy.reading) : t('calendarFile.checking') }}
       </p>
+      <!-- The device read is one native call that reports no progress. -->
       <ProgressBar
-        v-if="store.phase === 'reading'"
+        v-if="store.phase === 'reading' && props.source === 'file'"
         class="w-full max-w-xs"
         size="md"
         :percent="store.progress * 100"
@@ -646,11 +699,11 @@ const LABEL_CLASS =
       <!-- A connected calendar could not be checked: nothing is imported until it can be. -->
       <div
         v-if="store.blocked"
-        :class="NOTICE_CLASS"
+        :class="IMPORT_NOTICE_CLASS"
         role="alert"
         data-testid="calendar-file-blocked"
       >
-        <span aria-hidden="true">{{ FILE_GLYPH }}</span>
+        <span aria-hidden="true">{{ glyph }}</span>
         <div class="min-w-0 flex-1 space-y-2.5">
           <p>{{ messageText }}</p>
           <div class="flex flex-wrap gap-2">
@@ -686,11 +739,11 @@ const LABEL_CLASS =
       <p
         v-for="notice in reviewNotices"
         :key="notice"
-        :class="NOTICE_CLASS"
+        :class="IMPORT_NOTICE_CLASS"
         role="status"
         data-testid="calendar-file-notice"
       >
-        <span aria-hidden="true">{{ FILE_GLYPH }}</span>
+        <span aria-hidden="true">{{ glyph }}</span>
         <span>{{ notice }}</span>
       </p>
 

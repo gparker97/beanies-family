@@ -1,20 +1,30 @@
 /**
  * CalendarsActions: the two fixed footer buttons and the two pick-one dialogs.
  * ChoiceModal is stubbed to its options (it is a presentational list tested on its own).
+ * The Apple Calendar row depends on the `appleCalendarImport` flag and the platform, both
+ * stood in for here.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mount } from '@vue/test-utils';
 import CalendarsActions from '../CalendarsActions.vue';
 
 vi.mock('@/composables/useTranslation', () => ({
   useTranslation: () => ({ t: (k: string) => k }),
 }));
+const env = vi.hoisted(() => ({ apple: false, ios: false }));
+vi.mock('@/config/flags', () => ({
+  isFlagEnabled: (name: string) => name === 'appleCalendarImport' && env.apple,
+}));
+vi.mock('@/services/native/deviceCalendarPlugin', () => ({
+  isDeviceCalendarPlatform: () => env.ios,
+}));
 
 const ChoiceModal = {
   props: ['open', 'title', 'options'],
   emits: ['select', 'close'],
   template: `<div v-if="open" :data-testid="'choice-' + title">
-    <button v-for="o in options" :key="o.id" class="opt" :data-id="o.id" :data-mark="o.mark" :data-label="o.label" @click="$emit('select', o.id)" />
+    <button v-for="o in options" :key="o.id" class="opt" :data-id="o.id" :data-mark="o.mark" :data-icon="o.icon"
+      :data-label="o.label" :data-desc="o.description" :data-disabled="String(!!o.disabled)" @click="$emit('select', o.id)" />
     <slot name="footer" />
   </div>`,
 };
@@ -37,6 +47,11 @@ function mountActions(
 }
 
 describe('CalendarsActions', () => {
+  beforeEach(() => {
+    env.apple = false;
+    env.ios = false;
+  });
+
   it('shows Add a calendar (primary) and Import events', () => {
     const w = mountActions();
     expect(w.get('[data-testid="calendar-sync-connect"]').text()).toBe('calendars.action.add');
@@ -103,5 +118,58 @@ describe('CalendarsActions', () => {
     await w.get('[data-testid="calendar-sync-import-events"]').trigger('click');
     expect(w.emitted('import-file')).toHaveLength(1);
     expect(w.find('.opt').exists()).toBe(false);
+  });
+});
+
+describe('CalendarsActions: Apple Calendar', () => {
+  beforeEach(() => {
+    env.apple = true;
+    env.ios = false;
+  });
+
+  const ids = (w: ReturnType<typeof mountActions>) =>
+    w.findAll('.opt').map((r) => r.attributes('data-id'));
+
+  it('flag off: no Apple Calendar row, even on iOS', async () => {
+    env.apple = false;
+    env.ios = true;
+    const w = mountActions();
+    await w.get('[data-testid="calendar-sync-import-events"]').trigger('click');
+    expect(ids(w)).toEqual(['file', 'connect-first']);
+  });
+
+  it('on iOS the row follows the file row and emits import-device', async () => {
+    env.ios = true;
+    const w = mountActions({ googleCalendars: [{ id: 'c1', name: 'Family' }] });
+    await w.get('[data-testid="calendar-sync-import-events"]').trigger('click');
+    expect(ids(w)).toEqual(['file', 'apple-device', 'remote:c1']);
+    const row = w.get('.opt[data-id="apple-device"]');
+    expect(row.attributes('data-label')).toBe('calendarDevice.option.name');
+    expect(row.attributes('data-desc')).toBe('calendarDevice.option.desc');
+    expect(row.attributes('data-icon')).toBe('calendar');
+    expect(row.attributes('data-disabled')).toBe('false');
+    await row.trigger('click');
+    expect(w.emitted('import-device')).toHaveLength(1);
+    expect(w.emitted('import-file')).toBeUndefined();
+  });
+
+  it('elsewhere the row is listed, not choosable, with the pointer sentence', async () => {
+    const w = mountActions();
+    await w.get('[data-testid="calendar-sync-import-events"]').trigger('click');
+    expect(ids(w)).toEqual(['file', 'apple-device', 'connect-first']);
+    const row = w.get('.opt[data-id="apple-device"]');
+    expect(row.attributes('data-disabled')).toBe('true');
+    expect(row.attributes('data-desc')).toBe('calendarDevice.pointer');
+    await row.trigger('click');
+    expect(w.emitted('import-device')).toBeUndefined();
+  });
+
+  it('with Google off there is still a choice, so Import events opens the chooser', async () => {
+    const w = mountActions({ googleEnabled: false });
+    await w.get('[data-testid="calendar-sync-import-events"]').trigger('click');
+    expect(w.emitted('import-file')).toBeUndefined();
+    expect(ids(w)).toEqual(['file', 'apple-device']);
+    await w.get('.opt[data-id="file"]').trigger('click');
+    expect(w.emitted('import-file')).toHaveLength(1);
   });
 });

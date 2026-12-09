@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { repoFile } from '@/test/repoFile';
 import { READ_SLICE_EVENTS } from '@/constants/calendarFileImport';
-import { readIcs, rejectionFor, sourceAppFromProdId } from '../readIcs';
+import type { IcsEvent } from '../parseIcs';
+import {
+  readIcs,
+  readIcsEvents,
+  rejectionFor,
+  sourceAppFromProdId,
+  type ReadIcsMeta,
+} from '../readIcs';
 
 const FIXTURES = 'src/utils/calendar/ics/__tests__/fixtures';
 const OPTS = { homeZone: 'America/New_York', familyId: 'fam-1' };
@@ -114,5 +121,106 @@ describe('readIcs', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('readIcsEvents', () => {
+  /** Tokenizer-shaped one-off events, as the device-calendar adapter builds them. */
+  function rawEvents(n: number): IcsEvent[] {
+    return Array.from({ length: n }, (_, i) => ({
+      line: 0,
+      uid: { value: `dev-${i}`, params: {} },
+      summary: { value: `Event ${i}`, params: {} },
+      dtstart: { value: '20261015T140000', params: { TZID: 'America/New_York' } },
+      dtend: { value: '20261015T150000', params: { TZID: 'America/New_York' } },
+      rrule: [],
+      exdate: [],
+      rdate: [],
+      exrule: [],
+    }));
+  }
+  const META: ReadIcsMeta = {
+    sourceApp: 'apple',
+    eventCount: 2,
+    incomplete: false,
+    skippedLines: 0,
+  };
+
+  it('normalises tokenizer-shaped events and returns the meta it was given', async () => {
+    const r = await readIcsEvents(rawEvents(2), META, OPTS);
+    expect(r).toMatchObject({ kind: 'ok', ...META });
+    expect(r.kind === 'ok' && r.events.map((e) => e.summary)).toEqual(['Event 0', 'Event 1']);
+  });
+
+  it('reports progress from progressFrom up to 1, rising, yielding between slices', async () => {
+    const progress: number[] = [];
+    const r = await readIcsEvents(rawEvents(READ_SLICE_EVENTS * 2), META, {
+      ...OPTS,
+      progressFrom: 0.5,
+      onProgress: (f) => progress.push(f),
+    });
+    expect(r.kind).toBe('ok');
+    expect(progress[0]).toBe(0.5);
+    expect(progress.at(-1)).toBe(1);
+    expect(progress.length).toBeGreaterThan(2);
+    expect(progress.every((p, i) => i === 0 || p >= progress[i - 1]!)).toBe(true);
+  });
+
+  it('starts its progress at 0 by default', async () => {
+    const progress: number[] = [];
+    await readIcsEvents(rawEvents(1), META, { ...OPTS, onProgress: (f) => progress.push(f) });
+    expect(progress[0]).toBe(0);
+    expect(progress.at(-1)).toBe(1);
+  });
+
+  it('an already-aborted signal reads nothing, and an abort mid-read stops at a slice', async () => {
+    const before = new AbortController();
+    before.abort();
+    expect(await readIcsEvents(rawEvents(1), META, { ...OPTS, signal: before.signal })).toEqual({
+      kind: 'aborted',
+    });
+
+    const during = new AbortController();
+    let calls = 0;
+    const r = await readIcsEvents(rawEvents(READ_SLICE_EVENTS * 2), META, {
+      ...OPTS,
+      signal: during.signal,
+      onProgress: () => {
+        calls += 1;
+        if (calls === 2) during.abort();
+      },
+    });
+    expect(r).toEqual({ kind: 'aborted' });
+  });
+
+  it('a digest failure is no-crypto', async () => {
+    const spy = vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new Error('no subtle'));
+    try {
+      expect(await readIcsEvents(rawEvents(2), META, OPTS)).toEqual({
+        kind: 'error',
+        error: { kind: 'no-crypto' },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('anything else thrown is reader-threw, with its cause', async () => {
+    const boom = new Error('boom');
+    const r = await readIcsEvents(rawEvents(1), META, {
+      ...OPTS,
+      onProgress: () => {
+        throw boom;
+      },
+    });
+    expect(r).toEqual({ kind: 'error', error: { kind: 'reader-threw' }, cause: boom });
+  });
+
+  it('an empty list is an ok read with no events', async () => {
+    expect(await readIcsEvents([], { ...META, eventCount: 0 }, OPTS)).toMatchObject({
+      kind: 'ok',
+      events: [],
+      eventCount: 0,
+    });
   });
 });

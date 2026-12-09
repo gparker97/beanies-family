@@ -13,6 +13,7 @@
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
 		BE1A0000000000000000CC04 /* ShareIntentPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE1A0000000000000000CC03 /* ShareIntentPlugin.swift */; };
 		BE1A0000000000000000CC0A /* StoreReviewPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE1A0000000000000000CC09 /* StoreReviewPlugin.swift */; };
+		BE1A0000000000000000CC0C /* DeviceCalendarPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE1A0000000000000000CC0B /* DeviceCalendarPlugin.swift */; };
 		BE1A0000000000000000CC08 /* BeaniesFamily.png in Resources */ = {isa = PBXBuildFile; fileRef = BE1A0000000000000000CC07 /* BeaniesFamily.png */; };
 		BE1A0000000000000000CC06 /* MainViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE1A0000000000000000CC05 /* MainViewController.swift */; };
 		BE1A0000000000000000CC02 /* BiometricKeystorePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE1A0000000000000000CC01 /* BiometricKeystorePlugin.swift */; };
@@ -100,6 +101,7 @@
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		BE1A0000000000000000CC03 /* ShareIntentPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareIntentPlugin.swift; sourceTree = "<group>"; };
 		BE1A0000000000000000CC09 /* StoreReviewPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreReviewPlugin.swift; sourceTree = "<group>"; };
+		BE1A0000000000000000CC0B /* DeviceCalendarPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceCalendarPlugin.swift; sourceTree = "<group>"; };
 		BE1A0000000000000000CC07 /* BeaniesFamily.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = BeaniesFamily.png; sourceTree = "<group>"; };
 		BE1A0000000000000000CC05 /* MainViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
 		BE1A0000000000000000CC01 /* BiometricKeystorePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricKeystorePlugin.swift; sourceTree = "<group>"; };
@@ -222,6 +224,7 @@
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				BE1A0000000000000000CC03 /* ShareIntentPlugin.swift */,
 				BE1A0000000000000000CC09 /* StoreReviewPlugin.swift */,
+				BE1A0000000000000000CC0B /* DeviceCalendarPlugin.swift */,
 				BE2B0000000000000000001F /* WidgetBridgePlugin.swift */,
 				BE1A0000000000000000CC05 /* MainViewController.swift */,
 				BE1A0000000000000000CC01 /* BiometricKeystorePlugin.swift */,
@@ -462,6 +465,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				BE1A0000000000000000CC04 /* ShareIntentPlugin.swift in Sources */,
 				BE1A0000000000000000CC0A /* StoreReviewPlugin.swift in Sources */,
+				BE1A0000000000000000CC0C /* DeviceCalendarPlugin.swift in Sources */,
 				BE1A0000000000000000CC06 /* MainViewController.swift in Sources */,
 				BE1A0000000000000000CC02 /* BiometricKeystorePlugin.swift in Sources */,
 				BE2B0000000000000000003A /* WidgetBridgePlugin.swift in Sources */,

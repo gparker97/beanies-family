@@ -17,6 +17,7 @@ import {
   type PlanFileImportInput,
 } from '../planFileImport';
 import { computePushHash } from '../activityEventBody';
+import { buildEventDescription } from '../eventDescription';
 import {
   deterministicEventId,
   isDeterministicEventId,
@@ -330,6 +331,63 @@ describe('planFileImport: already in beanies', () => {
     const plan = planFileImport(input(events));
     expect(plan.candidates.map((c) => c.draft.title)).toEqual(['First']);
     expect(plan.duplicateUids).toBe(1);
+  });
+});
+
+describe("planFileImport: beanies' footer in the notes (second net, plan 2026-12-09)", () => {
+  const OWN = '7c6b5a49-3827-4615-9a0b-1c2d3e4f5a6b';
+  /** The description beanies pushed with, escaped as an iCalendar TEXT value. */
+  const footerNotes = (activityId: string, origin = 'https://app.beanies.family') =>
+    buildEventDescription(
+      {
+        id: activityId,
+        title: 'Swimming',
+        date: '2026-03-10',
+        notes: 'Goggles, towel',
+      } as unknown as FamilyActivity,
+      { memberName: () => undefined, appOrigin: origin }
+    )
+      .replace(/\\/g, '\\\\')
+      .replace(/[,;]/g, (c) => `\\${c}`)
+      .replace(/\n/g, '\\n');
+  const pushed = (uid: string, activityId: string, origin?: string) => [
+    ...ONE_OFF(uid, 'Swimming'),
+    `DESCRIPTION:${footerNotes(activityId, origin)}`,
+  ];
+
+  it('is already here when only the footer names an activity in the pod, and is counted', async () => {
+    const events = await eventsFrom([pushed('copied-elsewhere@example.test', OWN)]);
+    expect(events[0]!.description).toContain(OWN);
+    const plan = planFileImport(input(events, { existingActivityIds: new Set([OWN]) }));
+    expect(plan.candidates).toHaveLength(0);
+    expect(plan.alreadyHere.map((r) => r.key)).toEqual([events[0]!.activityId]);
+    expect(plan.ownByNotes).toBe(1);
+  });
+
+  it('accepts a development footer as well as the production one', async () => {
+    const events = await eventsFrom([pushed('dev@example.test', OWN, 'http://localhost:5173')]);
+    const plan = planFileImport(input(events, { existingActivityIds: new Set([OWN]) }));
+    expect(plan.ownByNotes).toBe(1);
+  });
+
+  it('offers the event when the footer names an activity the pod does not hold', async () => {
+    const events = await eventsFrom([pushed('other-pod@example.test', OWN)]);
+    const plan = planFileImport(input(events));
+    expect(plan.candidates).toHaveLength(1);
+    expect(plan.ownByNotes).toBe(0);
+  });
+
+  it('does not count an event another test already recognises', async () => {
+    const uid = `${deterministicEventId(OWN)}@google.com`;
+    const events = await eventsFrom([pushed(uid, OWN)]);
+    const plan = planFileImport(input(events, { existingActivityIds: new Set([OWN]) }));
+    expect(plan.alreadyHere).toHaveLength(1);
+    expect(plan.ownByNotes).toBe(0);
+  });
+
+  it('is 0 on a plan with no footers at all', async () => {
+    const events = await eventsFrom([ONE_OFF('plain@example.test', 'Dentist')]);
+    expect(planFileImport(input(events)).ownByNotes).toBe(0);
   });
 });
 

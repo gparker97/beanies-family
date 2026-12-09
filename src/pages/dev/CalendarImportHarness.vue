@@ -169,6 +169,7 @@ function makeFilePlan(): FileImportPlan {
     zoneGuessed: 2,
     duplicateUids: 0,
     matched: 0,
+    ownByNotes: 0,
   };
 }
 

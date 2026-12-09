@@ -1,6 +1,7 @@
 /**
- * The calendar file import store (plan 2026-12-03, Testing Plan item 3): the real reader and
- * planner on invented calendar text; the repository, client and other stores mocked.
+ * The calendar import store (plan 2026-12-03, Testing Plan item 3; plan 2026-12-09, Testing
+ * Plan item 2): the real reader, adapter and planner on invented calendar text and invented
+ * device records; the repository, client, `DeviceCalendar` plugin and other stores mocked.
  *
  * Small chunk and cap sizes keep the chunking tests readable.
  */
@@ -26,6 +27,36 @@ const {
   reportErrorMock: vi.fn(),
   /** Activity ids the mocked repository has "written", read back by `getAllActivities`. */
   written: new Set<string>(),
+}));
+
+// The device-calendar plugin's one method the store calls; the module's real helpers stay.
+const device = vi.hoisted(() => ({
+  readEvents: vi.fn(),
+  perfRecord: vi.fn(),
+  /** When set, the adapter throws on its next call (a bug in it). */
+  adapterThrows: false,
+}));
+vi.mock('@/services/native/deviceCalendarPlugin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/native/deviceCalendarPlugin')>()),
+  DeviceCalendar: { readEvents: device.readEvents },
+}));
+vi.mock('@/utils/calendar/device/deviceEventsToIcsEvents', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/utils/calendar/device/deviceEventsToIcsEvents')>();
+  return {
+    ...actual,
+    deviceEventsToIcsEvents: (...args: Parameters<typeof actual.deviceEventsToIcsEvents>) => {
+      if (device.adapterThrows) {
+        device.adapterThrows = false;
+        throw new Error('adapter bug');
+      }
+      return actual.deviceEventsToIcsEvents(...args);
+    },
+  };
+});
+vi.mock('@/utils/perfTiming', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/perfTiming')>()),
+  record: device.perfRecord,
 }));
 
 vi.mock('@/constants/calendarFileImport', async (importOriginal) => ({
@@ -430,7 +461,7 @@ describe('calendarFileImportStore', () => {
     expect(ctxOf('file_read').detail).toBe(
       'apple|incomplete:1|skipped_lines:1|dropped_exceptions:1'
     );
-    expect(String(ctxOf('file_plan').detail)).toMatch(/\|duplicate_uids:1$/);
+    expect(String(ctxOf('file_plan').detail)).toMatch(/\|duplicate_uids:1\|own_by_notes:0$/);
 
     // A new file clears the flag.
     await store.chooseFile(calendarFile(1));
@@ -490,5 +521,373 @@ describe('calendarFileImportStore', () => {
       expect(text).not.toContain('secret-family-name');
       expect(text).not.toContain('@example.test');
     }
+  });
+});
+
+// ── The device-calendar source (plan 2026-12-09, Testing Plan item 2) ─────────────────────
+
+const DAY_MS = 86_400_000;
+/** Whole hours, `days` from now: always inside the read's range and the default look-back. */
+function soonMs(days: number): number {
+  return Math.floor((Date.now() + days * DAY_MS) / 3_600_000) * 3_600_000;
+}
+
+/** A timed one-off EventKit record, as the plugin returns it. */
+function deviceEvent(i: number, over: Record<string, unknown> = {}): Record<string, unknown> {
+  const start = soonMs(10 + i);
+  return {
+    kind: 'event',
+    detached: false,
+    calendarId: 'cal-family',
+    externalId: `dev-${i}@example.test`,
+    title: `Device event ${i}`,
+    notes: '',
+    location: '',
+    isAllDay: false,
+    status: 'confirmed',
+    startMs: start,
+    endMs: start + 3_600_000,
+    tzid: 'UTC',
+    ...over,
+  };
+}
+
+const CALENDARS = [
+  {
+    id: 'cal-family',
+    title: 'Secret Family Calendar',
+    account: 'iCloud',
+    accountKind: 'caldav',
+    kind: 'normal' as const,
+    colorHex: '#1BADF8',
+  },
+  {
+    id: 'cal-kids',
+    title: 'Kids',
+    account: 'iCloud',
+    accountKind: 'caldav',
+    kind: 'normal' as const,
+    colorHex: null,
+  },
+];
+
+function readReply(records: unknown[], over: Record<string, unknown> = {}) {
+  return { records, truncated: false, missingCalendars: 0, ...over };
+}
+
+function deviceStore() {
+  const store = useCalendarFileImportStore();
+  store.open('device');
+  return store;
+}
+
+function loggedCtx(action: string): Record<string, unknown> | undefined {
+  return everyLogged()
+    .map((e) => e.context as Record<string, unknown>)
+    .filter((c) => c.action === action)
+    .at(-1);
+}
+
+describe('calendarFileImportStore: from the calendars on this device', () => {
+  beforeEach(() => {
+    device.readEvents.mockReset();
+    device.adapterThrows = false;
+  });
+
+  it('reads the chosen calendars once over the padded range and reaches review', async () => {
+    device.readEvents.mockResolvedValue(readReply([deviceEvent(0), deviceEvent(1)]));
+    const store = deviceStore();
+    expect(await store.chooseDeviceCalendars(CALENDARS)).toBe('ok');
+
+    expect(device.readEvents).toHaveBeenCalledTimes(1);
+    const [opts] = device.readEvents.mock.calls[0]! as [
+      {
+        calendarIds: string[];
+        startMs: number;
+        endMs: number;
+        maxRecords: number;
+        maxTextChars: number;
+      },
+    ];
+    expect(opts.calendarIds).toEqual(['cal-family', 'cal-kids']);
+    expect(opts.maxRecords).toBe(20_000);
+    expect(opts.maxTextChars).toBe(65_536);
+    // 12 months back and 24 ahead (home zone UTC here), each padded by two days.
+    const back = (Date.now() - opts.startMs) / DAY_MS;
+    const ahead = (opts.endMs - Date.now()) / DAY_MS;
+    expect(back).toBeGreaterThan(365);
+    expect(back).toBeLessThan(370);
+    expect(ahead).toBeGreaterThan(731);
+    expect(ahead).toBeLessThan(736);
+
+    expect(store.phase).toBe('reviewing');
+    expect(store.sourceApp).toBe('apple');
+    expect(store.fileName).toBe('Secret Family Calendar, Kids');
+    expect(store.candidates.map((c) => c.draft.title)).toEqual([
+      'Device event 0',
+      'Device event 1',
+    ]);
+    expect(loggedCtx('device_read')).toEqual({
+      action: 'device_read',
+      kind: 'device',
+      count: 2,
+      format: 'eventkit',
+      detail:
+        'series:0|detached:0|oneoff:2|empty_ids:0|duplicate_ids:0|series_guessed:0|malformed:0|rule_mismatch:0|missing_calendars:0|calendars:2',
+    });
+    expect(loggedCtx('file_plan')).toMatchObject({ kind: 'device', count: 2 });
+    expect(String(loggedCtx('file_plan')!.detail)).toMatch(/\|own_by_notes:0$/);
+    expect(device.perfRecord).toHaveBeenCalledWith('calendar-device.read', expect.any(Number), {
+      perf_entity_count: 2,
+    });
+
+    // The import record is named by its calendars and says Apple.
+    expect(await store.commit()).toMatchObject({ kind: 'ok', tally: { events: 2 } });
+    expect(createFileImportedMock.mock.calls[0]![1]).toMatchObject({
+      importRecord: { fileName: 'Secret Family Calendar, Kids', sourceApp: 'apple' },
+    });
+  });
+
+  it('caps a long list of calendar titles as the import name', async () => {
+    device.readEvents.mockResolvedValue(readReply([deviceEvent(0)]));
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      ...CALENDARS[1]!,
+      id: `c${i}`,
+      title: `Calendar number ${i}`,
+    }));
+    const store = deviceStore();
+    await store.chooseDeviceCalendars([{ ...CALENDARS[0]!, title: '  ' }, ...many]);
+    expect(store.fileName!.length).toBeLessThanOrEqual(80);
+    expect(store.fileName!.startsWith('Calendar number 0, ')).toBe(true);
+    expect(store.fileName!.endsWith('…')).toBe(true);
+  });
+
+  it('a refused read resolves not-authorized, back at choose with no message and no report', async () => {
+    device.readEvents.mockRejectedValue({ code: 'not-authorized', message: 'not-authorized' });
+    const store = deviceStore();
+    expect(await store.chooseDeviceCalendars(CALENDARS)).toBe('not-authorized');
+    expect(store.phase).toBe('idle');
+    expect(store.message).toBeNull();
+    expect(reportErrorMock).not.toHaveBeenCalled();
+    expect(loggedCtx('device_read_failed')).toEqual({
+      action: 'device_read_failed',
+      kind: 'device',
+      error_code: 'not-authorized',
+    });
+  });
+
+  it('a read whose calendars have all left the device resolves stale with a message, unreported', async () => {
+    device.readEvents.mockRejectedValue({ code: 'no-calendars', message: 'no-calendars' });
+    const store = deviceStore();
+    expect(await store.chooseDeviceCalendars(CALENDARS)).toBe('stale');
+    expect(store.phase).toBe('idle');
+    expect(store.message).toEqual({ key: 'calendarDevice.error.changed' });
+    expect(reportErrorMock).not.toHaveBeenCalled();
+    expect(loggedCtx('device_read_failed')).toEqual({
+      action: 'device_read_failed',
+      kind: 'device',
+      error_code: 'no-calendars',
+      count: CALENDARS.length,
+    });
+  });
+
+  it('a failed read shows the device message and is reported with its code', async () => {
+    const error = { code: 'read-failed', message: 'read-failed' };
+    device.readEvents.mockRejectedValue(error);
+    const store = deviceStore();
+    expect(await store.chooseDeviceCalendars(CALENDARS)).toBe('failed');
+    expect(store.phase).toBe('idle');
+    expect(store.message).toEqual({ key: 'calendarDevice.error.unreadable' });
+    expect(reportErrorMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        surface: 'calendar-import',
+        severity: 'error',
+        error,
+        context: { action: 'device_read_failed', kind: 'device', error_code: 'read-failed' },
+      })
+    );
+    expect(String(reportErrorMock.mock.calls[0]![0].message)).toMatch(/^calendar device import:/);
+  });
+
+  it('a cut-off read is never planned: fewer calendars, please', async () => {
+    device.readEvents.mockResolvedValue(
+      readReply([deviceEvent(0)], { truncated: true, missingCalendars: 1 })
+    );
+    const store = deviceStore();
+    expect(await store.chooseDeviceCalendars(CALENDARS)).toBe('failed');
+    expect(store.phase).toBe('idle');
+    expect(store.plan).toBeNull();
+    expect(store.message).toEqual({ key: 'calendarDevice.error.tooMany' });
+    expect(reportErrorMock).not.toHaveBeenCalled();
+    expect(logEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'warn',
+        context: {
+          action: 'device_read_failed',
+          kind: 'device',
+          error_code: 'truncated',
+          count: 1,
+          detail: 'missing_calendars:1|calendars:2',
+        },
+      })
+    );
+    expect(loggedCtx('device_read')).toBeUndefined();
+  });
+
+  it('no events in range is a plain empty state, logged as a read of 0, never a rejection', async () => {
+    device.readEvents.mockResolvedValue(readReply([]));
+    const store = deviceStore();
+    expect(await store.chooseDeviceCalendars(CALENDARS)).toBe('ok');
+    expect(store.phase).toBe('idle');
+    expect(store.message).toEqual({ key: 'calendarDevice.empty' });
+    expect(logEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'info',
+        context: {
+          action: 'device_read',
+          kind: 'device',
+          count: 0,
+          format: 'eventkit',
+          detail: 'missing_calendars:0|calendars:2',
+        },
+      })
+    );
+    expect(loggedCtx('file_rejected')).toBeUndefined();
+    expect(reportErrorMock).not.toHaveBeenCalled();
+  });
+
+  it('an adapter that throws is reported as the reader throwing', async () => {
+    device.readEvents.mockResolvedValue(readReply([deviceEvent(0)]));
+    device.adapterThrows = true;
+    const store = deviceStore();
+    expect(await store.chooseDeviceCalendars(CALENDARS)).toBe('failed');
+    expect(store.phase).toBe('idle');
+    expect(store.message).toEqual({ key: 'calendarDevice.error.unreadable' });
+    expect(reportErrorMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: 'error',
+        message: 'calendar device import: the reader threw; nothing was read or written',
+        context: { action: 'file_parse_failed', kind: 'device' },
+      })
+    );
+  });
+
+  it('every record malformed fails as malformed, with the counts; a non-list reply too', async () => {
+    device.readEvents.mockResolvedValue(readReply([{ kind: 'event' }, 'nonsense']));
+    const store = deviceStore();
+    expect(await store.chooseDeviceCalendars(CALENDARS)).toBe('failed');
+    expect(store.message).toEqual({ key: 'calendarDevice.error.unreadable' });
+    expect(reportErrorMock.mock.calls[0]![0].context).toMatchObject({
+      action: 'device_read_failed',
+      kind: 'device',
+      error_code: 'malformed',
+      count: 2,
+    });
+    expect(String(reportErrorMock.mock.calls[0]![0].context.detail)).toMatch(/\|malformed:2\|/);
+
+    reportErrorMock.mockClear();
+    device.readEvents.mockResolvedValue({ truncated: false });
+    expect(await store.chooseDeviceCalendars(CALENDARS)).toBe('failed');
+    expect(reportErrorMock.mock.calls[0]![0].context).toMatchObject({ error_code: 'malformed' });
+  });
+
+  it('some malformed records are counted and the rest still import', async () => {
+    device.readEvents.mockResolvedValue(
+      readReply([deviceEvent(0), { kind: 'series' }], { missingCalendars: 1 })
+    );
+    const store = deviceStore();
+    expect(await store.chooseDeviceCalendars(CALENDARS)).toBe('ok');
+    expect(store.candidates).toHaveLength(1);
+    expect(String(loggedCtx('device_read')!.detail)).toMatch(
+      /\|malformed:1\|rule_mismatch:0\|missing_calendars:1\|calendars:2$/
+    );
+  });
+
+  it('a read overtaken by closing or by a newer read lands nowhere', async () => {
+    let finish!: (v: unknown) => void;
+    device.readEvents.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const store = deviceStore();
+    const first = store.chooseDeviceCalendars(CALENDARS);
+    expect(store.phase).toBe('reading');
+
+    // A newer read of one calendar finishes first.
+    device.readEvents.mockResolvedValueOnce(readReply([deviceEvent(5)]));
+    expect(await store.chooseDeviceCalendars([CALENDARS[1]!])).toBe('ok');
+    expect(store.fileName).toBe('Kids');
+
+    finish(readReply([deviceEvent(0), deviceEvent(1)]));
+    expect(await first).toBe('failed');
+    expect(store.fileName).toBe('Kids');
+    expect(store.candidates.map((c) => c.draft.title)).toEqual(['Device event 5']);
+    expect(
+      everyLogged().filter((e) => (e.context as { action?: string }).action === 'device_read')
+    ).toHaveLength(1);
+
+    // Closing mid-read discards it too.
+    let late!: (v: unknown) => void;
+    device.readEvents.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    const third = store.chooseDeviceCalendars(CALENDARS);
+    store.reset();
+    late(readReply([deviceEvent(0)]));
+    expect(await third).toBe('failed');
+    expect(store.phase).toBe('idle');
+    expect(store.plan).toBeNull();
+  });
+
+  it('the review re-plans from one read when the look-back changes', async () => {
+    const old = soonMs(-200);
+    device.readEvents.mockResolvedValue(
+      readReply([deviceEvent(0), deviceEvent(1, { startMs: old, endMs: old + 3_600_000 })])
+    );
+    const store = deviceStore();
+    await store.chooseDeviceCalendars(CALENDARS);
+    expect(store.candidates).toHaveLength(2);
+    await store.setRange(3);
+    expect(store.candidates).toHaveLength(1);
+    expect(store.outOfRange).toBe(1);
+    expect(device.readEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs only allowlisted keys with kind device, never a calendar title or a UID', async () => {
+    connectionsMock.mockResolvedValue([CONN]);
+    device.readEvents.mockResolvedValueOnce(readReply([deviceEvent(0), deviceEvent(1)]));
+    const store = deviceStore();
+    await store.chooseDeviceCalendars(CALENDARS);
+    await store.commit();
+    device.readEvents.mockRejectedValueOnce({ code: 'read-failed' });
+    await store.chooseDeviceCalendars(CALENDARS);
+    device.readEvents.mockResolvedValueOnce(readReply([deviceEvent(0)], { truncated: true }));
+    await store.chooseDeviceCalendars(CALENDARS);
+
+    const logged = everyLogged().filter((e) => e.surface === 'calendar-import');
+    const actions = new Set(logged.map((e) => (e.context as { action: string }).action));
+    for (const a of [
+      'device_read',
+      'file_plan',
+      'file_remote_check',
+      'file_commit',
+      'device_read_failed',
+    ]) {
+      expect(actions.has(a)).toBe(true);
+    }
+    for (const e of logged) {
+      const ctx = e.context as Record<string, unknown>;
+      expect(ctx.kind).toBe('device');
+      for (const k of Object.keys(ctx)) expect(ALLOWED_CONTEXT_KEYS.has(k)).toBe(true);
+      const text = JSON.stringify(e);
+      expect(text).not.toContain('Secret Family');
+      expect(text).not.toContain('@example.test');
+    }
+  });
+
+  it('opening for a file again logs and words things for a file', async () => {
+    device.readEvents.mockResolvedValue(readReply([]));
+    const store = deviceStore();
+    await store.chooseDeviceCalendars(CALENDARS);
+    store.open();
+    logEventMock.mockClear();
+    await store.chooseFile(new File(['BEGIN:VCALENDAR\r\nEND:VCALENDAR'], FILE_NAME));
+    expect(store.message).toEqual({ key: 'calendarFile.error.empty' });
+    expect(loggedCtx('file_rejected')).toMatchObject({ kind: 'file', error_code: 'empty' });
   });
 });

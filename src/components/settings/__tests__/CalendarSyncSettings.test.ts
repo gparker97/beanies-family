@@ -37,6 +37,11 @@ vi.mock('@/config/flags', () => ({
   isFlagEnabled: (name: string) =>
     flags.on.has(name) || (name === 'googleCalendarSync' && !flags.googleOff),
 }));
+// The Apple Calendar row is live only on the native iOS app; web unless a test says iOS.
+const platform = vi.hoisted(() => ({ ios: false }));
+vi.mock('@/services/native/deviceCalendarPlugin', () => ({
+  isDeviceCalendarPlatform: () => platform.ios,
+}));
 vi.mock('@/stores/settingsStore', () => ({
   useSettingsStore: () => ({
     calendarClashNudgeEnabled: false,
@@ -216,6 +221,7 @@ beforeEach(() => {
   fileImports.value = [];
   flags.on = new Set();
   flags.googleOff = false;
+  platform.ios = false;
   members.list = [];
   canManagePod.value = true;
   viewStore.calendars = [];
@@ -852,6 +858,23 @@ describe('CalendarSyncSettings — the Calendars area', () => {
       ]);
       await wrapper.get('.opt[data-id="connect-first"]').trigger('click');
       expect(wrapper.find('[data-testid="connect-modal"]').exists()).toBe(true);
+    });
+
+    it('Import events > From Apple Calendar (flag on, iOS) opens the import for the device', async () => {
+      flags.on = new Set(['appleCalendarImport']);
+      platform.ios = true;
+      const wrapper = mountDrawer();
+      await pick(wrapper, 'calendar-sync-import-events', 'apple-device');
+      expect((wrapper.vm as unknown as { fileImportOpen: boolean }).fileImportOpen).toBe(true);
+      expect(wrapper.get('[data-testid="file-modal"]').attributes('source')).toBe('device');
+    });
+
+    it('the file row still opens the import for a file', async () => {
+      flags.on = new Set(['appleCalendarImport']);
+      platform.ios = true;
+      const wrapper = mountDrawer();
+      await pick(wrapper, 'calendar-sync-import-events', 'file');
+      expect(wrapper.get('[data-testid="file-modal"]').attributes('source')).toBe('file');
     });
 
     it('the type chooser offers the file import for other apps', async () => {

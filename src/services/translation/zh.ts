@@ -5921,16 +5921,16 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'calendarFile.error.tooLarge': '这个日历文件太大，无法导入。请尝试导出更短的日期范围。',
   'calendarFile.error.unreadable': '无法读取这个日历文件。请重新导出后再试。',
   'calendarFile.error.picker': '无法打开文件选择器。请再试一次。',
-  'calendarFile.error.generic': '准备日程时出了点问题，没有保存任何内容。请重新选择文件。',
+  'calendarFile.error.generic': '准备日程时出了点问题，没有保存任何内容。请再试一次。',
   'calendarFile.error.tooMany': '一次导入最多 {max} 个日程。请缩短回溯时间，或取消勾选部分日程。',
   'calendarFile.error.calendarUnreadable':
     '无法检查 {calendar}（由 {name} 连接）里已有的日程，所以暂时不会导入任何内容。请重试、重新连接，或断开这个日历。',
   'calendarFile.error.calendarUnreadableNoName':
     '无法检查 {calendar} 里已有的日程，所以暂时不会导入任何内容。请重试、重新连接，或断开这个日历。',
   'calendarFile.error.partial':
-    '已保存 {total} 个日程中的 {saved} 个。请再次选择同一个文件来完成导入。',
+    '已保存 {total} 个日程中的 {saved} 个。请再进行一次同样的导入来完成。',
   'calendarFile.error.unverified':
-    '日程已保存，但需要一点时间才会显示。如果有缺失，可以放心再次导入同一个文件。',
+    '日程已保存，但需要一点时间才会显示。如果有缺失，可以放心再进行一次同样的导入。',
   'calendarFile.reason.unsupportedRepeat': 'beanies.family 暂不支持的重复方式',
   'calendarFile.reason.canceled': '已取消',
   'calendarFile.reason.noStart': '没有开始日期',
@@ -5968,8 +5968,7 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'calendarFile.review.monthCount.one': '1 个日程',
   'calendarFile.review.monthCount.other': '{count} 个日程',
   'calendarFile.review.noMatches': '没有符合搜索的日程。',
-  'calendarFile.review.noneToImport':
-    '没有新的日程可以导入。这个文件里的日程要么已经存在，要么无法导入。',
+  'calendarFile.review.noneToImport': '没有新的日程可以导入。所有日程要么已经存在，要么无法导入。',
   'calendarFile.review.noneAlready': '这些日程都还不在 beanies.family 里。',
   'calendarFile.review.noneCannot': '范围内的所有日程都可以导入。',
   'calendarFile.review.categoryAria': '更改类别，当前为{category}',
@@ -5988,7 +5987,7 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'calendarFile.import.other': '导入 {count} 个日程',
   'calendarFile.reason.unsupportedRepeat.desc':
     '例如“每月最后一个星期五”。它们可以作为单次日程，在第一次的日期导入。',
-  'calendarFile.reason.canceled.desc': '文件把它们标记为已取消。',
+  'calendarFile.reason.canceled.desc': '它们的日历把它们标记为已取消。',
   'calendarFile.reason.noStart.desc': '文件没有说明它们什么时候发生。',
   'calendarFile.reason.unreadableTimes.desc': '无法读取它们的日期或时间。',
   'calendarFile.reason.show': '显示',
@@ -6014,7 +6013,7 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
     '你已连接的日历有变化，所以重新检查了一遍。请再看一下列表，然后导入。',
   'calendarFile.toast.nothing': '请至少勾选一个要导入的日程。',
   'calendarFile.remove.title': '移除这次导入？',
-  'calendarFile.remove.message': '这个文件里之后没人改动过的日程会被删除，改动过的会保留。',
+  'calendarFile.remove.message': '这次导入的日程中，之后没人改动过的会被删除，改动过的会保留。',
   'calendarFile.remove.detail.remove.one': '将移除 1 个日程。',
   'calendarFile.remove.detail.remove.other': '将移除 {count} 个日程。',
   'calendarFile.remove.detail.kept.one': '有 1 个被改动过或正在使用的日程会保留。',
@@ -6026,6 +6025,30 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'calendarFile.remove.doneKept.one': '保留了 1 个改动过的日程。',
   'calendarFile.remove.doneKept.other': '保留了 {count} 个改动过的日程。',
   'calendarFile.remove.missing': '这次导入已经被移除了。',
+  // Apple Calendar import from the calendars on an iPhone or iPad (plan 2026-12-09, #160)
+  'calendarDevice.option.name': '从 Apple 日历导入',
+  'calendarDevice.option.desc': '从这台 iPhone 或 iPad 上的日历导入日程。',
+  'calendarDevice.pointer': '在你的 iPhone 或 iPad 上打开 beanies.family，即可从 Apple 日历导入。',
+  'calendarDevice.title': '从 Apple 日历导入',
+  'calendarDevice.explainer':
+    'beanies.family 会读取一次这台设备上的日历，方便你选择要导入的日程。你的日历不会有任何改动。',
+  'calendarDevice.choose.body': '选择要从中导入日程的日历。',
+  'calendarDevice.choose.read': '读取日程',
+  'calendarDevice.choose.subscribed': '订阅的日历，默认不勾选',
+  'calendarDevice.refused': 'beanies.family 没有读取你日历的权限。你可以在“设置”中开启。',
+  'calendarDevice.writeOnly':
+    'beanies.family 只有添加日程的权限，无法读取日程。你可以在“设置”中选择“完全访问”。',
+  'calendarDevice.openSettings': '打开设置',
+  'calendarDevice.noCalendars': '这台设备上没有可以导入的日历。',
+  'calendarDevice.empty': '在这段时间里，这些日历中没有找到任何日程。',
+  'calendarDevice.reading': '正在读取你的日历',
+  'calendarDevice.error.unreadable': '无法读取你的日历。请再试一次。',
+  'calendarDevice.error.tooMany': '一次要导入的日程太多了。请少选几个日历，然后再试一次。',
+  'calendarDevice.error.changed': '这台设备上的日历有变动。请检查你的选择，然后再试一次。',
+  'calendarDevice.error.status': '无法检查这台设备的日历访问权限。请再试一次。',
+  'calendarDevice.settingsFailed.title': '无法打开设置',
+  'calendarDevice.settingsFailed.message':
+    '你可以在“设置 › beanies.family › 日历”中开启日历访问权限。',
   'settings.beanieLab.title': 'The Beanie Lab',
   'settings.beanieLab.blurb':
     '抢先体验实验室里新鲜出炉的最新功能。不过要记住，它们还在开发中，可能会闹点小脾气、乱跑，甚至（暂时！）完全用不了。',

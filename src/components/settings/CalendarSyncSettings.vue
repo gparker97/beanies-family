@@ -2,13 +2,15 @@
 // Calendars drawer (#32 Layer 6, generalised by the Calendars plan 2026-12-03).
 // Mirrors the AiSettings card→drawer pattern (BeanieFormModal variant="drawer"). Lets the
 // family connect one or more Google calendars (family-wide), sync now, import, reconnect,
-// and disconnect, and (a later package) bring events in from a calendar file.
+// and disconnect, and bring events in from a calendar file or (with the appleCalendarImport
+// flag, on the iPhone and iPad app) from Apple Calendar on the device.
 // Reached from the Settings → Calendars card. The card and this drawer are always
 // available; the Google rows, Google connect and the Google import sit behind the
 // googleCalendarSync flag (a kill-switch), not the Lab. With the flag off the drawer
 // skips its Google watchers at setup and offers the file import only.
 //
-// Permissions: connect, disconnect, Google import and the file import need canManagePod.
+// Permissions: connect, disconnect, Google import and the file and Apple Calendar imports
+// need canManagePod.
 // A member without it sees the groups read-only plus one sentence naming who to ask. Sync
 // now, the clash toggle and a connector's own Reconnect are open to every member, and a
 // member can always disconnect a calendar they connected themselves (connectedBy).
@@ -45,6 +47,7 @@ import CalendarsActions from '@/components/settings/CalendarsActions.vue';
 import CalendarsImportedGroup from '@/components/settings/CalendarsImportedGroup.vue';
 import CalendarFileImportModal from '@/components/settings/CalendarFileImportModal.vue';
 import { useCalendarFileImports } from '@/composables/useCalendarFileImports';
+import type { ImportSource } from '@/constants/calendarImportSource';
 import ViewedCalendarCard from '@/components/settings/ViewedCalendarCard.vue';
 import SyncedCalendarCard, {
   type SyncedCalendarAction,
@@ -365,11 +368,21 @@ function onImportRemote(connectionId: string): void {
   if (connection) void onImport(connection);
 }
 
-/** "From a calendar file": the file import modal, mounted below while this is true. */
+/** "From a calendar file" and "From Apple Calendar": the one import modal, mounted below
+ *  while this is true, reading from `fileImportSource`. */
 const fileImportOpen = ref(false);
-function onImportFile(): void {
+const fileImportSource = ref<ImportSource>('file');
+function openImport(source: ImportSource): void {
   if (!canManagePod.value) return;
+  fileImportSource.value = source;
   fileImportOpen.value = true;
+}
+function onImportFile(): void {
+  openImport('file');
+}
+/** The calendars on this device (the chooser offers it on the native iOS app only). */
+function onImportDevice(): void {
+  openImport('device');
 }
 defineExpose({ fileImportOpen });
 
@@ -710,6 +723,7 @@ async function onDisconnect(connection: CalendarConnection) {
         @connect="onConnectRequested"
         @import-remote="onImportRemote"
         @import-file="onImportFile"
+        @import-device="onImportDevice"
       />
     </template>
   </BeanieFormModal>
@@ -737,6 +751,7 @@ async function onDisconnect(connection: CalendarConnection) {
     v-if="fileImportOpen"
     ref="fileImportModal"
     v-model:open="fileImportOpen"
+    :source="fileImportSource"
     @reconnect="onFileImportRepair('reconnect', $event)"
     @disconnect="onFileImportRepair('disconnect', $event)"
   />

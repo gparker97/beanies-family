@@ -6,6 +6,13 @@
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<!-- Calendar import (#160, DeviceCalendarPlugin.swift). iOS 17+ reads the FullAccess key;
+	     the app targets iOS 15, which reads the legacy key. Both are required: a missing key is
+	     an automatic denial on iOS 17+ and a crash below it (check-ios-sources.mjs guard 5). -->
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>beanies.family reads the calendars on this device so you can choose events to import. Nothing in your calendar is changed.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>beanies.family reads the calendars on this device so you can choose events to import. Nothing in your calendar is changed.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>beanies.family uses the camera so you can take a photo of an invitation or booking for the beanies to read.</string>
 	<key>NSFaceIDUsageDescription</key>

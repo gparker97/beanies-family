@@ -47,6 +47,11 @@ interface ImportMetaEnv {
   readonly VITE_BILLING_BASE_URL?: string;
   /** Substack free-subscribe endpoint for the sign-up newsletter opt-in. Cloud release builds only; unset in dev, tests and self-hosts (no checkbox, no request). */
   readonly VITE_NEWSLETTER_SUBSCRIBE_URL?: string;
+  /** Build-time flag preview: comma-separated flag ids switched ON in this build (`flags.ts`).
+   *  Only ids in `PREVIEWABLE_FLAGS` (`flagRegistry.ts`) are allowed; any other id fails the
+   *  build in `vite.config.ts`. Set only by the iOS release workflow's `flag_preview` input,
+   *  and only for `testflight` (a parity test pins that). Unset or empty means no preview. */
+  readonly VITE_FLAG_PREVIEW?: string;
   /** Set automatically by Vite at build time (CI). Not user-configurable. */
   readonly VITE_BUILD_SHA: string | undefined;
   /** ISO build timestamp, set by Vite at build time. Not user-configurable. */

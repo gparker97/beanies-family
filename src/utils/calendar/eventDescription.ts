@@ -12,7 +12,7 @@
 
 import type { FamilyActivity } from '@/types/models';
 import { normalizeAssignees } from '@/utils/assignees';
-import { entityDeepLink } from '@/utils/entityDeepLink';
+import { ENTITY_DEEP_LINKS, entityDeepLink } from '@/utils/entityDeepLink';
 
 export interface EventDescriptionContext {
   /** Resolve a member id → display name (returns undefined for unknown ids). */
@@ -92,3 +92,30 @@ export function buildEventDescription(
 }
 
 export const SYNCED_MARKER = MARKER;
+
+/**
+ * The activity id in the footer {@link buildEventDescription} writes, or null. The inverse
+ * of that footer, so an imported event beanies itself pushed can be recognised by its notes
+ * (plan 2026-12-09 section 5): the LAST two non-empty lines must be the marker and then the
+ * activity link. Any origin is accepted (dev, prod and self-hosted footers differ); the path
+ * and parameter come from `ENTITY_DEEP_LINKS.activity`, the same table the builder reads.
+ * Pure. A text that merely mentions the marker or a link elsewhere is not a match.
+ */
+export function activityIdFromSyncedDescription(description: string | undefined): string | null {
+  if (!description) return null;
+  const lines = description
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2 || lines[lines.length - 2] !== MARKER) return null;
+  let url: URL;
+  try {
+    url = new URL(lines[lines.length - 1]!);
+  } catch {
+    // Not a URL is the answer to the question ("is this our footer?"), not a failure.
+    return null;
+  }
+  const { path, param } = ENTITY_DEEP_LINKS.activity;
+  if (url.pathname !== path) return null;
+  return url.searchParams.get(param) || null;
+}

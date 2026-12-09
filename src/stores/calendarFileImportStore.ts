@@ -1,13 +1,23 @@
 /**
- * The calendar file import (.ics): read, check, review, commit (plan 2026-12-03, section 6).
+ * The calendar import from a FILE (.ics, plan 2026-12-03, section 6) or from the calendars
+ * on this DEVICE (Apple Calendar on an iPhone or iPad, plan 2026-12-09 section 4, #160):
+ * read, check, review, commit. Both sources run through this one store, review and import
+ * identity; `open(source)` picks the source and nothing else sets it.
  *
  * Mirrors `calendarImportStore` (the Google import) and `statementImportStore`: a pure
  * planner (`planFileImport`), this store holding the phases and the person's choices, an
  * atomic repository write (`createFileImportedActivities`), and a modal rendering from here.
  *
- * Phases: `idle` (choose a file) → `reading` → `checking` (each connected calendar is read
- * once so an event already there is linked, never pushed twice) → `reviewing` →
- * `importing` → `done`. An open file picker is not state.
+ * Phases: `idle` (choose a file, or the device's calendars) → `reading` → `checking` (each
+ * connected calendar is read once so an event already there is linked, never pushed twice)
+ * → `reviewing` → `importing` → `done`. An open file picker is not state, and neither is
+ * calendar permission: the chooser's `useDeviceCalendarAccess` owns that, and this store
+ * only reports a read refused for it (`chooseDeviceCalendars` resolves `not-authorized`).
+ *
+ * The two sources differ only in how events are read: a file is tokenized (`readIcs`); the
+ * device is read once through the `DeviceCalendar` plugin and its records adapted
+ * (`deviceEventsToIcsEvents`). Both meet at `readIcsEvents`, then `acceptRead` and
+ * `planAndCheck`. Strings that need the source's noun come from `IMPORT_SOURCE_COPY`.
  *
  * ## The one hard refusal
  * If a connected calendar cannot be read, or the read is truncated, the import does not
@@ -23,8 +33,10 @@
  * chunk written. Ids are derived from the event UID, so a failure midway leaves a consistent
  * partial import that committing again (or choosing the same file again) completes.
  *
- * Telemetry: surface `calendar-import`, `kind: 'file'` on every event, allowlisted keys only.
- * Never a file name, a UID or any event content.
+ * Telemetry: surface `calendar-import`, `kind` = the source (`file` or `device`) on every
+ * event, allowlisted keys only. Never a file name, a calendar title, a UID or any event
+ * content. The `file_*` event names are kept for both sources (telemetry continuity); the
+ * device read adds `device_read` and `device_read_failed`.
  */
 
 import { defineStore } from 'pinia';
@@ -33,9 +45,12 @@ import { computed, ref, shallowRef } from 'vue';
 import {
   COMMIT_CHUNK_SIZE,
   DEFAULT_LOOK_BACK_MONTHS,
+  LOOK_BACK_MONTH_OPTIONS,
+  MAX_FILE_EVENTS,
   MAX_IMPORT_ACTIVITIES,
   type LookBackMonths,
 } from '@/constants/calendarFileImport';
+import { IMPORT_SOURCE_COPY, type ImportSource } from '@/constants/calendarImportSource';
 import { getAllActivities } from '@/services/automerge/repositories/activityRepository';
 import {
   createFileImportedActivities,
@@ -45,6 +60,12 @@ import {
 } from '@/services/automerge/repositories/calendarRepository';
 import { trackFeature } from '@/services/analytics/plausible';
 import { CalendarApiError, type SourceEvent } from '@/services/calendar/CalendarClient';
+import {
+  DeviceCalendar,
+  deviceCalendarErrorCode,
+  type DeviceCalendarInfo,
+  type ReadDeviceEventsResult,
+} from '@/services/native/deviceCalendarPlugin';
 import {
   clientFor,
   destinationCalendarOf,
@@ -67,12 +88,23 @@ import type {
 } from '@/types/models';
 import { canViewerRepair, resolveConnectionOwner } from '@/utils/calendar/connectionOwner';
 import {
+  deviceEventsToIcsEvents,
+  type DeviceAdapterResult,
+} from '@/utils/calendar/device/deviceEventsToIcsEvents';
+import { MAX_VALUE_CHARS } from '@/utils/calendar/ics/parseIcs';
+import {
   readCalendarFile,
   type CalendarFileRejection,
 } from '@/utils/calendar/ics/readCalendarFile';
-import { readIcs, rejectionFor } from '@/utils/calendar/ics/readIcs';
+import {
+  readIcs,
+  readIcsEvents,
+  rejectionFor,
+  type ReadIcsResult,
+} from '@/utils/calendar/ics/readIcs';
 import {
   applyRange,
+  capText,
   type ImportEvent,
   type ImportProblem,
 } from '@/utils/calendar/ics/toImportEvents';
@@ -89,14 +121,32 @@ import {
   type OneTimeReason,
 } from '@/utils/calendar/planFileImport';
 import { makePushHashContext } from '@/utils/calendar/pushHashContext';
-import { toISODateString } from '@/utils/date';
+import { addDaysYmd, toISODateString } from '@/utils/date';
 import { reportError } from '@/utils/errorReporter';
 import { generateUUID } from '@/utils/id';
 import * as perfTiming from '@/utils/perfTiming';
-import { deviceTimeZone, wallClockInZone } from '@/utils/timeZone';
+import { deviceTimeZone, wallClockInZone, zonedInstant } from '@/utils/timeZone';
 
 const SURFACE = 'calendar-import';
-const KIND = 'file';
+
+/** The device read's nominal range N (plan 2026-12-09, section 3): back as far as the
+ *  review's longest look-back, so every look-back pill re-plans from one read... */
+const DEVICE_LOOK_BACK_MONTHS = Math.max(...LOOK_BACK_MONTH_OPTIONS);
+/** ...and this far ahead. With the padding the read stays well inside EventKit's four-year
+ *  limit on one predicate (it silently matches no more than that). */
+const DEVICE_LOOK_AHEAD_MONTHS = 24;
+/** Days added on each side of N for the native read, so an occurrence overlapping an edge
+ *  is still returned and the adapter's edges are complete. */
+const DEVICE_READ_PAD_DAYS = 2;
+/** Most characters of calendar titles kept as the import's name. */
+const DEVICE_NAME_MAX_CHARS = 80;
+
+/** How a device read ended, for the chooser. `ok`: the calendars were read (review follows,
+ *  or the empty message when they held nothing). `not-authorized`: calendar permission was
+ *  withdrawn, so the chooser re-checks. `stale`: none of the chosen calendars is on the device
+ *  any more, so the chooser lists them again (a message says so). `failed`: anything else (a message says why), or a
+ *  newer run or a close overtook this one. */
+export type DeviceReadOutcome = 'ok' | 'not-authorized' | 'stale' | 'failed';
 
 export type FileImportPhase = 'idle' | 'reading' | 'checking' | 'reviewing' | 'importing' | 'done';
 
@@ -153,12 +203,23 @@ export type FileCommitResult =
   /** Nothing to do (wrong phase, nothing ticked). */
   | { kind: 'nothing' };
 
-const REJECTION_KEYS: Record<CalendarFileRejection, UIStringKey> = {
+/** The rejections only a file can meet; `unreadable` and `empty` name the source, so they
+ *  come from `IMPORT_SOURCE_COPY`. */
+const FILE_REJECTION_KEYS: Record<
+  Exclude<CalendarFileRejection, 'unreadable' | 'empty'>,
+  UIStringKey
+> = {
   'not-calendar': 'calendarFile.error.notCalendar',
-  empty: 'calendarFile.error.empty',
   'too-large': 'calendarFile.error.tooLarge',
-  unreadable: 'calendarFile.error.unreadable',
 };
+
+type ReadOk = Extract<ReadIcsResult, { kind: 'ok' }>;
+
+/** The first instant of `ymd` in `zone`, as epoch milliseconds. A zone this engine cannot
+ *  resolve falls back to UTC midnight: the read is padded by days, so hours cannot matter. */
+function dayStartMs(ymd: string, zone: string): number {
+  return zonedInstant(ymd, '00:00', zone) ?? Date.parse(`${ymd}T00:00:00Z`);
+}
 
 /** What the last remote check read, so a re-plan inside its window needs no second read. */
 interface CheckedRemote {
@@ -196,6 +257,8 @@ function chunkCandidates(
 export const useCalendarFileImportStore = defineStore('calendarFileImport', () => {
   const { canManagePod } = usePermissions();
 
+  /** Where events come from. Set ONLY by `open(source)`; logs and messages read it. */
+  const source = ref<ImportSource>('file');
   const phase = ref<FileImportPhase>('idle');
   /** 0 to 1 while reading or importing. */
   const progress = ref(0);
@@ -284,7 +347,7 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
       level,
       surface: SURFACE,
       message: action,
-      context: { action, kind: KIND, ...context },
+      context: { action, kind: source.value, ...context },
     });
   }
 
@@ -319,30 +382,38 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
     lookBackMonths.value = DEFAULT_LOOK_BACK_MONTHS;
   }
 
-  /** Start a fresh import (the modal opening). */
-  function open(): void {
+  /** Start a fresh import from `from` (the modal opening). The only place the source is set. */
+  function open(from: ImportSource = 'file'): void {
     reset();
+    source.value = from;
   }
 
-  /** Back to choosing a file, with a message. */
-  function failToChoose(msg: FileImportMessage): void {
+  /** Back to choosing (a file, or the device's calendars), with a message or none. */
+  function failToChoose(msg: FileImportMessage | null): void {
     clearReview();
     message.value = msg;
     phase.value = 'idle';
   }
 
+  /** The message for a read rejection, in this source's words where it names the source. */
+  function rejectionKey(rejection: CalendarFileRejection): UIStringKey {
+    return rejection === 'unreadable' || rejection === 'empty'
+      ? IMPORT_SOURCE_COPY[source.value][rejection]
+      : FILE_REJECTION_KEYS[rejection];
+  }
+
   function reject(rejection: CalendarFileRejection, errorCode: string): void {
     log('warn', 'file_rejected', { error_code: errorCode });
-    failToChoose({ key: REJECTION_KEYS[rejection] });
+    failToChoose({ key: rejectionKey(rejection) });
   }
 
   function planFailed(error: unknown, what: string): void {
     reportError({
       surface: SURFACE,
       severity: 'error',
-      message: `calendar file import: planning failed (${what}); nothing was written`,
+      message: `calendar ${source.value} import: planning failed (${what}); nothing was written`,
       error,
-      context: { action: 'file_plan_failed', kind: KIND },
+      context: { action: 'file_plan_failed', kind: source.value },
     });
     failToChoose({ key: 'calendarFile.error.generic' });
   }
@@ -377,16 +448,64 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
 
   // ── Reading ──────────────────────────────────────────────────────────────
 
-  /** Read a chosen (or dropped) file, then check and plan. Never rejects. */
-  async function chooseFile(file: File): Promise<void> {
+  /** A new read: overtakes any read in flight, clears the last review, shows `reading` under
+   *  `label` (the file's name, or the device calendars' titles). */
+  function begin(label: string): { mine: number; signal: AbortSignal } {
     controller?.abort();
     const mine = ++generation;
     const ctrl = new AbortController();
     controller = ctrl;
     clearReview();
-    fileName.value = file.name;
+    fileName.value = label;
     sourceApp.value = null;
     phase.value = 'reading';
+    return { mine, signal: ctrl.signal };
+  }
+
+  /** The home zone (resolved once per read) and the family id the event ids derive from.
+   *  Null after failing back to choose when there is no active family. */
+  function readContext(): { homeZone: string; familyId: string } | null {
+    homeZone = resolveZone();
+    const familyId = useFamilyContextStore().activeFamilyId;
+    if (!familyId) {
+      planFailed(new Error('no active family to derive ids for'), 'no-family');
+      return null;
+    }
+    return { homeZone, familyId };
+  }
+
+  /**
+   * The part of finishing a read both sources share: drop a stale or aborted read, report a
+   * reader that threw, map a rejection to its message, and keep the events. Null when the
+   * read did not succeed (the person is back at choose with a message, or a newer run owns
+   * the store). The caller then records its own timing and read log and plans.
+   */
+  function acceptRead(mine: number, result: ReadIcsResult): ReadOk | null {
+    if (mine !== generation || result.kind === 'aborted') return null;
+    if (result.kind === 'error') {
+      if (result.error.kind === 'reader-threw') {
+        reportError({
+          surface: SURFACE,
+          severity: 'error',
+          message: `calendar ${source.value} import: the reader threw; nothing was read or written`,
+          error: result.cause,
+          context: { action: 'file_parse_failed', kind: source.value },
+        });
+        failToChoose({ key: rejectionKey('unreadable') });
+        return null;
+      }
+      reject(rejectionFor(result.error.kind), result.error.kind);
+      return null;
+    }
+    sourceApp.value = result.sourceApp;
+    incomplete.value = result.incomplete;
+    readEvents = result.events;
+    return result;
+  }
+
+  /** Read a chosen (or dropped) file, then check and plan. Never rejects. */
+  async function chooseFile(file: File): Promise<void> {
+    const { mine, signal } = begin(file.name);
 
     const read = await readCalendarFile(file);
     if (mine !== generation) return;
@@ -396,57 +515,182 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
       return;
     }
 
-    homeZone = resolveZone();
-    const familyId = useFamilyContextStore().activeFamilyId;
-    if (!familyId) {
-      planFailed(new Error('no active family to derive ids for'), 'no-family');
-      return;
-    }
+    const context = readContext();
+    if (!context) return;
 
     const started = performance.now();
     const result = await readIcs(read.text, {
-      homeZone,
-      familyId,
-      signal: ctrl.signal,
+      ...context,
+      signal,
       onProgress: (f) => {
         if (mine === generation) progress.value = f;
       },
     });
-    if (mine !== generation || result.kind === 'aborted') return;
-
-    if (result.kind === 'error') {
-      if (result.error.kind === 'reader-threw') {
-        reportError({
-          surface: SURFACE,
-          severity: 'error',
-          message: 'calendar file import: the reader threw; nothing was read or written',
-          error: result.cause,
-          context: { action: 'file_parse_failed', kind: KIND },
-        });
-        failToChoose({ key: REJECTION_KEYS.unreadable });
-        return;
-      }
-      reject(rejectionFor(result.error.kind), result.error.kind);
-      return;
-    }
+    const ok = acceptRead(mine, result);
+    if (!ok) return;
 
     perfTiming.record('calendar-file.parse', performance.now() - started, {
       perf_doc_bytes: read.bytes,
-      perf_entity_count: result.eventCount,
+      perf_entity_count: ok.eventCount,
     });
-    const droppedExceptions = result.events.reduce((n, e) => n + e.droppedExceptions, 0);
+    const droppedExceptions = ok.events.reduce((n, e) => n + e.droppedExceptions, 0);
     log('info', 'file_read', {
       // Counts only, in the existing `detail` key: a cut-off file, unsplittable lines and
       // skipped/edited dates that named no real occurrence, so a "some events are missing"
       // report can be triaged from the logs.
-      detail: `${result.sourceApp}|incomplete:${result.incomplete ? 1 : 0}|skipped_lines:${result.skippedLines}|dropped_exceptions:${droppedExceptions}`,
-      count: result.eventCount,
+      detail: `${ok.sourceApp}|incomplete:${ok.incomplete ? 1 : 0}|skipped_lines:${ok.skippedLines}|dropped_exceptions:${droppedExceptions}`,
+      count: ok.eventCount,
       format: 'ics',
     });
-    sourceApp.value = result.sourceApp;
-    incomplete.value = result.incomplete;
-    readEvents = result.events;
     await planAndCheck(mine);
+  }
+
+  /** A device read that failed: reported (a fixed code, counts only), then back to choose
+   *  with the unreadable message. */
+  function deviceReadFailed(
+    errorCode: string,
+    error: unknown,
+    extra: Record<string, unknown> = {}
+  ): DeviceReadOutcome {
+    reportError({
+      surface: SURFACE,
+      severity: 'error',
+      message: `calendar ${source.value} import: the device read failed (${errorCode}); nothing was read or written`,
+      error,
+      context: {
+        action: 'device_read_failed',
+        kind: source.value,
+        error_code: errorCode,
+        ...extra,
+      },
+    });
+    failToChoose({ key: rejectionKey('unreadable') });
+    return 'failed';
+  }
+
+  /**
+   * Read the chosen calendars on this device once (plan 2026-12-09, section 4), then check
+   * and plan exactly as for a file. Never rejects.
+   *
+   * The read covers the nominal range N (12 months back to 24 ahead, in home-zone dates)
+   * padded by two days each side; the look-back pills then re-plan from what was read. The
+   * native read cannot be cancelled: closing or a newer run discards its result (the
+   * generation is checked after the read, after the adapter and in `acceptRead`). There is
+   * no progress during the native read; it reports none.
+   */
+  async function chooseDeviceCalendars(
+    calendars: readonly DeviceCalendarInfo[]
+  ): Promise<DeviceReadOutcome> {
+    // The import's name: its calendars' titles (an untitled calendar adds nothing; the
+    // Imported group shows its own name for a record with none).
+    const titles = calendars
+      .map((c) => (typeof c.title === 'string' ? c.title.trim() : ''))
+      .filter(Boolean);
+    const { mine, signal } = begin(capText(titles.join(', '), DEVICE_NAME_MAX_CHARS));
+    const context = readContext();
+    if (!context) return 'failed';
+
+    const today = todayYmd();
+    const rangeStart = rangeStartYmd(today, DEVICE_LOOK_BACK_MONTHS);
+    const rangeEnd = rangeStartYmd(today, -DEVICE_LOOK_AHEAD_MONTHS);
+    const started = performance.now();
+
+    let read: ReadDeviceEventsResult;
+    try {
+      read = await DeviceCalendar.readEvents({
+        calendarIds: calendars.map((c) => c.id),
+        startMs: dayStartMs(addDaysYmd(rangeStart, -DEVICE_READ_PAD_DAYS), context.homeZone),
+        // Exclusive: the first instant after the last padded day.
+        endMs: dayStartMs(addDaysYmd(rangeEnd, DEVICE_READ_PAD_DAYS + 1), context.homeZone),
+        maxRecords: MAX_FILE_EVENTS,
+        maxTextChars: MAX_VALUE_CHARS,
+      });
+    } catch (error) {
+      if (mine !== generation) return 'failed';
+      const code = deviceCalendarErrorCode(error);
+      if (code === 'not-authorized') {
+        // Permission withdrawn since the chooser listed the calendars. Not an error to page
+        // on: the chooser re-checks and shows the refused screen with its way to Settings.
+        log('warn', 'device_read_failed', { error_code: code });
+        failToChoose(null);
+        return 'not-authorized';
+      }
+      if (code === 'no-calendars') {
+        // Every ticked calendar has left the device since the list was shown (an account
+        // removed, a calendar deleted by sync). Trying again cannot work until the list is
+        // read again, so the chooser re-lists; nothing here is ours to page on.
+        log('warn', 'device_read_failed', { error_code: code, count: calendars.length });
+        failToChoose({ key: 'calendarDevice.error.changed' });
+        return 'stale';
+      }
+      return deviceReadFailed(code, error);
+    }
+    if (mine !== generation) return 'failed';
+
+    // `registerPlugin` is an unchecked cast: a reply without a record list is a plugin/JS
+    // mismatch, shown as unreadable rather than as an empty calendar.
+    const reply = read as Partial<ReadDeviceEventsResult> | null | undefined;
+    const records: readonly unknown[] | null = Array.isArray(reply?.records) ? reply.records : null;
+    const missing = Number.isInteger(reply?.missingCalendars) ? Number(reply?.missingCalendars) : 0;
+    const readTail = `missing_calendars:${missing}|calendars:${calendars.length}`;
+    if (!records) {
+      return deviceReadFailed('malformed', new Error('the device read returned no record list'));
+    }
+
+    if (reply?.truncated) {
+      // A cut-off read is never planned: missing occurrences would turn into skipped ones.
+      log('warn', 'device_read_failed', {
+        error_code: 'truncated',
+        count: records.length,
+        detail: readTail,
+      });
+      failToChoose({ key: 'calendarDevice.error.tooMany' });
+      return 'failed';
+    }
+
+    if (records.length === 0) {
+      log('info', 'device_read', { count: 0, format: 'eventkit', detail: readTail });
+      failToChoose({ key: rejectionKey('empty') });
+      return 'ok';
+    }
+
+    let adapted: DeviceAdapterResult;
+    try {
+      adapted = deviceEventsToIcsEvents(records, {
+        homeZone: context.homeZone,
+        rangeStartYmd: rangeStart,
+        rangeEndYmd: rangeEnd,
+      });
+    } catch (error) {
+      // Classified: the adapter throws only on a bug; it is reported as the reader throwing.
+      acceptRead(mine, { kind: 'error', error: { kind: 'reader-threw' }, cause: error });
+      return 'failed';
+    }
+    if (mine !== generation) return 'failed';
+    const statsDetail = `${Object.entries(adapted.stats)
+      .map(([k, n]) => `${k}:${n}`)
+      .join('|')}|${readTail}`;
+    if (adapted.stats.malformed === records.length) {
+      // Every record failed validation: a Swift serialisation slip, not an empty calendar.
+      return deviceReadFailed('malformed', new Error('every device record was malformed'), {
+        count: records.length,
+        detail: statsDetail,
+      });
+    }
+    const result = await readIcsEvents(
+      adapted.events,
+      { sourceApp: 'apple', eventCount: adapted.events.length, incomplete: false, skippedLines: 0 },
+      { ...context, signal }
+    );
+    const ok = acceptRead(mine, result);
+    if (!ok) return 'failed';
+
+    perfTiming.record('calendar-device.read', performance.now() - started, {
+      perf_entity_count: records.length,
+    });
+    log('info', 'device_read', { count: records.length, format: 'eventkit', detail: statsDetail });
+    await planAndCheck(mine);
+    return 'ok';
   }
 
   // ── Checking and planning ────────────────────────────────────────────────
@@ -534,7 +778,7 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
     const cannotTotal = IMPORT_PROBLEMS.reduce((n, r) => n + p.cannot[r].length, 0);
     log('info', 'file_plan', {
       count: p.candidates.length,
-      detail: `already:${p.alreadyHere.length}|cannot:${cannotTotal}|out_of_range:${p.outOfRange}|zone_guessed:${p.zoneGuessed}|range:${lookBackMonths.value}|duplicate_uids:${p.duplicateUids}`,
+      detail: `already:${p.alreadyHere.length}|cannot:${cannotTotal}|out_of_range:${p.outOfRange}|zone_guessed:${p.zoneGuessed}|range:${lookBackMonths.value}|duplicate_uids:${p.duplicateUids}|own_by_notes:${p.ownByNotes}`,
     });
     // Which repeat rule failed rides on its reason's own event (the first plan of a file has
     // every refused repeat here, before any is brought in as one-time).
@@ -821,12 +1065,12 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
         surface: SURFACE,
         severity: unverified ? 'critical' : 'error',
         message: unverified
-          ? `calendar file import: chunk ${stage} committed but is not in the projection; ${saved.value} of ${activityTotal} activities written, a retry is safe (derived ids)`
-          : `calendar file import: chunk ${stage} failed and was not written (the chunk is atomic); ${saved.value} of ${activityTotal} activities written before it`,
+          ? `calendar ${source.value} import: chunk ${stage} committed but is not in the projection; ${saved.value} of ${activityTotal} activities written, a retry is safe (derived ids)`
+          : `calendar ${source.value} import: chunk ${stage} failed and was not written (the chunk is atomic); ${saved.value} of ${activityTotal} activities written before it`,
         error,
         context: {
           action: 'file_commit_failed',
-          kind: KIND,
+          kind: source.value,
           error_code: unverified ? 'verify-missing' : 'batch-write-threw',
           stage,
         },
@@ -886,6 +1130,7 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
     // actions
     open,
     chooseFile,
+    chooseDeviceCalendars,
     setRange,
     toggle,
     toggleAll,
