@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ### Added
 
-- Apple Calendar events can be imported from the calendars on an iPhone or iPad with one permission tap (built behind a feature gate, not yet switched on).
+- Apple Calendar events can be imported from the calendars on an iPhone or iPad with one permission tap.
 
 ### Changed
 

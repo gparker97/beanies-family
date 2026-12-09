@@ -152,13 +152,12 @@ export const FLAG_REGISTRY = [
     // row shows anywhere and the calendar permission is never requested. The UI is iOS-only
     // (web and Android show the row disabled with a pointer to the iPhone or iPad app), and
     // only a real device can prove it, so a dev-build toggle tests very little.
-    // ⚠️ COMMITTED OFF until greg has run the device checklist on a TestFlight build cut with
-    // `flag_preview: appleCalendarImport` (PREVIEWABLE_FLAGS below). Turning it on is a
-    // separate, later commit, which also removes the id from PREVIEWABLE_FLAGS.
+    // Committed ON 2026-12-09, after greg ran it on a TestFlight preview build (1.7.5, 144)
+    // and the logs from those runs were clean; it left PREVIEWABLE_FLAGS in the same commit.
     id: 'appleCalendarImport',
     label: 'Apple Calendar import',
     description:
-      'One-time import from the calendars on an iPhone or iPad (EventKit). iOS-only UI; committed off until the device checklist passes on TestFlight.',
+      'One-time import from the calendars on an iPhone or iPad (EventKit). iOS-only UI; web and Android show a pointer row.',
   },
 ] as const;
 
@@ -184,9 +183,10 @@ export function isKnownFlag(id: string): id is DevFlag {
  * preview of `podCompaction` would rewrite a real family's pod. A const list rather than a
  * field on the registry tuple, which would widen its union type.
  *
- * EXIT: an id leaves this list in the commit that turns its flag on.
+ * EXIT: an id leaves this list in the commit that turns its flag on. Empty means no flag is
+ * in preview; the next committed-off, device-only feature adds its id here.
  */
-export const PREVIEWABLE_FLAGS: readonly DevFlag[] = ['appleCalendarImport'];
+export const PREVIEWABLE_FLAGS: readonly DevFlag[] = [];
 
 /** A `VITE_FLAG_PREVIEW` value split into the ids that may be previewed and the ones that may not. */
 export interface FlagPreview {

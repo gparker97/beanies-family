@@ -6,7 +6,7 @@ import {
   listFlags,
   type DevFlag,
 } from './flags';
-import { FLAG_IDS, parseFlagPreview } from './flagRegistry';
+import { FLAG_IDS, PREVIEWABLE_FLAGS, parseFlagPreview } from './flagRegistry';
 import { COMMITTED_FLAGS } from './featureFlags.committed';
 
 // Pin committed state so these tests are deterministic no matter what the dev
@@ -117,8 +117,19 @@ describe('config/flags', () => {
     }
   });
 
-  describe('build-time preview (VITE_FLAG_PREVIEW)', () => {
-    const PREVIEWABLE: DevFlag = 'appleCalendarImport';
+  it('a flag outside PREVIEWABLE_FLAGS is never switched on by VITE_FLAG_PREVIEW', () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('VITE_FLAG_PREVIEW', FLAG);
+    expect(isFlagEnabled(FLAG)).toBe(false);
+    expect(parseFlagPreview(`${FLAG},typo`)).toEqual({ flags: [], rejected: [FLAG, 'typo'] });
+    expect(parseFlagPreview(undefined)).toEqual({ flags: [], rejected: [] });
+  });
+
+  // These need a flag that has opted in. PREVIEWABLE_FLAGS is empty whenever no feature is
+  // in preview (an id leaves it when its flag goes on), and they run again the next time
+  // one is added.
+  describe.skipIf(PREVIEWABLE_FLAGS.length === 0)('build-time preview (VITE_FLAG_PREVIEW)', () => {
+    const PREVIEWABLE = PREVIEWABLE_FLAGS[0] as DevFlag;
     const PREVIEW_KEY = `beanies:flag:${PREVIEWABLE}`;
 
     it('turns a previewable flag ON in production', () => {
