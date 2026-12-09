@@ -25,7 +25,7 @@ Let’s look at the best apps around, and figure out which of them can help us g
 
 ![A banner reading best family organizer apps in 2027 above the logos of cozi, timetree, familywall, google and apple calendar, skylight, hearth, nori, jam, greenlight, busykid and beanies.family, with maple and ollie stamped closed. Below it, a cartoon family kitchen in chaos: dad is on the floor tangled in a phone cord saying can i get back to you, i'm a bit tied up, while mum, holding her phone with two kids pulling at her, says we need an app to organize this family.](/blog/best-family-organizer-apps-2027-cover.webp 'wide')
 
-_here’s the family organizer apps we evaluated in this roundup, and also Maple and Ollie, which both shut down in 2026 (and took your data with them)_
+_these are the family organizer apps we evaluated in this roundup, plus Maple and Ollie, which both shut down in 2026 (and took your data with them)_
 
 ## The best family organizer apps in 2027, at a glance
 
