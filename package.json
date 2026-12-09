@@ -76,7 +76,7 @@
     "@zxcvbn-ts/core": "^4.3.0",
     "@zxcvbn-ts/language-common": "^4.2.0",
     "chart.js": "^4.6.1",
-    "ehbp": "0.7.0",
+    "ehbp": "0.7.1",
     "html-to-image": "^1.11.13",
     "idb": "^8.0.4",
     "jspdf": "^4.2.1",
@@ -84,7 +84,7 @@
     "pdfjs-dist": "^4.10.38",
     "pinia": "^4.1.0",
     "qrcode": "^1.5.4",
-    "vue": "^3.5.46",
+    "vue": "^3.5.47",
     "vue-chartjs": "^5.3.7",
     "vue-router": "^4.6.5",
     "vuedraggable": "^4.1.0"
