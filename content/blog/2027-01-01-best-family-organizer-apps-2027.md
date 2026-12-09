@@ -7,7 +7,7 @@ category: review
 coverEmoji: 🫘
 coverImage: /blog/best-family-organizer-apps-2027-cover.webp
 excerpt: 'the best family organizer apps for 2027, compared on price, privacy and staying power: cozi, timetree, familywall, skylight and more, now that maple is gone.'
-subtitle: 'a fair ranking of the best family organization software available today for busy families in 2027'
+subtitle: 'a fair and honest ranking of the best family organization software available today for busy families in 2027'
 featured: false
 author: greg
 draft: true
@@ -58,12 +58,12 @@ Cozi does shared calendars, lists, chores and a recipe box well, and it has been
 
 ## What are the best Cozi alternatives?
 
-[**The best Cozi alternative**](https://beanies.family/blog/best-cozi-maple-alternatives-in-2026?utm_source=blog&utm_medium=post&utm_campaign=best-family-organizer-apps-2027&utm_content=best-cozi-maple-alternatives-in-2026-post) **depends on what you want to get away from.**
+[**The best Cozi alternative**](https://beanies.family/blog/best-cozi-maple-alternatives-in-2026?utm_source=blog&utm_medium=post&utm_campaign=best-family-organizer-apps-2027&utm_content=best-cozi-maple-alternatives-in-2026-post) **depends on the aspect of Cozi you’d most like to avoid:**
 
-- **If it's the price:** TimeTree's free tier gives you a shared calendar for the whole family, with ads. Google Calendar and Apple's shared family calendar are free with no ads if a calendar is all you need.
-- **If it's the ads:** beanies.family has no ads on any plan, including the free trial. Nori's free tier is also ad-free, on iPhone, Android and the web.
-- **If you want more than a calendar:** FamilyWall has the widest feature list, with budgets and meal planning on its premium plan, about $45 a year. beanies.family puts the calendar, to-dos, chores, meals and family finances on its $30 a year plan.
-- **If it's your data:** [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=best-family-organizer-apps-2027&utm_content=homepage-local-first) is [local-first](https://beanies.family/guides/local-first-family-finance-planning-tools?utm_source=blog&utm_medium=post&utm_campaign=best-family-organizer-apps-2027&utm_content=pillar-local-first-data), meaning it keeps your family's data in one encrypted file on your own storage, not on a company server. That’s one thing that sets beanies.family apart - no other software or app on this list does that.
+- **If it's price:** TimeTree's free tier gives you a shared calendar for the whole family, with ads. Google Calendar and Apple's shared family calendar are free with no ads if a calendar is all you need.
+- **If it's ads:** beanies.family has no ads on any plan, including the free trial. Nori's free tier is also ad-free, on iPhone, Android and the web.
+- **If you want more features:** FamilyWall has the widest feature list, with budgets and meal planning on its premium plan, about $45 a year. beanies.family puts the calendar, to-dos, chores, meals and family finances on its $30 a year plan.
+- **If it's privacy and data safety:** [beanies.family](https://beanies.family/?utm_source=blog&utm_medium=post&utm_campaign=best-family-organizer-apps-2027&utm_content=homepage-local-first) is [local-first](https://beanies.family/guides/local-first-family-finance-planning-tools?utm_source=blog&utm_medium=post&utm_campaign=best-family-organizer-apps-2027&utm_content=pillar-local-first-data), meaning it keeps your family's data in one encrypted file on your own storage, not on a company server. That’s one thing that sets beanies.family apart - no other software or app on this list does that.
 
 If you're moving, I wrote [a guide to switching from Cozi](https://beanies.family/from/cozi?utm_source=blog&utm_medium=post&utm_campaign=best-family-organizer-apps-2027&utm_content=from-cozi) that covers getting your calendar and lists out.
 
