@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 - A few calendar import messages no longer say "file".
 - App version is now 1.8.0.
+- Routine dependency updates (not yet deployed).
 
 ## 2026-12-08
 
