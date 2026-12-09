@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 ### Changed
 
 - A few calendar import messages no longer say "file".
+- App version is now 1.7.5 (for a TestFlight test build; no release note).
 
 ## 2026-12-08
 
