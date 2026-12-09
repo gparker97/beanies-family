@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 ### Added
 
 - Apple Calendar events can be imported from the calendars on an iPhone or iPad with one permission tap.
+- Blog posts that compare apps in a table now show it as a scorecard: each app's logo, prices set in bold, a wider layout on desktop and one card per app on a phone (used first by the 2027 family organizer roundup, not yet published).
 
 ### Changed
 

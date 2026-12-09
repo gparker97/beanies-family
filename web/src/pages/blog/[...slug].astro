@@ -254,7 +254,8 @@ const jsonLd = post.data.author === 'greg' ? [blogPosting, AUTHOR] : [blogPostin
     // guard a linked badge did both: the lightbox opened ON TOP of the
     // navigation it had just started. Zooming a store badge is meaningless
     // anyway -- the reader wants the store, not a bigger picture of it.
-    if (img && !img.closest('a')) open(img.src);
+    // A logo in a table (a comparison table's app icon) is not an illustration either.
+    if (img && !img.closest('a') && !img.closest('table')) open(img.src);
   });
   overlay.addEventListener('click', function(e) {
     if (e.target === overlay) close();
@@ -571,6 +572,230 @@ const jsonLd = post.data.author === 'greg' ? [blogPosting, AUTHOR] : [blogPostin
   .blog-prose table { font-size: 0.88rem; }
   .blog-prose table th,
   .blog-prose table td { padding: 0.6rem 0.7rem; }
+}
+
+/* ── Comparison scorecard (`table.cmp`) ──────────────────────────────────
+   A table whose rows are apps (see lib/rehype-comparison-table.mjs, which
+   adds the class, the logos, `data-label`, `data-free` and `.amt`). It is
+   the centrepiece of a roundup post, so it gets its own treatment: the
+   slate band and orange rule of the roundup cover, each app's own icon,
+   prices set to be compared down the column, and the same 880px breakout
+   a wide image gets. On a phone each row becomes a card, so nothing
+   scrolls sideways. These rules sit after the standard table rules and
+   repeat `.blog-prose table.cmp` so they outrank them. */
+.blog-prose .table-scroll:has(.cmp) {
+  margin: 2rem 0 1.2rem calc(50% - min(440px, 50vw - 16px));
+  max-width: none;
+  overflow: visible;
+  width: min(880px, 100vw - 32px);
+}
+.blog-prose table.cmp {
+  background: white;
+  border-radius: 22px;
+  box-shadow: 0 22px 44px -28px rgb(44 62 80 / 45%);
+  font-size: 0.92rem;
+  min-width: 0;
+  table-layout: fixed;
+}
+.blog-prose table.cmp thead th {
+  background: #2c3e50;
+  border-bottom: 3px solid #f15d22;
+  border-right: 0;
+  /* The column widths below are shares of the table, padding included. */
+  box-sizing: border-box;
+  color: #daeef9;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  padding: 0.95rem 1rem;
+  text-transform: uppercase;
+}
+.blog-prose table.cmp thead th:nth-child(1) { width: 23%; }
+.blog-prose table.cmp thead th:nth-child(2) { width: 18%; }
+.blog-prose table.cmp thead th:nth-child(3) { width: 16%; }
+.blog-prose table.cmp thead th:nth-child(4) { width: 17%; }
+.blog-prose table.cmp tbody tr > th,
+.blog-prose table.cmp tbody tr > td {
+  background: none;
+  border-bottom: 0;
+  border-right: 0;
+  border-top: 1px solid rgb(44 62 80 / 9%);
+  color: rgb(44 62 80 / 78%);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 400;
+  letter-spacing: 0;
+  padding: 0.9rem 1rem;
+  text-align: left;
+  vertical-align: middle;
+}
+.blog-prose table.cmp tbody tr:first-child > th,
+.blog-prose table.cmp tbody tr:first-child > td { border-top: 0; }
+.blog-prose table.cmp tbody tr:hover > th,
+.blog-prose table.cmp tbody tr:hover > td { background: #f0f7fd; }
+.blog-prose table.cmp .app {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+}
+.blog-prose table.cmp .marks {
+  display: flex;
+  flex: none;
+}
+/* The logo is an app icon, not a content image: undo the photo frame
+   `.blog-prose img` gives every image (as `.th-mark` does above). */
+.blog-prose table.cmp .app-mark {
+  background: white;
+  border: 0;
+  border-radius: 0.8rem;
+  box-shadow: 0 0 0 1px rgb(44 62 80 / 12%), 0 4px 10px -6px rgb(44 62 80 / 50%);
+  cursor: inherit;
+  display: block;
+  height: 2.75rem;
+  margin: 0;
+  max-width: none;
+  padding: 0;
+  width: 2.75rem;
+}
+.blog-prose table.cmp .marks.pair .app-mark {
+  border-radius: 0.68rem;
+  height: 2.3rem;
+  width: 2.3rem;
+}
+.blog-prose table.cmp .marks.pair .app-mark + .app-mark {
+  box-shadow: 0 0 0 2px white, 0 4px 10px -6px rgb(44 62 80 / 50%);
+  margin-left: -0.7rem;
+  margin-top: 0.7rem;
+}
+.blog-prose table.cmp .app-name {
+  color: #2c3e50;
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  line-height: 1.2;
+}
+/* Notion bolds the app name; the name already carries the weight and, on a
+   phone, sits on the slate band, so it must not take the prose strong colour. */
+.blog-prose table.cmp .app-name strong {
+  color: inherit;
+  font-weight: 700;
+}
+/* Second column is the verdict; last column is the small print. */
+.blog-prose table.cmp tbody tr > td:nth-child(2) {
+  color: #2c3e50;
+  font-weight: 600;
+}
+.blog-prose table.cmp tbody tr > td:last-child { font-size: 0.875rem; }
+.blog-prose table.cmp .amt {
+  color: #2c3e50;
+  font-size: 1.02rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* Free option: a dot answers yes / trial or partial / no before the words
+   do. "No" is grey, not red: red is for destructive actions only. */
+.blog-prose table.cmp .free {
+  align-items: baseline;
+  display: inline-flex;
+  gap: 0.5rem;
+}
+.blog-prose table.cmp .free::before {
+  background: #9aa9b4;
+  border-radius: 50%;
+  content: '';
+  flex: none;
+  height: 0.6rem;
+  width: 0.6rem;
+}
+.blog-prose table.cmp td[data-free='yes'] .free::before { background: #27ae60; }
+.blog-prose table.cmp td[data-free='trial'] .free::before,
+.blog-prose table.cmp td[data-free='some'] .free::before { background: #e67e22; }
+/* Our own row is marked, so nobody has to wonder which one the author makes. */
+.blog-prose table.cmp tbody tr.is-ours > th,
+.blog-prose table.cmp tbody tr.is-ours > td { background: rgb(241 93 34 / 7%); }
+.blog-prose table.cmp tbody tr.is-ours:hover > th,
+.blog-prose table.cmp tbody tr.is-ours:hover > td { background: rgb(241 93 34 / 10%); }
+.blog-prose table.cmp tbody tr.is-ours > th { box-shadow: inset 4px 0 0 #f15d22; }
+
+@media (width <= 640px) {
+  .blog-prose .table-scroll:has(.cmp) {
+    margin: 1.6rem 0 1.2rem;
+    width: auto;
+  }
+  .blog-prose table.cmp {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    display: block;
+    overflow: visible;
+    table-layout: auto;
+  }
+  /* Still read out by a screen reader; each cell shows its own label instead. */
+  .blog-prose table.cmp thead {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    width: 1px;
+  }
+  .blog-prose table.cmp tbody {
+    display: grid;
+    gap: 0.8rem;
+  }
+  .blog-prose table.cmp tbody tr {
+    background: white;
+    border: 1px solid rgb(44 62 80 / 12%);
+    border-radius: 20px;
+    box-shadow: 0 14px 28px -22px rgb(44 62 80 / 45%);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    overflow: hidden;
+  }
+  .blog-prose table.cmp tbody tr > th,
+  .blog-prose table.cmp tbody tr > td {
+    border-top: 0;
+    display: block;
+    padding: 0.55rem 1rem;
+  }
+  .blog-prose table.cmp tbody tr > th,
+  .blog-prose table.cmp tbody tr:hover > th,
+  .blog-prose table.cmp tbody tr.is-ours > th {
+    background: #2c3e50;
+    border-bottom: 3px solid #f15d22;
+    box-shadow: none;
+    grid-column: 1 / -1;
+    padding: 0.75rem 1rem;
+  }
+  .blog-prose table.cmp tbody tr > th .app-name { color: white; }
+  .blog-prose table.cmp tbody tr > td,
+  .blog-prose table.cmp tbody tr:hover > td,
+  .blog-prose table.cmp tbody tr.is-ours > td { background: none; }
+  .blog-prose table.cmp tbody tr > td:nth-child(2) {
+    font-size: 1rem;
+    grid-column: 1 / -1;
+    padding-top: 0.85rem;
+  }
+  .blog-prose table.cmp tbody tr > td:last-child {
+    border-top: 1px dashed rgb(44 62 80 / 16%);
+    grid-column: 1 / -1;
+    margin-top: 0.3rem;
+    padding: 0.7rem 1rem 0.9rem;
+  }
+  .blog-prose table.cmp tbody tr > td::before {
+    color: rgb(44 62 80 / 70%);
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    margin-bottom: 0.15rem;
+    text-transform: uppercase;
+  }
+  .blog-prose table.cmp tbody tr.is-ours {
+    border-color: #f15d22;
+    box-shadow: 0 0 0 1px #f15d22, 0 14px 28px -22px rgb(241 93 34 / 70%);
+  }
 }
 
 .blog-prose code {

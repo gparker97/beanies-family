@@ -8,6 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 import rehypeGuideAnnotations from './src/lib/rehype-guide-annotations.mjs';
 import rehypeExternalLinks from './src/lib/rehype-external-links.mjs';
 import rehypeImageDims from './src/lib/rehype-image-dims.mjs';
+import rehypeComparisonTable from './src/lib/rehype-comparison-table.mjs';
 import rehypeTableWrap from './src/lib/rehype-table-wrap.mjs';
 import rehypeWideImages from './src/lib/rehype-wide-images.mjs';
 import assertCtaTagged from './src/lib/assert-cta-tagged.mjs';
@@ -95,6 +96,7 @@ export default defineConfig({
         rehypeGuideAnnotations,
         rehypeExternalLinks,
         rehypeImageDims,
+        rehypeComparisonTable,
         rehypeTableWrap,
         rehypeWideImages,
       ],
