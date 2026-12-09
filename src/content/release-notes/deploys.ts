@@ -17,6 +17,41 @@ import type { ReleaseNote } from './index';
 
 export const DEPLOY_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.09',
+    date: '2026-12-09',
+    month: '9 december 2026',
+    spotlight: true,
+    summary: {
+      en: 'Apple Calendar events can now be imported straight from an iPhone or iPad.',
+      beanie: 'apple calendar events can now be imported straight from an iphone or ipad.',
+    },
+    features: [
+      {
+        icon: '📱',
+        title: { en: 'Import from Apple Calendar', beanie: 'import from apple calendar' },
+        description: {
+          en: 'Events from the calendars on an iPhone or iPad can now be brought in with one tap of Allow, with no file to export. Everything is shown for review before it is saved, and nothing in Apple Calendar is changed.',
+          beanie:
+            'events from the calendars on an iphone or ipad can now be brought in with one tap of allow, with no file to export. everything is shown for review before it is saved, and nothing in apple calendar is changed.',
+        },
+        tryItRoute: '/settings',
+      },
+      {
+        icon: '💬',
+        title: { en: 'Join us on Discord', beanie: 'join us on discord' },
+        description: {
+          en: "Get the latest beanies news and tell us what's working (or not) - report any issues or share feedback, and help shape what's next.",
+          beanie:
+            "get the latest beanies news and tell us what's working (or not) - report any issues or share feedback, and help shape what's next.",
+        },
+        cta: {
+          label: { en: 'Join the Discord', beanie: 'join the discord' },
+          href: 'https://beanies.family/discord',
+        },
+      },
+    ],
+  },
+  {
     version: '2026.12.06',
     date: '2026-12-06',
     month: '6 december 2026',
