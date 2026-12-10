@@ -33,6 +33,7 @@ import type { ChoreCelebrationAnchor } from '@/utils/choreCelebration';
 import { DEFAULT_CHORE_EMOJI, chorePictureAfterRename } from '@/constants/choreBlocks';
 import { useAuthStore } from '@/stores/authStore';
 import { UNASSIGNED } from '@/utils/wallJobs';
+import { isCardTodoHiddenOnWall } from '@/utils/audience';
 import type { WallChoreLane, WallJob, WallListGroup } from '@/types/wall';
 
 const SURFACE = 'beanie-wall';
@@ -174,8 +175,11 @@ export function useWallJobs(options: UseWallJobsOptions = {}) {
     // the gate is off.
     const choreDays: Record<string, BeanChoreDay> = {};
     if (choresOn) for (const id of memberIds) choreDays[id] = choreStore.choreDayFor(id);
+    // The wall is a shared screen, treated as a child audience: a card-made to-do shows only
+    // when it is assigned to children alone. `buildWallJobs` keeps its signature.
+    const resolveMember = (id: string) => familyStore.members.find((m) => m.id === id);
     return buildWallJobs({
-      todos: todoStore.todos,
+      todos: todoStore.todos.filter((t) => !isCardTodoHiddenOnWall(t, resolveMember)),
       lists: listStore.lists,
       memberIds,
       // The day is the reactive `today` (so the board recomputes at midnight); the clock adds

@@ -1559,3 +1559,99 @@ describe('todoStore: "Show from" (show rules and plates)', () => {
     ]);
   });
 });
+
+describe('todoStore: viewerTodos (Who Owns What hidden from a child by default)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.clearAllMocks();
+  });
+
+  function seat(viewer: Partial<FamilyMember>): void {
+    const familyStore = useFamilyStore();
+    const base = {
+      color: '#000',
+      email: '',
+      requiresPassword: false,
+      createdAt: '2030-01-01T00:00:00.000Z',
+      updatedAt: '2030-01-01T00:00:00.000Z',
+    };
+    familyStore.members = [
+      { ...base, id: 'm-dad', name: 'Dad', role: 'owner', ageGroup: 'adult' } as FamilyMember,
+      {
+        ...base,
+        id: 'm-kid',
+        name: 'Kid',
+        role: 'member',
+        ageGroup: 'child',
+        ...viewer,
+      } as FamilyMember,
+    ];
+    familyStore.currentMemberId = 'm-kid';
+  }
+
+  // Dated, so each one would count on the nav badge (overdue or due today).
+  const dadsCard = todo({
+    id: 'dads-card',
+    title: 'Tooth Fairy Duty',
+    cardId: 'tooth-fairy',
+    assigneeIds: ['m-dad'],
+    dueDate: '2026-10-09',
+  });
+  const nobodysCard = todo({
+    id: 'nobodys-card',
+    title: 'Gift wrap',
+    cardId: 'gifts',
+    dueDate: '2026-10-09',
+  });
+  const kidsCard = todo({
+    id: 'kids-card',
+    title: 'Trash Night',
+    cardId: 'trash',
+    assigneeIds: ['m-kid'],
+    dueDate: '2026-10-09',
+  });
+  const plain = todo({ id: 'plain', title: 'Buy fruit', dueDate: '2026-10-09' });
+  const all = [dadsCard, nobodysCard, kidsCard, plain];
+
+  it('hides the card to-dos a child without the permission does not hold; raw `todos` keeps them', () => {
+    seat({});
+    const store = useTodoStore();
+    store.todos = all;
+    expect(store.viewerTodos.map((t) => t.id)).toEqual(['kids-card', 'plain']);
+    expect(store.todos).toHaveLength(4);
+    expect(store.activeTodos).toHaveLength(4); // scheduling + reconcile stay raw
+  });
+
+  it('every display lane derives from it, so a hidden to-do never counts on the badge', () => {
+    seat({});
+    const store = useTodoStore();
+    store.todos = all;
+    const ids = (list: TodoItem[]) => list.map((t) => t.id).sort();
+    expect(ids(store.manualActiveTodos)).toEqual(['kids-card', 'plain']);
+    // The nav badge counts overdue + due today (`useNavBadges`).
+    expect(ids([...store.overdueTodos, ...store.dueTodayTodos])).toEqual(['kids-card', 'plain']);
+    expect(ids(store.filteredActiveTodos)).toEqual(['kids-card', 'plain']);
+  });
+
+  it('a child WITH the permission, or a grown-up, sees every to-do', () => {
+    seat({ canViewWhoOwnsWhat: true });
+    const store = useTodoStore();
+    store.todos = all;
+    expect(store.viewerTodos).toHaveLength(4);
+
+    useFamilyStore().currentMemberId = 'm-dad';
+    expect(store.viewerTodos).toHaveLength(4);
+  });
+
+  it('re-evaluates when the permission changes (no reload)', () => {
+    seat({});
+    const store = useTodoStore();
+    store.todos = all;
+    expect(store.viewerTodos).toHaveLength(2);
+    const familyStore = useFamilyStore();
+    familyStore.members = familyStore.members.map((m) =>
+      m.id === 'm-kid' ? { ...m, canViewWhoOwnsWhat: true } : m
+    );
+    expect(store.viewerTodos).toHaveLength(4);
+  });
+});

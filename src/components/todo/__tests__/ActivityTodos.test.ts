@@ -37,6 +37,10 @@ vi.mock('@/composables/useAuthoringMember', () => ({
 const { store } = vi.hoisted(() => ({
   store: {
     todos: [] as TodoItem[],
+    // The modal resolves through the viewer feed; nothing is hidden for this test's viewer.
+    get viewerTodos(): TodoItem[] {
+      return this.todos;
+    },
     session: { open: [], done: [] } as {
       open: SessionItem<TodoItem>[];
       done: SessionItem<TodoItem>[];

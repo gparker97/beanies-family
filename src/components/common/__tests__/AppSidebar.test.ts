@@ -16,6 +16,10 @@ vi.mock('@/composables/useTranslation', () => ({
 vi.mock('@/composables/usePermissions', () => ({
   usePermissions: () => ({ canViewFinances: ref(true) }),
 }));
+// Mounted without a router: every row is reachable (`useRouteAccess` has its own tests).
+vi.mock('@/composables/useRouteAccess', () => ({
+  useRouteAccess: () => ({ canReach: () => true }),
+}));
 vi.mock('@/composables/useNavBadges', () => ({ useNavBadges: () => ({ badgeFor: () => null }) }));
 const openFeedback = vi.fn();
 vi.mock('@/composables/useFeedbackModal', () => ({ useFeedbackModal: () => ({ openFeedback }) }));

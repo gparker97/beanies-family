@@ -24,6 +24,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useTranslation } from '@/composables/useTranslation';
+import { usePermissions } from '@/composables/usePermissions';
 import { usePersistedChoice } from '@/composables/usePersistedChoice';
 import { useDeepLinkParam } from '@/composables/useDeepLinkParam';
 import { confirmChoice } from '@/composables/useConfirm';
@@ -88,6 +89,10 @@ const SURFACE = 'responsibilities';
 
 const { t } = useTranslation();
 const store = useResponsibilityStore();
+// Belt and braces under the route guard and the access watch: both can pass a session whose
+// member record has not resolved (a cold boot on this URL), and nothing below checks who is
+// looking. So the page paints nothing until the viewer is known to be allowed.
+const { canViewWhoOwnsWhat } = usePermissions();
 const route = useRoute();
 const router = useRouter();
 
@@ -185,10 +190,13 @@ function closeEdit(): void {
 // link can't keep re-firing.
 useDeepLinkParam({
   param: 'card',
-  ready: () => store.isLoaded,
+  // Wait for the viewer too: the page paints nothing until they are known to be allowed, and
+  // a link consumed against a blank page would open its drawer before the page exists.
+  ready: () => store.isLoaded && canViewWhoOwnsWhat.value,
   open: (id) => {
     if (!store.isLoaded) return false;
-    if (store.cardById(id)) {
+    // `viewerCards`: a link to a skipped card resolves to nothing for a child.
+    if (store.viewerCardById(id)) {
       openCard(id);
       return true;
     }
@@ -263,7 +271,7 @@ function setDealMode(mode: string): void {
 
 /** Children see the cards still to deal, read-only. */
 const toDeal = computed(() =>
-  store.resolved.filter((c) => c.status === 'unsorted' || c.status === 'waiting')
+  store.viewerCards.filter((c) => c.status === 'unsorted' || c.status === 'waiting')
 );
 
 // ── Check-in ─────────────────────────────────────────────────────────────────
@@ -273,12 +281,14 @@ function openCheckIn(): void {
 }
 
 // ── ⋯ menu ───────────────────────────────────────────────────────────────────
-const hasKept = computed(() => store.stats.deck > 0);
+const hasKept = computed(() => store.viewerStats.deck > 0);
 
 const menuItems = computed<OverflowMenuItem[]>(() => {
   const items: OverflowMenuItem[] = [];
+  // Rhythm, the skipped pile and restore are for dealers: a child never sees a skipped card.
   if (canDeal.value) items.push({ id: 'rhythm', labelKey: 'whoOwnsWhat.menu.rhythm', icon: '🗓️' });
-  items.push({ id: 'skipped', labelKey: 'whoOwnsWhat.menu.skipped', icon: '⏭️' });
+  if (canDeal.value)
+    items.push({ id: 'skipped', labelKey: 'whoOwnsWhat.menu.skipped', icon: '⏭️' });
   if (canDeal.value)
     items.push({
       id: 'restore',
@@ -355,7 +365,7 @@ const {
   surface: 'deck-export',
   perfName: 'deck-export',
   build: () => {
-    const model = buildExportBlocks(store.resolved, exportResolvers);
+    const model = buildExportBlocks(store.viewerCards, exportResolvers);
     exportModel.value = model;
     exportPages.value = paginateExport(model.blocks);
   },
@@ -423,7 +433,11 @@ async function restoreDefaults(): Promise<void> {
 </script>
 
 <template>
-  <div class="space-y-6" :class="{ 'flex min-h-full flex-col': fillsHeight }">
+  <div
+    v-if="canViewWhoOwnsWhat"
+    class="space-y-6"
+    :class="{ 'flex min-h-full flex-col': fillsHeight }"
+  >
     <!-- Header (md+). Phones drop this decorative tagline row; its ＋ and ⋯ move into the
          controls row below, so the view switch and the actions share one row. -->
     <div v-if="!isMobile" class="flex items-start justify-between gap-3">
@@ -436,7 +450,8 @@ async function restoreDefaults(): Promise<void> {
           data-testid="who-owns-what-add"
           @click="newCard"
         />
-        <OverflowMenu :items="menuItems" @select="onMenu" />
+        <!-- Every ⋯ item is a dealer's: a child gets no menu at all, never an empty one. -->
+        <OverflowMenu v-if="menuItems.length" :items="menuItems" @select="onMenu" />
       </div>
     </div>
 
@@ -480,7 +495,7 @@ async function restoreDefaults(): Promise<void> {
           testid="who-owns-what"
           @run="runExport"
         />
-        <OverflowMenu v-if="isMobile" :items="menuItems" @select="onMenu" />
+        <OverflowMenu v-if="isMobile && menuItems.length" :items="menuItems" @select="onMenu" />
       </div>
     </div>
 
@@ -488,7 +503,7 @@ async function restoreDefaults(): Promise<void> {
     <template v-if="view === 'overview'">
       <FirstDealEmptyState
         v-if="store.isLoaded && store.isFirstDeal"
-        :total="store.stats.total"
+        :total="store.viewerStats.total"
         :can-deal="canDeal"
         @start="openDeal({ scope: 'unsorted' })"
         @browse="browseDeck"
@@ -534,7 +549,7 @@ async function restoreDefaults(): Promise<void> {
       v-else
       ref="deckGrid"
       v-model:filter="deckFilter"
-      :cards="store.resolved"
+      :cards="store.viewerCards"
       :can-edit="canDeal"
       @open="openCard"
     />

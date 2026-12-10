@@ -79,7 +79,9 @@ function openMealById(id: string): void {
 // ── Todo modal (for ScheduleCards / RecentActivityCard clicks) ───────────────
 const selectedTodoId = ref<string | null>(null);
 const selectedTodo = computed(() =>
-  selectedTodoId.value ? (todoStore.todos.find((t) => t.id === selectedTodoId.value) ?? null) : null
+  selectedTodoId.value
+    ? (todoStore.viewerTodos.find((t) => t.id === selectedTodoId.value) ?? null)
+    : null
 );
 
 // ── Medication detail modal — opened from critical-item taps. Resolves

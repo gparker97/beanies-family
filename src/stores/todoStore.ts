@@ -6,7 +6,8 @@ import { wrapAsync } from '@/composables/useStoreActions';
 import { useToday } from '@/composables/useToday';
 import * as todoRepo from '@/services/automerge/repositories/todoRepository';
 import { normalizeAssignees } from '@/utils/assignees';
-import { canSetNotifyParents, classifyAudience } from '@/utils/audience';
+import { canSetNotifyParents, classifyAudience, isCardTodoHiddenFrom } from '@/utils/audience';
+import { canMemberSeeWhoOwnsWhat } from '@/composables/useMemberInfo';
 import { useFamilyStore } from '@/stores/familyStore';
 import { sortTodos } from '@/utils/todo';
 import {
@@ -170,9 +171,26 @@ export const useTodoStore = defineStore('todos', () => {
 
   // Getters — to-dos live in one of three lanes: active (open, committed) /
   // someday (open, parked — "someday / maybe") / completed.
+  //
+  // Three feeds (Who Owns What, 2026-12-10):
+  //  - `todos`, `activeTodos`, `allHintTodos` stay RAW: writes, reconcile and scheduling. The
+  //    card-reminder reconciler reads raw `todos`; filtering it would make a child's device
+  //    re-create card to-dos it cannot see.
+  //  - `viewerTodos`: anything RENDERED. Raw `todos` minus the card-made to-dos this viewer may
+  //    not see (`isCardTodoHiddenFrom`): a card to-do's title can be the card's name.
+  //  - `filtered*`: `viewerTodos` plus the global member filter.
+  // The viewer's permission is read with the pure predicate, never `responsibilityStore`: the
+  // card-reminder side already depends on this store, so that import would be a cycle.
   const activeTodos = computed(() =>
     todos.value.filter((t) => !t.completed && !t.someday).sort(byCreatedDesc)
   );
+
+  const familyStore = useFamilyStore();
+  const viewerTodos = computed<TodoItem[]>(() => {
+    const viewer = familyStore.currentMember;
+    if (canMemberSeeWhoOwnsWhat(viewer)) return todos.value;
+    return todos.value.filter((t) => !isCardTodoHiddenFrom(t, viewer?.id, false));
+  });
 
   // #40: the manual/hint boundary — the single place hints are split out of the
   // "family's own tasks" lanes. `activeTodos` deliberately KEEPS hints (so the
@@ -182,14 +200,20 @@ export const useTodoStore = defineStore('todos', () => {
   // one place. Hints are surfaced ONLY via `hintTodos` / `visibleHintTodos`
   // below — on the to-do page's Helpful Hints section and, with their own fixed
   // framing, in the daily briefing (`useCriticalItems`).
-  const manualActiveTodos = computed(() => activeTodos.value.filter((t) => !isHint(t)));
+  //
+  // These three are DISPLAY lanes (the briefing, the to-do page's empty state, the nav badges
+  // through `overdueTodos` / `dueTodayTodos`), so they derive from `viewerTodos`: a child's badge
+  // never counts a to-do they cannot see.
+  const manualActiveTodos = computed(() =>
+    viewerTodos.value.filter((t) => !t.completed && !t.someday && !isHint(t)).sort(byCreatedDesc)
+  );
 
   const somedayTodos = computed(() =>
-    todos.value.filter((t) => !t.completed && t.someday).sort(byCreatedDesc)
+    viewerTodos.value.filter((t) => !t.completed && t.someday).sort(byCreatedDesc)
   );
 
   const completedTodos = computed(() =>
-    todos.value.filter((t) => t.completed).sort(byCompletedDesc)
+    viewerTodos.value.filter((t) => t.completed).sort(byCompletedDesc)
   );
 
   const scheduledTodos = computed(() => manualActiveTodos.value.filter((t) => t.dueDate));
@@ -235,7 +259,7 @@ export const useTodoStore = defineStore('todos', () => {
 
   // ========== FILTERED GETTERS (by global member filter) ==========
 
-  const filteredTodos = createMemberFiltered(todos, (t) => normalizeAssignees(t));
+  const filteredTodos = createMemberFiltered(viewerTodos, (t) => normalizeAssignees(t));
 
   // #40: also excludes hints, so the Open section + every Nook widget / status
   // toast that reads this feed stays hint-free (children below inherit it).
@@ -1020,6 +1044,8 @@ export const useTodoStore = defineStore('todos', () => {
     todos,
     isLoading,
     error,
+    // What any surface RENDERS (see the three feeds above)
+    viewerTodos,
     // Getters — the three lanes: active / someday / completed
     activeTodos,
     manualActiveTodos,

@@ -35,6 +35,7 @@ import ImageGlyph from '@/components/ui/ImageGlyph.vue';
 import { useNavSelect } from '@/composables/useNavSelect';
 import { useNavBadges, type NavBadge as NavBadgeType } from '@/composables/useNavBadges';
 import { usePermissions } from '@/composables/usePermissions';
+import { useRouteAccess } from '@/composables/useRouteAccess';
 import { useSidebarAccordion } from '@/composables/useSidebarAccordion';
 import { useTranslation } from '@/composables/useTranslation';
 import {
@@ -64,6 +65,7 @@ const route = useRoute();
 const { t } = useTranslation();
 const { badgeFor } = useNavBadges();
 const { canViewFinances } = usePermissions();
+const { canReach } = useRouteAccess();
 const { isOpen, toggle, reveal } = useSidebarAccordion();
 const { selectItem, selectFeedback } = useNavSelect();
 
@@ -120,8 +122,11 @@ function toRow(item: NavItemDef): NavRow {
   };
 }
 
+/** Rows for the items this member can open: route meta decides (`canReach`); external links always. */
 function rowsOf(items: NavItemDef[]): NavRow[] {
-  return items.filter(isItemFlagEnabled).map(toRow);
+  return items
+    .filter((item) => isItemFlagEnabled(item) && (item.external || canReach(item.path)))
+    .map(toRow);
 }
 
 /**

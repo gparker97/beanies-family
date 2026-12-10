@@ -159,6 +159,14 @@ function onOpenCard(): void {
           >
             {{ fillTemplate(t('todo.repeat.setOnCard'), { card: card.name }) }}
           </button>
+          <!-- Still locked when the card is not named (a viewer without Who Owns What, or a
+               deleted card): a neutral line, so nobody attempts an edit the store refuses. -->
+          <span
+            v-else
+            class="dark:text-ink-faint text-[var(--color-text-muted)]"
+            data-testid="todo-repeat-locked-neutral"
+            >{{ t('todo.repeat.lockedNeutral') }}</span
+          >
         </p>
       </div>
     </div>

@@ -76,7 +76,7 @@ export const GETTING_STARTED_ARTICLES: HelpArticle[] = [
       'Invite your partner, kids, or other family members to join your pod with secure invite links.',
     icon: '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}',
     readTime: 3,
-    updatedDate: '2026-03-09',
+    updatedDate: '2026-12-10',
     sections: [
       {
         type: 'heading',
@@ -121,6 +121,32 @@ export const GETTING_STARTED_ARTICLES: HelpArticle[] = [
           '<strong>Big Bean</strong> \u2014 Can view activities and limited financial info based on permissions.',
           '<strong>Little Bean</strong> \u2014 View-only access to activities and the Family Nook.',
         ],
+      },
+      {
+        type: 'heading',
+        content: 'What each bean can see and do',
+        level: 2,
+        id: 'permissions',
+      },
+      {
+        type: 'paragraph',
+        content:
+          'Whenever you add or edit a bean, the <strong>What Maya Can See and Do</strong> (with the bean’s own name) section is open on the form, with four switches:',
+      },
+      {
+        type: 'list',
+        content: '',
+        items: [
+          '<strong>See Who Owns What:</strong> the family’s responsibility cards. Grown-ups always have it.',
+          '<strong>See and Edit Finances:</strong> accounts, budgets, transactions and goals.',
+          '<strong>Edit Activities and Plans:</strong> add and change things on the family calendar.',
+          '<strong>Manage Family Members:</strong> add, edit and invite beans. It turns on everything above.',
+        ],
+      },
+      {
+        type: 'paragraph',
+        content:
+          'For a child, <strong>See Who Owns What</strong> starts off. When you turn it on, a short note reminds you that some cards mention things like the tooth fairy and holiday gifts.',
       },
       {
         type: 'infoBox',

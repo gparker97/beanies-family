@@ -34,7 +34,7 @@ import { useTranslation } from '@/composables/useTranslation';
 import { useFullscreenOverlay } from '@/composables/useFullscreenOverlay';
 import { useNavBadges } from '@/composables/useNavBadges';
 import { useReducedMotion } from '@/composables/useReducedMotion';
-import { usePermissions, FINANCE_ROUTES } from '@/composables/usePermissions';
+import { useRouteAccess } from '@/composables/useRouteAccess';
 import { activeNavItem, isItemFlagEnabled } from '@/constants/navigation';
 import type { MobileNavCategory, MobileNavStackItem } from '@/constants/navigation';
 
@@ -53,7 +53,7 @@ const emit = defineEmits<{
 
 const route = useRoute();
 const { t } = useTranslation();
-const { canViewFinances } = usePermissions();
+const { canReach } = useRouteAccess();
 const { prefersReducedMotion } = useReducedMotion();
 const { badgeFor } = useNavBadges();
 
@@ -85,16 +85,14 @@ function setBeanRef(el: unknown, idx: number) {
 const isOpenRef = toRef(props, 'isOpen');
 
 // ---------------------------------------------------------------------------
-// Permission filter — defensive layer below the parent-tab visibility filter.
-// Even if the Money tab is shown, granular finance perms could revoke a
-// specific route mid-session.
+// Permission filter: defensive layer below the parent-tab visibility filter.
+// Route meta decides (`canReach`), so a revoked finance or Who Owns What
+// permission drops its bean, and the bean's hint with it, mid-session.
 // ---------------------------------------------------------------------------
-const visibleItems = computed<MobileNavStackItem[]>(() => {
+const visibleItems = computed<MobileNavStackItem[]>(() =>
   // Drop flag-gated items whose dev flag is off (e.g. Beanie Lists in prod).
-  const items = (props.category.items ?? []).filter(isItemFlagEnabled);
-  if (canViewFinances.value) return items;
-  return items.filter((i) => !FINANCE_ROUTES.includes(i.path));
-});
+  (props.category.items ?? []).filter((i) => isItemFlagEnabled(i) && canReach(i.path))
+);
 
 // Reverse the array so the first item shows at the BOTTOM of the column
 // (closest to the thumb / trigger tab). The CSS uses flex-column-reverse

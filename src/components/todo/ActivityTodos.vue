@@ -75,7 +75,7 @@ function toggle(id: string): void {
 const selectedTodoId = ref<string | null>(null);
 const selectedTodo = computed(() =>
   selectedTodoId.value
-    ? (todoStore.todos.find((td) => td.id === selectedTodoId.value) ?? null)
+    ? (todoStore.viewerTodos.find((td) => td.id === selectedTodoId.value) ?? null)
     : null
 );
 </script>

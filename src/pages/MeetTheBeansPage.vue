@@ -320,8 +320,11 @@ async function handleMemberSave(
   data: CreateFamilyMemberInput | { id: string; data: UpdateFamilyMemberInput }
 ) {
   if ('id' in data) {
-    await familyStore.updateMember(data.id, data.data);
-    closeEditModal();
+    // Close only on a real save: a failed one (null) was already toasted and reported by the
+    // store, and keeping the form open keeps the person's edits.
+    const saved = await familyStore.updateMember(data.id, data.data);
+    // A bean removed on another device also returns null, and no retry can save it: close.
+    if (saved || !familyStore.members.some((m) => m.id === data.id)) closeEditModal();
     return;
   }
   const memberName = data.name;

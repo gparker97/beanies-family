@@ -112,7 +112,9 @@ const quickAddBar = ref<InstanceType<typeof QuickAddBar> | null>(null);
 // View/edit modal — store ID, derive live object from store for reactivity
 const selectedTodoId = ref<string | null>(null);
 const selectedTodo = computed(() =>
-  selectedTodoId.value ? (todoStore.todos.find((t) => t.id === selectedTodoId.value) ?? null) : null
+  selectedTodoId.value
+    ? (todoStore.viewerTodos.find((t) => t.id === selectedTodoId.value) ?? null)
+    : null
 );
 
 // Todo member filter — humans only (pets can't be assignees).
@@ -261,15 +263,17 @@ function openModal(todo: { id: string }) {
 // Open view modal from a deep link (?view=<id> — from Family Nook, global search,
 // or an external link). Robust to cold-start: only clears the param once the todo
 // is found, and retries when the store hydrates.
+// `viewerTodos`: a card-made to-do this viewer may not see (its title can be the card's name)
+// opens nothing.
 useDeepLinkParam({
   param: 'view',
   open: (id) => {
-    const todo = todoStore.todos.find((t) => t.id === id);
+    const todo = todoStore.viewerTodos.find((t) => t.id === id);
     if (!todo) return false;
     openModal(todo);
     return true;
   },
-  ready: () => todoStore.todos.length,
+  ready: () => todoStore.viewerTodos.length,
 });
 // Quick-add sheet's To-do tile → open the "Add To-do" sidebar (the tile itself already
 // requires edit permission). Never a drawer over a drawer: a magic beans review still open wins.

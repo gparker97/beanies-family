@@ -17,7 +17,7 @@ export const THE_POD_ARTICLES: HelpArticle[] = [
       'Every family member is a “bean” with their own profile — favourites, funny sayings, milestones, health notes, and more. Here’s how to fill one in.',
     icon: '🧑‍🤝‍🧑',
     readTime: 5,
-    updatedDate: '2026-09-27',
+    updatedDate: '2026-12-10',
     sections: [
       {
         type: 'heading',
@@ -116,6 +116,17 @@ export const THE_POD_ARTICLES: HelpArticle[] = [
           'Adding or editing a bean’s profile needs <strong>edit access</strong> — the same permission that lets you manage activities and to-dos (owners and admins have it by default). Everyone in your pod can <em>see</em> every bean’s profile; not everyone can change it. You can adjust who has edit access on the Family page in Settings.',
         title: 'Who can edit',
         icon: '🔑',
+      },
+      {
+        type: 'heading',
+        content: 'What a bean can see and do',
+        level: 2,
+        id: 'permissions',
+      },
+      {
+        type: 'paragraph',
+        content:
+          'Pod managers also see a <strong>What Maya Can See and Do</strong> (with the bean’s own name) card on a bean’s page, above <strong>Account access</strong>. Its switches are <strong>See Who Owns What</strong>, <strong>See and Edit Finances</strong>, <strong>Edit Activities and Plans</strong> and <strong>Manage Family Members</strong>. Each switch saves as soon as you tap it. Nobody else sees the card.',
       },
       {
         type: 'heading',

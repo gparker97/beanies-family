@@ -11,6 +11,8 @@ import {
   classifyPlateTodo,
   classifyTodoAudience,
   gateTodoAudience,
+  isCardTodoHiddenFrom,
+  isCardTodoHiddenOnWall,
   isChildOnly,
   ownerItemSurfaces,
   isDutyDone,
@@ -706,5 +708,105 @@ describe('choreLineFor', () => {
     expect(line(d, adult, 'a')).toMatchObject({ beanId: 'a', own: true, left: 1 });
     // The child's share of the same chore is gated as the child's routine.
     expect(line(day([shared], [], '07:30'), adult)).toBeNull();
+  });
+});
+
+describe('isCardTodoHiddenFrom: Who Owns What card to-dos for a viewer without the permission', () => {
+  const todo = (extra: Partial<TodoItem>) =>
+    ({ id: 't', title: 'Tooth Fairy Duty', ...extra }) as Pick<
+      TodoItem,
+      'cardId' | 'assigneeIds' | 'assigneeId'
+    >;
+  const card = { cardId: 'tooth-fairy' };
+
+  it.each([
+    [
+      'a card to-do held by a grown-up, viewer without the permission',
+      { ...card, assigneeIds: ['a'] },
+      'k',
+      false,
+      true,
+    ],
+    ['a card to-do held by nobody, viewer without the permission', { ...card }, 'k', false, true],
+    [
+      "the child's OWN card to-do (real work), viewer without the permission",
+      { ...card, assigneeIds: ['k'] },
+      'k',
+      false,
+      false,
+    ],
+    [
+      "the child's own card to-do, legacy single assignee",
+      { ...card, assigneeId: 'k' },
+      'k',
+      false,
+      false,
+    ],
+    [
+      'a card to-do shared with the viewer',
+      { ...card, assigneeIds: ['a', 'k'] },
+      'k',
+      false,
+      false,
+    ],
+    [
+      'any card to-do, viewer WITH the permission',
+      { ...card, assigneeIds: ['a'] },
+      'k',
+      true,
+      false,
+    ],
+    ['a plain to-do is never hidden by this rule', { assigneeIds: ['a'] }, 'k', false, false],
+    ['no viewer at all fails closed', { ...card, assigneeIds: ['k'] }, undefined, false, true],
+  ] as [string, Partial<TodoItem>, string | undefined, boolean, boolean][])(
+    '%s',
+    (_label, extra, viewerId, canSee, hidden) => {
+      expect(isCardTodoHiddenFrom(todo(extra), viewerId, canSee)).toBe(hidden);
+    }
+  );
+});
+
+describe('isCardTodoHiddenOnWall: the wall is a child audience', () => {
+  const card = { cardId: 'trash' };
+  it.each([
+    ['a card to-do held by a grown-up is hidden', { ...card, assigneeIds: ['a'] }, true],
+    [
+      'a card to-do shared by a grown-up and a child is hidden',
+      { ...card, assigneeIds: ['a', 'k'] },
+      true,
+    ],
+    ['a card to-do held by nobody is hidden', { ...card }, true],
+    ['a card to-do held by a pet only is hidden', { ...card, assigneeIds: ['p'] }, true],
+    ['a card to-do held by children alone shows', { ...card, assigneeIds: ['k'] }, false],
+    ["a grown-up's plain to-do is not this rule's business", { assigneeIds: ['a'] }, false],
+  ] as [string, Partial<TodoItem>, boolean][])('%s', (_label, todo, hidden) => {
+    expect(isCardTodoHiddenOnWall(todo, resolve)).toBe(hidden);
+  });
+});
+
+describe("pin: the briefing and widget rule already hides a grown-up's card reminder from a child", () => {
+  // `classifyPlateTodo` is the one rule both surfaces share. It covers an adult-held card
+  // to-do; `todoStore.viewerTodos` closes the unassigned / stale-holder case it leaves visible.
+  const TODAY = { ymd: '2026-11-10', hhmm: '12:00' };
+  const cardTodo = (extra: Partial<TodoItem>): TodoItem =>
+    ({
+      id: 't',
+      title: 'Tooth Fairy Duty',
+      completed: false,
+      createdBy: 'a',
+      createdAt: '',
+      updatedAt: '',
+      cardId: 'tooth-fairy',
+      dueDate: '2026-11-10',
+      ...extra,
+    }) as TodoItem;
+
+  it('an adult-held card to-do is hidden from a child', () => {
+    expect(classifyPlateTodo(cardTodo({ assigneeIds: ['a'] }), kid, resolve, TODAY)).toBeNull();
+  });
+
+  it('an unassigned card to-do is NOT hidden by it (why the viewer feed exists)', () => {
+    expect(classifyPlateTodo(cardTodo({}), kid, resolve, TODAY)?.audience.kind).toBe('unassigned');
+    expect(isCardTodoHiddenFrom(cardTodo({}), kid.id, false)).toBe(true);
   });
 });

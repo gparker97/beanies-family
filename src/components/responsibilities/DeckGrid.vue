@@ -57,13 +57,19 @@ const { bringBack } = useDealActions();
 
 const skipped = computed(() => props.cards.filter((c) => c.status === 'skipped'));
 
+// A child's `cards` never hold a skipped card (`responsibilityStore.viewerCards`), so for them
+// the pill, banner and pile vanish together. A grown-up keeps the pill, "Skipped · 0" included.
 const extras = computed<{ id: DeckExtraFilter; label: string; emoji: string }[]>(() => [
   { id: 'nobody', label: t('whoOwnsWhat.deck.nobody'), emoji: '🫥' },
-  {
-    id: 'skipped',
-    label: fillTemplate(t('whoOwnsWhat.deck.skippedPill'), { count: skipped.value.length }),
-    emoji: '⏭️',
-  },
+  ...(props.canEdit || skipped.value.length
+    ? [
+        {
+          id: 'skipped' as const,
+          label: fillTemplate(t('whoOwnsWhat.deck.skippedPill'), { count: skipped.value.length }),
+          emoji: '⏭️',
+        },
+      ]
+    : []),
   { id: 'byBean', label: t('whoOwnsWhat.deck.byBean'), emoji: '👥' },
 ]);
 

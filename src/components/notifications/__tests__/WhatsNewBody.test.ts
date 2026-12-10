@@ -24,6 +24,11 @@ vi.mock('@/composables/useBeanieText', () => ({
 vi.mock('@/utils/openExternal', () => ({ openExternal }));
 vi.mock('@/utils/marketing', () => ({ MARKETING_URL: 'https://beanies.family' }));
 vi.mock('@/content/release-notes', () => ({ getReleaseNote }));
+// "Try it" shows only where this member can go; the paths in `blocked` are not reachable.
+const blocked = vi.hoisted(() => new Set<string>());
+vi.mock('@/composables/useRouteAccess', () => ({
+  useRouteAccess: () => ({ canReach: (path: string) => !blocked.has(path) }),
+}));
 
 import WhatsNewBody from '../WhatsNewBody.vue';
 
@@ -65,7 +70,10 @@ const note: AppNotification = {
   read: false,
 };
 
-beforeEach(() => getReleaseNote.mockReset());
+beforeEach(() => {
+  getReleaseNote.mockReset();
+  blocked.clear();
+});
 
 describe('WhatsNewBody — headline + detail blocks', () => {
   it('single feature: centred block with lead emoji, headline + detail, no update count', () => {
@@ -110,6 +118,14 @@ describe('WhatsNewBody — headline + detail blocks', () => {
     // The push follows the drawer's history pop (`pushFromDrawer`).
     window.dispatchEvent(new PopStateEvent('popstate'));
     await vi.waitFor(() => expect(push).toHaveBeenCalledWith('/activities'));
+  });
+
+  it('hides "try it" for a route this member cannot reach, and keeps the note itself', () => {
+    getReleaseNote.mockReturnValue(multi);
+    blocked.add('/activities');
+    const w = mount(WhatsNewBody, { props: { notification: note } });
+    expect(w.find('.wn-tryit').exists()).toBe(false);
+    expect(w.text()).toContain('More room');
   });
 
   it('the primary Done button closes the panel', async () => {

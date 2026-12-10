@@ -45,7 +45,7 @@ import DeckRing from './DeckRing.vue';
 import CategoryCoverage from './CategoryCoverage.vue';
 import CheckInCard from './CheckInCard.vue';
 
-withDefaults(defineProps<{ canDeal?: boolean }>(), { canDeal: false });
+const props = withDefaults(defineProps<{ canDeal?: boolean }>(), { canDeal: false });
 const emit = defineEmits<{
   /** Open the deal view over every waiting card. */
   'deal-waiting': [];
@@ -72,7 +72,8 @@ const { cardName, cardDone } = useResponsibilityCardLabel();
 /** Waiting cards listed before "Open the Deal View" takes over. */
 const WAITING_SHOWN = 5;
 
-const stats = computed(() => store.stats);
+/** The viewer's counts: a child's never include skipped cards (`viewerStats`). */
+const stats = computed(() => store.viewerStats);
 
 /** Cards still to deal: the store's ONE count (the page picks the pile's scope). */
 const remaining = computed(() => store.remaining);
@@ -106,7 +107,16 @@ const legend = computed(() => [
         },
       ]
     : []),
-  { key: 'skipped', count: stats.value.skipped, label: t('whoOwnsWhat.overview.legend.skipped') },
+  // A child's count is always 0 (`viewerStats`), so the row is a grown-up's only, as before.
+  ...(props.canDeal || stats.value.skipped
+    ? [
+        {
+          key: 'skipped',
+          count: stats.value.skipped,
+          label: t('whoOwnsWhat.overview.legend.skipped'),
+        },
+      ]
+    : []),
 ]);
 
 const waitingShown = computed(() => store.waiting.slice(0, WAITING_SHOWN));
@@ -118,7 +128,7 @@ function openWaiting(cardId: string): void {
 
 // ── Check-in ─────────────────────────────────────────────────────────────────
 const agenda = computed(() =>
-  buildCheckInAgenda(store.resolved, store.moves, store.checkInSince, today.value)
+  buildCheckInAgenda(store.viewerCards, store.moves, store.checkInSince, today.value)
 );
 
 function snoozeCheckIn(): void {
@@ -130,12 +140,21 @@ function snoozeCheckIn(): void {
 }
 
 // ── Recent moves ─────────────────────────────────────────────────────────────
-/** Each recent move with its card looked up once; `art` is what the row's icon shows. */
+const RECENT_SHOWN = 5;
+
+/**
+ * Each recent move with its card looked up once; `art` is what the row's icon shows. A
+ * non-dealer never gets a row about a card they cannot see ("Tooth Fairy Duty skipped"), so
+ * the window is read whole and trimmed after that filter.
+ */
 const recentRows = computed(() =>
-  recentMoves(store.moves, store.checkIns, store.states, today.value, 5).map((item) => {
-    const card = item.kind === 'checkin' ? undefined : store.cardById(item.cardId);
-    return { item, card, art: card ?? { emoji: item.kind === 'checkin' ? '🗓️' : '🃏' } };
-  })
+  recentMoves(store.moves, store.checkIns, store.states, today.value, Infinity)
+    .map((item) => {
+      const card = item.kind === 'checkin' ? undefined : store.viewerCardById(item.cardId);
+      return { item, card, art: card ?? { emoji: item.kind === 'checkin' ? '🗓️' : '🃏' } };
+    })
+    .filter(({ item, card }) => props.canDeal || item.kind === 'checkin' || !!card)
+    .slice(0, RECENT_SHOWN)
 );
 
 function recentText(item: RecentItem, card: ResolvedCard | undefined): string {
@@ -167,7 +186,7 @@ const adults = computed(() => familyStore.members.filter(isAdultMember));
 /** Every grown-up holds at least one kept "just for me" card. */
 const everyAdultHasMe = computed(() =>
   adults.value.every((a) =>
-    store.resolved.some(
+    store.viewerCards.some(
       (c) =>
         c.category === 'me' &&
         (c.status === 'held' || c.status === 'waiting') &&

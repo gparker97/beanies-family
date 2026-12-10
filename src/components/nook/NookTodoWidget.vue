@@ -35,7 +35,9 @@ const remainingCount = computed(() => openCount.value - MAX_VISIBLE);
 // ── View/edit modal ─────────────────────────────────────────────────────────
 const selectedTodoId = ref<string | null>(null);
 const selectedTodo = computed(() =>
-  selectedTodoId.value ? (todoStore.todos.find((t) => t.id === selectedTodoId.value) ?? null) : null
+  selectedTodoId.value
+    ? (todoStore.viewerTodos.find((t) => t.id === selectedTodoId.value) ?? null)
+    : null
 );
 
 function handleKeydown(e: KeyboardEvent) {

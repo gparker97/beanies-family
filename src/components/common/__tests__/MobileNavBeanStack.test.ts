@@ -24,19 +24,12 @@ vi.mock('@/composables/useTranslation', () => ({
   useTranslation: () => ({ t: (k: string) => k }),
 }));
 
-const canViewFinances = { value: true };
-vi.mock('@/composables/usePermissions', () => ({
-  usePermissions: () => ({ canViewFinances }),
-  FINANCE_ROUTES: [
-    '/dashboard',
-    '/accounts',
-    '/budgets',
-    '/transactions',
-    '/goals',
-    '/assets',
-    '/reports',
-    '/forecast',
-  ],
+// Route meta decides each bean (`useRouteAccess().canReach`); the paths in `blocked` are not
+// reachable for this test's member. The rule itself is tested against a real router in
+// `useRouteAccess.test.ts`; this mounts without one.
+const blocked = vi.hoisted(() => new Set<string>());
+vi.mock('@/composables/useRouteAccess', () => ({
+  useRouteAccess: () => ({ canReach: (path: string) => !blocked.has(path) }),
 }));
 
 vi.mock('@/composables/useReducedMotion', () => ({
@@ -101,7 +94,7 @@ describe('MobileNavBeanStack', () => {
 
   beforeEach(() => {
     mockRoute.path = '/nook';
-    canViewFinances.value = true;
+    blocked.clear();
     warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     originalInnerWidth = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', {
@@ -240,10 +233,19 @@ describe('MobileNavBeanStack', () => {
     );
   });
 
-  it('hides finance items when canViewFinances is false', () => {
-    canViewFinances.value = false;
+  it('hides finance items the member cannot reach', () => {
+    for (const item of money.items ?? []) blocked.add(item.path);
     const wrapper = mountStack({ category: money });
     expect(wrapper.findAll('[role=menuitem]')).toHaveLength(0);
+  });
+
+  it('drops the Who Owns What bean, and its hint with it, when the member cannot reach it', () => {
+    blocked.add('/who-owns-what');
+    const wrapper = mountStack({ category: planning });
+    const text = wrapper.text();
+    expect(wrapper.findAll('[role=menuitem]')).toHaveLength(4);
+    expect(text).not.toContain('nav.whoOwnsWhat');
+    expect(text).not.toContain('mobileNav.hint.whoOwnsWhat');
   });
 
   it('renders one menu region with id matching aria-controls convention', () => {

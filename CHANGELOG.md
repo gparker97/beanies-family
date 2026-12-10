@@ -10,6 +10,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ## 2026-12-10
 
+### Changed
+
+- Who Owns What is hidden from children unless a grown-up turns it on for them, and skipped cards never show to a child.
+- A bean's permissions are always visible when editing them, and also on the bean's own page.
+- The beanie wall shows card reminders only when they are assigned to children.
+
 ### Added
 
 - Inviting someone by email now records why a Google Drive share failed (status, Google's reason and the error message with addresses masked), so a "couldn't share" report can be diagnosed.

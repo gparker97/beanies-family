@@ -22,8 +22,14 @@ const today = vi.hoisted(() => ({ value: '2026-10-14' }));
 vi.mock('@/composables/useToday', () => ({ useToday: () => ({ today: ref(today.value) }) }));
 
 const cards = vi.hoisted(() => new Map<string, unknown>());
+const viewer = vi.hoisted(() => ({ canView: true }));
 vi.mock('@/stores/responsibilityStore', () => ({
-  useResponsibilityStore: () => ({ cardById: (id: string) => cards.get(id) }),
+  useResponsibilityStore: () => ({
+    cardById: (id: string) => cards.get(id),
+    get canView() {
+      return viewer.canView;
+    },
+  }),
 }));
 vi.mock('@/composables/useMemberInfo', () => ({
   useMemberInfo: () => ({
@@ -70,6 +76,7 @@ describe('TodoRepeatField', () => {
     setActivePinia(createPinia());
     cards.clear();
     push.mockClear();
+    viewer.canView = true;
     today.value = '2026-10-14';
   });
 
@@ -138,6 +145,27 @@ describe('TodoRepeatField', () => {
     expect(editing.findComponent(RecurrencePicker).exists()).toBe(false);
     expect(editing.find('[data-testid="todo-repeat-turn-off"]').exists()).toBe(false);
     expect(editing.find('[data-testid="todo-repeat-locked"]').exists()).toBe(true);
+  });
+
+  it("a child's own card to-do stays locked without the permission: a neutral line, no card name", () => {
+    cards.set('trash', {
+      id: 'trash',
+      custom: { name: 'Trash Night', emoji: '🗑️' },
+      splitMode: 'single',
+      parts: [{ key: 'main', holderId: 'm-sofia' }],
+      state: null,
+    });
+    viewer.canView = false;
+    const cardTodo = todo({ cardId: 'trash', cardPartKey: 'main' });
+    for (const w of [mountField(cardTodo), mountField(cardTodo, true)]) {
+      // The lock is keyed on `isCardTodo`, never on the resolver returning null.
+      expect(w.findComponent(RecurrencePicker).exists()).toBe(false);
+      expect(w.find('[data-testid="todo-repeat-turn-off"]').exists()).toBe(false);
+      expect(w.find('[data-testid="todo-repeat-locked"]').exists()).toBe(true);
+      expect(w.find('[data-testid="todo-repeat-locked-neutral"]').exists()).toBe(true);
+      expect(w.find('[data-testid="todo-repeat-card-link"]').exists()).toBe(false);
+      expect(w.text()).not.toMatch(/trash night/i);
+    }
   });
 
   it('a to-do that does not repeat shows the quiet offer, and editing it offers no Turn off', () => {

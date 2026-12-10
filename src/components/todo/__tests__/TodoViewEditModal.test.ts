@@ -46,7 +46,7 @@ vi.mock('@/stores/todoStore', () => ({ useTodoStore: () => store }));
 
 const cards = vi.hoisted(() => new Map<string, unknown>());
 vi.mock('@/stores/responsibilityStore', () => ({
-  useResponsibilityStore: () => ({ cardById: (id: string) => cards.get(id) }),
+  useResponsibilityStore: () => ({ cardById: (id: string) => cards.get(id), canView: true }),
 }));
 
 /** The drawer shell: renders the body and exposes `showDelete` like the real footer would. */

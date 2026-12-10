@@ -545,17 +545,20 @@ export function useCriticalItems() {
 
     // ── Who Owns What (#109) card rows ───────────────────────────────
     // Untimed, so they keep insertion order among today's rows: below the rest of today,
-    // above the `later` tail (upcoming to-dos, then hints).
-    const cardRows = buildCardBriefingRows({
-      cards: responsibilityStore.resolved,
-      moves: responsibilityStore.moves,
-      checkIns: responsibilityStore.checkIns,
-      rhythmWeeks: responsibilityStore.rhythmWeeks,
-      readState: notificationsStore.readState,
-      viewerId: memberId,
-      viewerIsAdult: responsibilityStore.canDeal, // same gate as the nav badge + deck writes
-      today: todayStr.value,
-    });
+    // above the `later` tail (upcoming to-dos, then hints). None at all for a viewer who may
+    // not see Who Owns What: "You now hold {card}" names the card.
+    const cardRows = responsibilityStore.canView
+      ? buildCardBriefingRows({
+          cards: responsibilityStore.resolved,
+          moves: responsibilityStore.moves,
+          checkIns: responsibilityStore.checkIns,
+          rhythmWeeks: responsibilityStore.rhythmWeeks,
+          readState: notificationsStore.readState,
+          viewerId: memberId,
+          viewerIsAdult: responsibilityStore.canDeal, // same gate as the nav badge + deck writes
+          today: todayStr.value,
+        })
+      : [];
     for (const row of cardRows) items.push(cardItem(row));
 
     // ── The choreboard (#146): one line per bean the viewer may follow ─────

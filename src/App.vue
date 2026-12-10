@@ -28,6 +28,7 @@ import { useCardReminders } from '@/composables/useCardReminders';
 import { useNotifications } from '@/composables/useNotifications';
 import { useCalendarRedirectResume } from '@/composables/useCalendarRedirectResume';
 import { useCalendarViewHealthToast } from '@/composables/useCalendarViewHealthToast';
+import { useRouteAccessWatch } from '@/composables/useRouteAccess';
 import { useUnifiedRedirectResume } from '@/composables/useUnifiedRedirectResume';
 import { handleReminderTap, useReminderTapResume } from '@/composables/useReminderTapResume';
 import { onPushTap } from '@/services/native/pushRegistration';
@@ -2077,6 +2078,9 @@ useCalendarRedirectResume();
 // sign-in needed), never on the wall. Lives here, not in the store, because it
 // navigates. Instantiates the view store only when the flag is on.
 useCalendarViewHealthToast();
+// Route permissions after navigation: a permission revoked by sync while its page is open, or a
+// cold boot on a gated URL before the roster loaded, lands on No Access. Guards alone miss both.
+useRouteAccessWatch();
 useShareTargets();
 useUnifiedRedirectResume();
 

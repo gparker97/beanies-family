@@ -37,6 +37,19 @@ vi.mock('@/composables/useTranslation', () => ({
 vi.mock('@/composables/useToast', () => ({ showToast: vi.fn(() => 1), dismissToast: vi.fn() }));
 vi.mock('@/composables/useConfirm', () => ({ confirm: vi.fn(), confirmChoice: vi.fn() }));
 vi.mock('@/services/telemetry/logEvent', () => ({ logEvent: vi.fn() }));
+// The page paints only for a viewer allowed to see Who Owns What; these tests are about what
+// it paints, so the viewer is allowed.
+vi.mock('@/composables/usePermissions', () => ({
+  usePermissions: () => ({
+    isOwner: { value: true },
+    canManagePod: { value: true },
+    canViewFinances: { value: true },
+    canEditActivities: { value: true },
+    canViewWhoOwnsWhat: { value: true },
+    isAdult: { value: true },
+    rosterLoaded: { value: true },
+  }),
+}));
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} }),
   useRouter: () => ({ replace: vi.fn() }),
@@ -49,12 +62,15 @@ const store = reactive({
   isLoaded: true,
   isFirstDeal: false,
   resolved: [],
+  viewerCards: [],
   stats: { total: 2, deck: 1, held: 1, waiting: 0, skipped: 0, unsorted: 1, splitCount: 0 },
+  viewerStats: { total: 2, deck: 1, held: 1, waiting: 0, skipped: 0, unsorted: 1, splitCount: 0 },
   customCount: 0,
   rhythmWeeks: 4,
   moves: [],
   checkIns: [],
   cardById: () => undefined,
+  viewerCardById: () => undefined,
   load: vi.fn(),
 });
 vi.mock('@/stores/responsibilityStore', () => ({ useResponsibilityStore: () => store }));
@@ -108,11 +124,11 @@ describe('WhoOwnsWhatPage at phone width', () => {
     expect(order).toEqual(['who-owns-what-views', 'who-owns-what-add', 'share', 'menu']);
   });
 
-  it('a child gets no ＋ on a phone either, and still one ⋯', () => {
+  it("a child gets no ＋ on a phone either, and no ⋯ (every menu item is a dealer's)", () => {
     store.canDeal = false;
     const w = mountPage();
     expect(count(w, 'who-owns-what-add')).toBe(0);
-    expect(w.findAllComponents(MenuStub)).toHaveLength(1);
+    expect(w.findAllComponents(MenuStub)).toHaveLength(0);
   });
 
   it('md+: the tagline row is back, holding the only ＋ and ⋯', async () => {

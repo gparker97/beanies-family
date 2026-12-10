@@ -18,6 +18,12 @@ const canViewFinances = ref(true);
 vi.mock('@/composables/usePermissions', () => ({
   usePermissions: () => ({ canViewFinances }),
 }));
+// Route meta decides each row (`useRouteAccess().canReach`); the paths in `blocked` are not
+// reachable for this test's member. Its own tests cover the rule against a real router.
+const blocked = reactive(new Set<string>());
+vi.mock('@/composables/useRouteAccess', () => ({
+  useRouteAccess: () => ({ canReach: (path: string) => !blocked.has(path) }),
+}));
 vi.mock('@/composables/useNavBadges', () => ({
   useNavBadges: () => ({
     badgeFor: (path: string) => (path === '/todo' ? { kind: 'count', count: 2 } : null),
@@ -58,6 +64,7 @@ describe('AppNavMenu', () => {
     __resetSidebarAccordionForTesting();
     mockRoute.path = '/nook';
     canViewFinances.value = true;
+    blocked.clear();
     mockPush.mockClear();
     openFeedback.mockClear();
     openExternal.mockClear();
@@ -74,6 +81,14 @@ describe('AppNavMenu', () => {
   it('hides The Piggy Bank from a member without finance access', () => {
     canViewFinances.value = false;
     expect(sectionHeaders(mountMenu())).toEqual(['nav.section.treehouse', 'nav.section.beanPod']);
+  });
+
+  it('drops a row the member cannot reach (Who Owns What for a child without the permission)', () => {
+    expect(row(mountMenu(), 'nav.whoOwnsWhat')).toBeDefined();
+    blocked.add('/who-owns-what');
+    expect(row(mountMenu(), 'nav.whoOwnsWhat')).toBeUndefined();
+    // Its section stays, with the rest of its rows.
+    expect(sectionHeaders(mountMenu())).toContain('nav.section.treehouse');
   });
 
   it('anchors The Bean Pod with the hugging beanies image', () => {

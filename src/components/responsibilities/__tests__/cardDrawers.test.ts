@@ -26,6 +26,19 @@ vi.mock('@/composables/useToast', () => ({ showToast: vi.fn(() => 1), dismissToa
 vi.mock('@/composables/useConfirm', () => ({ confirm: vi.fn(async () => true) }));
 vi.mock('@/composables/useSounds', () => ({ playWhoosh: vi.fn() }));
 vi.mock('@/services/telemetry/logEvent', () => ({ logEvent: vi.fn() }));
+// The page paints only for a viewer allowed to see Who Owns What; these tests are about what
+// it paints, so the viewer is allowed.
+vi.mock('@/composables/usePermissions', () => ({
+  usePermissions: () => ({
+    isOwner: { value: true },
+    canManagePod: { value: true },
+    canViewFinances: { value: true },
+    canEditActivities: { value: true },
+    canViewWhoOwnsWhat: { value: true },
+    isAdult: { value: true },
+    rosterLoaded: { value: true },
+  }),
+}));
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} }),
   useRouter: () => ({ replace: vi.fn() }),
@@ -76,7 +89,13 @@ const store = reactive({
   isLoaded: true,
   isFirstDeal: false,
   resolved: [LAUNDRY, SWIM],
+  get viewerCards() {
+    return this.resolved;
+  },
   stats: { total: 2, deck: 2, held: 2, waiting: 0, skipped: 0, unsorted: 0, splitCount: 0 },
+  get viewerStats() {
+    return this.stats;
+  },
   customCount: 1,
   rhythmWeeks: 4,
   moves: [] as {
@@ -89,6 +108,9 @@ const store = reactive({
   }[],
   checkIns: [] as unknown[],
   cardById(id: string) {
+    return this.cards[id];
+  },
+  viewerCardById(id: string) {
     return this.cards[id];
   },
   load: vi.fn(),
@@ -805,10 +827,45 @@ describe('WhoOwnsWhatPage', () => {
     expect(menuIds(w)).toEqual(['rhythm', 'skipped', 'restore']);
   });
 
-  it('a child gets no Add and only the read-only menu items', () => {
+  it('the deal-only surfaces (they read the raw deck, skipped cards included) never mount for a child', () => {
+    store.canDeal = false;
+    localStorage.setItem('beanies:whoOwnsWhatView', 'deal');
+    try {
+      const w = mount(WhoOwnsWhatPage, {
+        global: {
+          stubs: {
+            ...stubs,
+            OverflowMenu: MenuStub,
+            PageWelcomeSubtitle: true,
+            TogglePillGroup: true,
+            DeckGrid: {
+              name: 'DeckGrid',
+              props: ['cards'],
+              template: '<div data-testid="grid" />',
+            },
+            DealPile: { name: 'DealPile', template: '<div />' },
+            DealBoard: { name: 'DealBoard', template: '<div />' },
+            CardViewDrawer: true,
+            CardEditDrawer: true,
+            CheckInDrawer: true,
+            AddEntityButton: { template: '<button />' },
+          },
+        },
+      });
+      expect(w.find('[data-testid="who-owns-what-deal"]').exists()).toBe(true);
+      expect(w.findComponent({ name: 'DealPile' }).exists()).toBe(false);
+      expect(w.findComponent({ name: 'DealBoard' }).exists()).toBe(false);
+      // The read-only grid reads `viewerCards`, never `resolved`.
+      expect(w.find('[data-testid="grid"]').exists()).toBe(true);
+    } finally {
+      localStorage.removeItem('beanies:whoOwnsWhatView');
+    }
+  });
+
+  it("a child gets no Add and no menu: Skipped, like rhythm and restore, is a dealer's", () => {
     store.canDeal = false;
     const w = mountPage();
     expect(w.find('[data-testid="who-owns-what-add"]').exists()).toBe(false);
-    expect(menuIds(w)).toEqual(['skipped']);
+    expect(w.findComponent(MenuStub).exists()).toBe(false);
   });
 });

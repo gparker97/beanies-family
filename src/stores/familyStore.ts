@@ -19,6 +19,7 @@ import { showToast } from '@/composables/useToast';
 import { useTranslationStore } from '@/stores/translationStore';
 import { REQUIRED_EPOCH } from '@/services/pod/podSoak';
 import { APP_VERSION } from '@/constants/appVersion';
+import { PERMISSION_KEYS, type PermissionKey } from '@/composables/useMemberInfo';
 import {
   getAllRemovedMembers,
   removeMemberAndRecord,
@@ -730,7 +731,43 @@ export const useFamilyStore = defineStore('family', () => {
     id: string,
     input: UpdateFamilyMemberInput
   ): Promise<FamilyMember | null> {
-    return writeMember(id, input, false);
+    // Before the await: once the write lands, `members` already holds the new values. A member
+    // this device does not know has no "before", so nothing is logged as a change.
+    const current = members.value.find((m) => m.id === id);
+    const before = current ? permissionsOf(current) : null;
+    const updated = await writeMember(id, input, false);
+    if (updated && before) logPermissionChanges(before, permissionsOf(updated));
+    return updated;
+  }
+
+  /** A member's permission flags as plain booleans: absent and false both read OFF. */
+  function permissionsOf(member: FamilyMember): Record<PermissionKey, boolean> {
+    return Object.fromEntries(PERMISSION_KEYS.map((k) => [k, member[k] === true])) as Record<
+      PermissionKey,
+      boolean
+    >;
+  }
+
+  /**
+   * One `permission changed` event per permission key the write actually flipped, logged HERE
+   * so the edit-member form and the bean page's permissions card need no call site each. Only
+   * `updateMember` (never `writeMember`, which credential saves share) carries permissions, and
+   * a key the write merely spelled out unchanged is not a change.
+   */
+  function logPermissionChanges(
+    before: Record<PermissionKey, boolean>,
+    after: Record<PermissionKey, boolean>
+  ): void {
+    for (const key of PERMISSION_KEYS) {
+      const on = after[key];
+      if (on === before[key]) continue;
+      logEvent({
+        level: 'info',
+        surface: 'member-permissions',
+        message: 'permission changed',
+        context: { action: key, detail: on ? 'on' : 'off' },
+      });
+    }
   }
 
   /**
@@ -757,17 +794,26 @@ export const useFamilyStore = defineStore('family', () => {
   ): Promise<FamilyMember | null> {
     // Nothing to write: not a write, and never a trip through the gate.
     if (Object.keys(input).length === 0) return members.value.find((m) => m.id === id) ?? null;
-    const result = await wrapAsync(isLoading, error, async () => {
-      const patch = withLoginStamps(id, input);
-      const updated = system
-        ? await familyRepo.updateFamilyMember(id, patch, { system: true })
-        : await familyRepo.updateFamilyMember(id, patch);
-      if (updated) {
-        // Immutable update: assign a new array so downstream computeds re-evaluate
-        members.value = members.value.map((m) => (m.id === id ? updated : m));
+    const result = await wrapAsync(
+      isLoading,
+      error,
+      async () => {
+        const patch = withLoginStamps(id, input);
+        const updated = system
+          ? await familyRepo.updateFamilyMember(id, patch, { system: true })
+          : await familyRepo.updateFamilyMember(id, patch);
+        if (updated) {
+          // Immutable update: assign a new array so downstream computeds re-evaluate
+          members.value = members.value.map((m) => (m.id === id ? updated : m));
+        }
+        return updated;
+      },
+      // Greppable failures: which funnel failed rides on the report as `context.action`.
+      {
+        action: system ? 'familyStore:updateMemberCredentials' : 'familyStore:updateMember',
+        surface: 'family-members',
       }
-      return updated;
-    });
+    );
     return result ?? null;
   }
 

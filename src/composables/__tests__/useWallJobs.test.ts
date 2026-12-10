@@ -800,3 +800,31 @@ describe('useWallJobs chores (#146)', () => {
     expect(jobOf(wall, 'pip', 'bed').stars).toBe(2);
   });
 });
+
+describe('useWallJobs: card-made to-dos (the wall is a child audience)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.clearAllMocks();
+    useFamilyStore().members = [
+      { id: 'dad', name: 'Dad', role: 'owner', ageGroup: 'adult' },
+      { id: 'leo', name: 'Leo', role: 'member', ageGroup: 'child' },
+    ] as never;
+  });
+
+  const todo = (id: string, over: Partial<TodoItem>): TodoItem =>
+    ({ id, title: id, completed: false, dueDate: '2026-09-10', ...over }) as TodoItem;
+
+  it("shows a card to-do only when children alone hold it; a grown-up's leaves the wall", () => {
+    useTodoStore().todos = [
+      todo('dads-card', { title: 'Tooth Fairy Duty', cardId: 'tooth', assigneeIds: ['dad'] }),
+      todo('shared-card', { cardId: 'dishes', assigneeIds: ['dad', 'leo'] }),
+      todo('nobodys-card', { cardId: 'gifts' }),
+      todo('leos-card', { title: 'Trash Night', cardId: 'trash', assigneeIds: ['leo'] }),
+      todo('dads-plain', { assigneeIds: ['dad'] }),
+    ];
+    const ids = useWallJobs()
+      .allTodos.value.map((j) => j.todoId)
+      .sort();
+    expect(ids).toEqual(['dads-plain', 'leos-card']);
+  });
+});

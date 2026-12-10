@@ -19,17 +19,29 @@ import { PLANNER_ROUTE_NAME, WALL_ROUTE_NAME } from '@/constants/navigation';
 import { isFlagEnabled, type DevFlag } from '@/config/flags';
 import { isPlanPageReachable } from '@/services/billing/pricingGate';
 import { tryRecoverChunkLoad } from '@/utils/hardReload';
+import { failedRequirement, routeRequirements } from '@/utils/routeAccess';
+import { logRouteAccess } from '@/composables/useRouteAccess';
+import { isAdultMember } from '@/composables/useMemberInfo';
 import { isPodlessRecoveryQuery } from '@/components/login/resumePaths';
 
-// First `RouteMeta` augmentation in the repo. Intentionally PARTIAL — it types
-// only `noChrome` (consumed by `shouldShowAppLayout` + App.vue's boot block).
-// The other meta fields (`requiresAuth`, `requiresFinance`, `titleKey`,
-// `hideQuickAdd`, …) remain on vue-router's default `unknown`-indexed `RouteMeta`
-// by design; typing them all is a separate, speculative change out of scope here.
+// First `RouteMeta` augmentation in the repo. Intentionally PARTIAL: it types
+// `noChrome` (consumed by `shouldShowAppLayout` + App.vue's boot block) and the
+// fields guards read. The rest (`requiresAuth`, `titleKey`, `hideQuickAdd`, ...)
+// remain on vue-router's default `unknown`-indexed `RouteMeta` by design; typing
+// them all is a separate, speculative change out of scope here.
 declare module 'vue-router' {
   interface RouteMeta {
     /** When true, the route renders WITHOUT the app shell (sidebar/header). */
     noChrome?: boolean;
+    /**
+     * Permission requirements. Each key is a predicate in `ROUTE_REQUIREMENTS`
+     * (`utils/routeAccess`), which the permission guard, `useRouteAccess().canReach` (nav rows,
+     * What's New) and the reactive backstop all read, so route meta is the only list of gated
+     * routes.
+     */
+    requiresFinance?: boolean;
+    /** Who Owns What: hidden from a child unless a grown-up turned it on (or a pet). */
+    requiresWhoOwnsWhat?: boolean;
     /** Gate the route behind a dev feature flag — redirected to /nook when off. */
     requiresFlag?: DevFlag;
     /**
@@ -294,7 +306,7 @@ const routes: RouteRecordRaw[] = [
     path: '/who-owns-what',
     name: 'WhoOwnsWhat',
     component: () => import('@/pages/WhoOwnsWhatPage.vue'),
-    meta: { titleKey: 'nav.whoOwnsWhat', requiresAuth: true },
+    meta: { titleKey: 'nav.whoOwnsWhat', requiresAuth: true, requiresWhoOwnsWhat: true },
   },
   {
     path: '/lists',
@@ -572,26 +584,39 @@ router.beforeEach((to) => {
   }
 });
 
-// Permission guard: redirect to /no-access if finance permission is missing
-router.beforeEach((to) => {
-  if (to.meta.requiresFinance) {
-    const familyStore = useFamilyStore();
-    const authStore = useAuthStore();
-    const member = familyStore.currentMember;
-    if (member) {
-      const isOwner = member.role === 'owner';
-      const hasManagePod = !!member.canManagePod;
-      const hasFinance = !!member.canViewFinances;
-      if (!isOwner && !hasManagePod && !hasFinance) {
-        return { name: 'NoAccess' };
+// Permission guard: redirect to /no-access when the member lacks a permission the route's meta
+// requires (`requiresFinance`, `requiresWhoOwnsWhat`). The predicates come from
+// `ROUTE_REQUIREMENTS`, the same map the nav and the reactive backstop (`useRouteAccessWatch`,
+// which covers a revoke while the page is open and a cold boot before the roster loads) read.
+router.beforeEach((to, from) => {
+  const required = routeRequirements(to.meta);
+  if (!required.length) return;
+  const familyStore = useFamilyStore();
+  const authStore = useAuthStore();
+  const member = familyStore.currentMember;
+  const gatesWhoOwnsWhat = required.includes('requiresWhoOwnsWhat');
+  if (member) {
+    const failed = failedRequirement(required, member);
+    if (failed) {
+      if (failed === 'requiresWhoOwnsWhat') {
+        logRouteAccess(failed, 'route blocked', to.path, 'child-no-permission');
       }
-    } else if (authStore.isAuthenticated && authStore.currentUser?.role !== 'owner') {
-      // currentMember is undefined but user is authenticated and not owner —
-      // block access defensively. NOTE this reads the session `role` to BLOCK, which is
-      // safe in the fail-closed direction; usePermissions deliberately no longer reads it
-      // to GRANT once a roster exists (#80). Do not "align" these two by widening either.
       return { name: 'NoAccess' };
     }
+    // Grown-up visits are not logged (no decision was made); a child's are, once per arrival
+    // (not on the page's own query rewrites), so the allowed rate for children is measurable.
+    if (gatesWhoOwnsWhat && !isAdultMember(member) && to.path !== from.path) {
+      logRouteAccess('requiresWhoOwnsWhat', 'route allowed', to.path, 'child-with-permission');
+    }
+  } else if (authStore.isAuthenticated && authStore.currentUser?.role !== 'owner') {
+    // currentMember is undefined but user is authenticated and not owner —
+    // block access defensively. NOTE this reads the session `role` to BLOCK, which is
+    // safe in the fail-closed direction; usePermissions deliberately no longer reads it
+    // to GRANT once a roster exists (#80). Do not "align" these two by widening either.
+    if (gatesWhoOwnsWhat) {
+      logRouteAccess('requiresWhoOwnsWhat', 'route blocked', to.path, 'no-member');
+    }
+    return { name: 'NoAccess' };
   }
 });
 

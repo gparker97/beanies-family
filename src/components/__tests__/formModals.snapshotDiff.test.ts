@@ -14,6 +14,7 @@ import AccountModal from '@/components/accounts/AccountModal.vue';
 import AssetModal from '@/components/assets/AssetModal.vue';
 import GoalModal from '@/components/goals/GoalModal.vue';
 import FamilyMemberModal from '@/components/family/FamilyMemberModal.vue';
+import MemberPermissionsCard from '@/components/family/MemberPermissionsCard.vue';
 import BudgetSettingsModal from '@/components/budget/BudgetSettingsModal.vue';
 import type { Account, Asset, Budget, FamilyMember, Goal } from '@/types/models';
 
@@ -284,6 +285,97 @@ describe('FamilyMemberModal', () => {
     const data = await saveEmitted(w);
     expect(data).toMatchObject({ name: 'Sam', role: 'member' });
     expect(String(data.email)).toMatch(/@temp\.beanies\.family$/);
+  });
+
+  // Who Owns What (2026-12-10): the flag is stored for a child only. A grown-up or a pet never
+  // carries the key, and an absent key must stay absent (it is the retroactive OFF default).
+  describe('who owns what', () => {
+    const child: FamilyMember = { ...adult, ageGroup: 'child', canViewFinances: false };
+
+    it('a new child carries it OFF', async () => {
+      const w = await mountOpen(FamilyMemberModal, {});
+      (w.vm as Vm).name = 'Mia';
+      (w.vm as Vm).beanRole = 'child';
+      await nextTick();
+      const data = await saveEmitted(w);
+      expect(data).toMatchObject({ ageGroup: 'child', canViewWhoOwnsWhat: false });
+    });
+
+    it('a new grown-up or pet does not carry the key at all', async () => {
+      for (const role of ['parent', 'pet']) {
+        const w = await mountOpen(FamilyMemberModal, {});
+        (w.vm as Vm).name = 'Sam';
+        (w.vm as Vm).beanRole = role;
+        const data = await saveEmitted(w);
+        expect('canViewWhoOwnsWhat' in data).toBe(false);
+      }
+    });
+
+    it('an untouched child with no stored flag writes nothing (no backfill)', async () => {
+      const w = await mountOpen(FamilyMemberModal, { member: child });
+      expect(await saveEmitted(w)).toEqual({});
+    });
+
+    it('turning it on for a child sends just that key', async () => {
+      const w = await mountOpen(FamilyMemberModal, { member: child });
+      (w.vm as Vm).permissions = { ...(w.vm as Vm).permissions, canViewWhoOwnsWhat: true };
+      expect(await saveEmitted(w)).toEqual({ canViewWhoOwnsWhat: true });
+    });
+
+    it('a grown-up edit never sends it, even with a leftover stored true', async () => {
+      const w = await mountOpen(FamilyMemberModal, {
+        member: { ...adult, canViewWhoOwnsWhat: true },
+      });
+      (w.vm as Vm).name = 'Alexander';
+      const data = await saveEmitted(w);
+      expect('canViewWhoOwnsWhat' in data).toBe(false);
+    });
+
+    it('grown-up -> child writes it false, so a leftover true cannot come back', async () => {
+      const w = await mountOpen(FamilyMemberModal, {
+        member: { ...adult, canViewWhoOwnsWhat: true },
+      });
+      (w.vm as Vm).beanRole = 'child';
+      const data = await saveEmitted(w);
+      expect(data).toMatchObject({ ageGroup: 'child', canViewWhoOwnsWhat: false });
+    });
+
+    it('child -> grown-up carries no key (never stored for grown-ups)', async () => {
+      const w = await mountOpen(FamilyMemberModal, {
+        member: { ...child, canViewWhoOwnsWhat: true },
+      });
+      (w.vm as Vm).beanRole = 'parent';
+      const data = await saveEmitted(w);
+      expect(data).toMatchObject({ ageGroup: 'adult' });
+      expect('canViewWhoOwnsWhat' in data).toBe(false);
+    });
+
+    it('renders the permissions card always open for a person, never for a pet', async () => {
+      // The stubbed BeanieFormModal must render its slot for the card to be findable.
+      const open = async (member: FamilyMember) => {
+        const w = mount(FamilyMemberModal, {
+          props: { open: true, member },
+          shallow: true,
+          global: { renderStubDefaultSlot: true },
+        });
+        await nextTick(); // the form seeds in onMounted
+        return w.findComponent(MemberPermissionsCard);
+      };
+
+      const card = await open(child);
+      expect(card.exists()).toBe(true);
+      expect(card.props()).toMatchObject({ variant: 'form', isChild: true, isOwnerMember: false });
+      expect((await open(adult)).props('isChild')).toBe(false);
+      expect((await open({ ...adult, isPet: true })).exists()).toBe(false);
+    });
+
+    it('a pet edit does not carry the key', async () => {
+      const pet: FamilyMember = { ...adult, isPet: true, canViewFinances: false };
+      const w = await mountOpen(FamilyMemberModal, { member: pet });
+      (w.vm as Vm).name = 'Rex';
+      const data = await saveEmitted(w);
+      expect('canViewWhoOwnsWhat' in data).toBe(false);
+    });
   });
 });
 

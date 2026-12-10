@@ -118,3 +118,25 @@ describe('ResponsibilityCardTile reminder badge (#123)', () => {
     expect(badge.text()).toBe('🔔');
   });
 });
+
+describe('DeckGrid: the Skipped pill', () => {
+  const extraIds = (canEdit: boolean) => {
+    const w = mount(DeckGrid, {
+      props: { cards: [card('dishes')], filter: null, canEdit },
+      global: {
+        stubs: { ListCategoryPills: true, ResponsibilityCardTile: true, DeckByBean: true },
+      },
+    });
+    return (w.findComponent({ name: 'ListCategoryPills' }).props('extras') as { id: string }[]).map(
+      (e) => e.id
+    );
+  };
+
+  it('a child (no skipped cards in `viewerCards`, cannot edit) gets no Skipped pill', () => {
+    expect(extraIds(false)).toEqual(['nobody', 'byBean']);
+  });
+
+  it('a grown-up keeps "Skipped · 0", exactly as before', () => {
+    expect(extraIds(true)).toEqual(['nobody', 'skipped', 'byBean']);
+  });
+});

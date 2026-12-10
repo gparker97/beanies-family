@@ -157,11 +157,11 @@ const liveMember = computed<FamilyMember | null>(
     aria-labelledby="bean-account-title"
   >
     <div class="flex items-start gap-4">
-      <!-- Squircle key-icon container in Heritage Orange tint — same
-           shape language as the rest of the Pod surfaces. -->
+      <!-- Squircle key-icon container in Heritage Orange tint, the same
+           shape language as the rest of the Pod surfaces. The tint is a class, not an
+           inline style: an inline background outranks the dark utility. -->
       <div
-        class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-[14px]"
-        style="background: var(--tint-orange-8)"
+        class="dark:bg-surface-overlay flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-[14px] bg-[var(--tint-orange-8)]"
         aria-hidden="true"
       >
         <BeanieIcon name="lock" size="md" class="text-primary-500 dark:text-accent-lift" />
@@ -173,7 +173,7 @@ const liveMember = computed<FamilyMember | null>(
         >
           {{ t('bean.account.title') }}
         </h2>
-        <p class="font-inter text-secondary-500/70 dark:text-ink-soft mt-1 text-sm">
+        <p class="font-inter dark:text-ink-soft mt-1 text-sm text-[var(--color-text-muted)]">
           {{ fillTemplate(t('bean.account.description'), { name: props.member.name }) }}
         </p>
         <div v-if="canReset" class="mt-4">
@@ -185,7 +185,7 @@ const liveMember = computed<FamilyMember | null>(
         <!-- Clearing a claim so the person can be invited again. Only ever shown for someone
              who IS claimed, which is why it does not overlap the reset button above. -->
         <div v-if="canUnclaim" class="mt-4">
-          <p class="font-inter text-secondary-500/70 dark:text-ink-soft mb-3 text-sm">
+          <p class="font-inter dark:text-ink-soft mb-3 text-sm text-[var(--color-text-muted)]">
             {{ fillTemplate(t('bean.unclaim.description'), { name: props.member.name }) }}
           </p>
           <BaseButton variant="secondary" size="md" :disabled="unclaiming" @click="handleUnclaim">

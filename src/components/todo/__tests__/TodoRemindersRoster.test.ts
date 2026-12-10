@@ -21,7 +21,7 @@ vi.mock('@/composables/useToday', () => ({ useToday: () => ({ today: ref('2026-1
 
 const cards = vi.hoisted(() => new Map<string, unknown>());
 vi.mock('@/stores/responsibilityStore', () => ({
-  useResponsibilityStore: () => ({ cardById: (id: string) => cards.get(id) }),
+  useResponsibilityStore: () => ({ cardById: (id: string) => cards.get(id), canView: true }),
 }));
 
 // 2026-10-14 is a Wednesday.

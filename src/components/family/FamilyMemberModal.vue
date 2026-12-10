@@ -5,7 +5,10 @@ import BeanAvatarPicker from '@/components/family/BeanAvatarPicker.vue';
 import ColorCircleSelector from '@/components/ui/ColorCircleSelector.vue';
 import FrequencyChips from '@/components/ui/FrequencyChips.vue';
 import FormFieldGroup from '@/components/ui/FormFieldGroup.vue';
-import ToggleSwitch from '@/components/ui/ToggleSwitch.vue';
+import MemberPermissionsCard, {
+  permissionValuesOf,
+  type PermissionValues,
+} from '@/components/family/MemberPermissionsCard.vue';
 import BaseInput from '@/components/ui/BaseInput.vue';
 import BaseSelect from '@/components/ui/BaseSelect.vue';
 import { useTranslation } from '@/composables/useTranslation';
@@ -71,10 +74,18 @@ const color = ref('#3b82f6');
 const dobMonth = ref('1');
 const dobDay = ref('1');
 const dobYear = ref('');
-const canViewFinances = ref(true);
-const canEditActivities = ref(true);
-const canManagePod = ref(false);
-const showPermissions = ref(false);
+
+/** A new bean's switches. Who Owns What starts OFF: a grown-up turns it on for a child. */
+function newBeanPermissions(): PermissionValues {
+  return {
+    canViewWhoOwnsWhat: false,
+    canViewFinances: true,
+    canEditActivities: true,
+    canManagePod: false,
+  };
+}
+// One object, bound to MemberPermissionsCard, which owns the manage-implies-all rule.
+const permissions = ref<PermissionValues>(newBeanPermissions());
 
 // Avatar photo state. `avatarPhotoId` holds whichever photoId the form will
 // eventually save — starts as the member's current avatar, updated by
@@ -102,9 +113,7 @@ function takeSnapshot(): string {
     dobMonth: dobMonth.value,
     dobDay: dobDay.value,
     dobYear: dobYear.value,
-    canViewFinances: canViewFinances.value,
-    canEditActivities: canEditActivities.value,
-    canManagePod: canManagePod.value,
+    permissions: permissions.value,
     avatarPhotoId: avatarPhotoId.value ?? null,
   });
 }
@@ -115,6 +124,11 @@ const isDirty = computed(
 
 // True when the active role is pet — toggles pet-specific UI + data path.
 const isPet = computed(() => beanRole.value === 'pet');
+
+const isOwnerMember = computed(() => props.member?.role === 'owner');
+
+/** Only a child carries the Who Owns What flag: it is derived for the owner and grown-ups. */
+const isChildBean = computed(() => beanRole.value === 'child' && !isOwnerMember.value);
 
 // Derived ageGroup from beanRole. Pets pin to 'adult' as a harmless default —
 // the avatar + roster UI always branch on isPet, so age buckets don't leak.
@@ -158,9 +172,12 @@ function buildPayload() {
     color: color.value,
     requiresPassword: !isPet.value,
     // Pets never receive an invite, login, or permission flags.
-    canViewFinances: isPet.value ? false : canViewFinances.value,
-    canEditActivities: isPet.value ? false : canEditActivities.value,
-    canManagePod: isPet.value ? false : canManagePod.value,
+    canViewFinances: isPet.value ? false : permissions.value.canViewFinances,
+    canEditActivities: isPet.value ? false : permissions.value.canEditActivities,
+    canManagePod: isPet.value ? false : permissions.value.canManagePod,
+    // A child only. For a grown-up or a pet the key is left out entirely: an `undefined` here
+    // would be a delete, and the flag is never stored for them.
+    ...(isChildBean.value ? { canViewWhoOwnsWhat: permissions.value.canViewWhoOwnsWhat } : {}),
     isPet: isPet.value,
     dateOfBirth:
       dobMonth.value && dobDay.value
@@ -190,9 +207,7 @@ const { isEditing, isSubmitting, formDiff } = useFormModal<FamilyMember, MemberP
       dobMonth.value = member.dateOfBirth?.month?.toString() ?? '1';
       dobDay.value = member.dateOfBirth?.day?.toString() ?? '1';
       dobYear.value = member.dateOfBirth?.year?.toString() ?? '';
-      canViewFinances.value = member.role === 'owner' ? true : (member.canViewFinances ?? true);
-      canEditActivities.value = member.role === 'owner' ? true : (member.canEditActivities ?? true);
-      canManagePod.value = member.role === 'owner' ? true : (member.canManagePod ?? false);
+      permissions.value = permissionValuesOf(member);
       avatarPhotoId.value = member.avatarPhotoId;
       initialAvatarPhotoId.value = member.avatarPhotoId;
       uploadedButNotSaved.value = [];
@@ -212,10 +227,7 @@ const { isEditing, isSubmitting, formDiff } = useFormModal<FamilyMember, MemberP
       dobMonth.value = '1';
       dobDay.value = '1';
       dobYear.value = '';
-      canViewFinances.value = true;
-      canEditActivities.value = true;
-      canManagePod.value = false;
-      showPermissions.value = false;
+      permissions.value = newBeanPermissions();
       avatarPhotoId.value = undefined;
       initialAvatarPhotoId.value = undefined;
       uploadedButNotSaved.value = [];
@@ -225,14 +237,6 @@ const { isEditing, isSubmitting, formDiff } = useFormModal<FamilyMember, MemberP
   }
 );
 
-// When canManagePod is toggled ON, auto-enable finance + activities
-watch(canManagePod, (val) => {
-  if (val) {
-    canViewFinances.value = true;
-    canEditActivities.value = true;
-  }
-});
-
 /**
  * Switching a NEW bean to "child" drops the finance toggle, matching the same default
  * `applyDefaults` applies to wizard-created children (#79 review). Only while creating:
@@ -241,7 +245,7 @@ watch(canManagePod, (val) => {
  */
 watch(beanRole, (role, prev) => {
   if (props.member || role === prev) return;
-  if (role === 'child') canViewFinances.value = false;
+  if (role === 'child') permissions.value = { ...permissions.value, canViewFinances: false };
 });
 
 function onAvatarUploaded(photoId: UUID) {
@@ -293,8 +297,6 @@ async function handleClose(): Promise<void> {
  * alive — a stale file on Drive, never a member with a missing face.
  */
 const AVATAR_RELEASE_WAIT_MS = 15_000;
-
-const isOwnerMember = computed(() => props.member?.role === 'owner');
 
 // Email stays optional: the rule passes a blank field and refuses only a typed address that is
 // not one (it would otherwise be saved as the bean's sign-in and invite address).
@@ -369,6 +371,12 @@ function handleSave() {
         data.canViewFinances = payload.canViewFinances;
         data.canEditActivities = payload.canEditActivities;
         data.canManagePod = payload.canManagePod;
+        // Grown-up to child: Who Owns What as shown, which starts OFF (`permissionValuesOf`
+        // never reads a grown-up's stored flag), so a `true` left from an earlier spell as a
+        // child is overwritten rather than coming back. Child to grown-up carries no key.
+        if ('canViewWhoOwnsWhat' in payload) {
+          data.canViewWhoOwnsWhat = payload.canViewWhoOwnsWhat;
+        }
       }
       // Becoming a pet: it must not keep a person's address, so the diff carries a fresh temp one
       // (an already-temporary address is left alone, like an untouched edit).
@@ -504,47 +512,14 @@ function handleDelete() {
       </div>
     </FormFieldGroup>
 
-    <!-- 8. Permissions (collapsible) — humans only, hidden in readOnly mode -->
-    <div v-if="!readOnly && !isPet">
-      <button
-        type="button"
-        class="font-outfit text-primary-500 text-sm font-semibold transition-colors hover:underline"
-        @click="showPermissions = !showPermissions"
-      >
-        {{ t('modal.permissions') }}
-        <span
-          class="ml-1 inline-block transition-transform"
-          :class="{ 'rotate-180': showPermissions }"
-          >&#9662;</span
-        >
-      </button>
-
-      <div v-if="showPermissions" class="mt-3 space-y-3">
-        <div
-          class="dark:bg-surface-overlay flex items-center justify-between rounded-[12px] bg-[var(--tint-slate-5)] px-3 py-2.5"
-        >
-          <span class="font-outfit dark:text-ink text-xs font-semibold text-[var(--color-text)]">
-            {{ t('modal.canViewFinances') }}
-          </span>
-          <ToggleSwitch v-model="canViewFinances" size="sm" :disabled="isOwnerMember" />
-        </div>
-        <div
-          class="dark:bg-surface-overlay flex items-center justify-between rounded-[12px] bg-[var(--tint-slate-5)] px-3 py-2.5"
-        >
-          <span class="font-outfit dark:text-ink text-xs font-semibold text-[var(--color-text)]">
-            {{ t('modal.canEditActivities') }}
-          </span>
-          <ToggleSwitch v-model="canEditActivities" size="sm" :disabled="isOwnerMember" />
-        </div>
-        <div
-          class="dark:bg-surface-overlay flex items-center justify-between rounded-[12px] bg-[var(--tint-slate-5)] px-3 py-2.5"
-        >
-          <span class="font-outfit dark:text-ink text-xs font-semibold text-[var(--color-text)]">
-            {{ t('modal.canManagePod') }}
-          </span>
-          <ToggleSwitch v-model="canManagePod" size="sm" :disabled="isOwnerMember" />
-        </div>
-      </div>
-    </div>
+    <!-- 8. Permissions, always open. Humans only, hidden in readOnly mode. -->
+    <MemberPermissionsCard
+      v-if="!readOnly && !isPet"
+      v-model="permissions"
+      variant="form"
+      :name="name"
+      :is-child="isChildBean"
+      :is-owner-member="isOwnerMember"
+    />
   </BeanieFormModal>
 </template>

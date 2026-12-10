@@ -30,7 +30,7 @@ import { wrapAsync } from '@/composables/useStoreActions';
 import { showToast } from '@/composables/useToast';
 import { useToday } from '@/composables/useToday';
 import { celebrate } from '@/composables/useCelebration';
-import { isAdultMember } from '@/composables/useMemberInfo';
+import { canMemberSeeWhoOwnsWhat, isAdultMember } from '@/composables/useMemberInfo';
 import { isDocLoaded } from '@/services/automerge/docService';
 import * as repo from '@/services/automerge/repositories/responsibilityRepository';
 import { logEvent } from '@/services/telemetry/logEvent';
@@ -156,6 +156,31 @@ export const useResponsibilityStore = defineStore('responsibilities', () => {
     const me = familyStore.currentMember;
     return !!me && isAdultMember(me);
   });
+
+  /**
+   * The DISPLAY gate for card names and holders on every surface outside the page (to-do chips,
+   * hints, briefing rows): grown-ups always, a child only with the permission. No roster fails
+   * closed and re-evaluates reactively. Deliberately not `usePermissions()`, which registers a
+   * watch per call and would run once per to-do row.
+   */
+  const canView = computed(() => canMemberSeeWhoOwnsWhat(familyStore.currentMember));
+
+  /**
+   * The deck as this viewer may see it: a dealer sees every card, anyone else never sees a
+   * skipped one (a parent may skip "Tooth Fairy Duty" exactly so a child never meets it).
+   * Filtered at the source, so the page, the Overview, the skipped pile and the `?card=` deep
+   * link all lose skipped cards together. Deal-only surfaces keep reading `resolved`.
+   */
+  const viewerCards = computed<ResolvedCard[]>(() =>
+    canDeal.value ? resolved.value : resolved.value.filter((c) => c.status !== 'skipped')
+  );
+  /** `stats` over `viewerCards`: identical for a dealer, `skipped: 0` for anyone else. */
+  const viewerStats = computed(() => (canDeal.value ? stats.value : deckStats(viewerCards.value)));
+
+  /** `cardById` over `viewerCards`: what every display lookup (deep link, drawer) uses. */
+  function viewerCardById(id: string): ResolvedCard | undefined {
+    return viewerCards.value.find((c) => c.id === id);
+  }
 
   /** Who beanies should default to for a meal slot / list template / hint, and why. */
   function defaultHolderFor(
@@ -575,6 +600,10 @@ export const useResponsibilityStore = defineStore('responsibilities', () => {
     nextCheckIn,
     checkInDue,
     canDeal,
+    canView,
+    viewerCards,
+    viewerStats,
+    viewerCardById,
     cardById,
     myCards,
     defaultHolderFor,

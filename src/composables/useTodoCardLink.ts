@@ -23,6 +23,10 @@ export interface TodoCardLink {
  * on a miss (a deleted custom card, a deck not loaded yet). Every to-do surface that names the
  * card (the chip, the Linked Card row, the Repeats block, the roster icon, the "Made by" meta)
  * reads it here, so they can never disagree. Never logs: a missing card is not an error.
+ *
+ * Also null for a viewer who may not see Who Owns What (`responsibilityStore.canView`): a
+ * child's own card to-do still shows, but never the card's name or holder. Null means "do not
+ * name a card", never "not card-made": whether the repeat is locked stays keyed on `isCardTodo`.
  */
 export function useTodoCardLink() {
   const responsibilityStore = useResponsibilityStore();
@@ -31,7 +35,7 @@ export function useTodoCardLink() {
   const router = useRouter();
 
   function resolveCardLink(todo: Pick<TodoItem, 'cardId' | 'cardPartKey'>): TodoCardLink | null {
-    if (!todo.cardId) return null;
+    if (!todo.cardId || !responsibilityStore.canView) return null;
     const card = responsibilityStore.cardById(todo.cardId);
     if (!card) return null;
     const split = card.splitMode !== 'single';

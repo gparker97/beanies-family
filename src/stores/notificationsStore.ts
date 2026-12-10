@@ -119,7 +119,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
       // + their OS notification). Keep them out of the in-app bell so they don't
       // triple-surface, aren't shown as "overdue" (their dueDate is a nudge date),
       // and can't bypass the per-device per-type notification mute.
-      todos: todoStore.todos.filter((t) => !isHint(t)),
+      // `viewerTodos`: no bell entry for a card-made to-do this viewer may not see.
+      todos: todoStore.viewerTodos.filter((t) => !isHint(t)),
       // Makes the Settings → Reminders to-do lead real on every platform (it
       // used to be a hardcoded 30 that no control could change).
       todoLeadMinutes: settingsStore.todoReminderLead,

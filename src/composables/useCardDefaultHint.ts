@@ -24,9 +24,12 @@ export function useCardDefaultHint() {
 
   /**
    * "Sofia holds Cooking Dinner in Who Owns What." — only when `memberId` (the chosen
-   * cook / owner) is that holder, or always when `memberId` is omitted. Empty otherwise.
+   * cook / owner) is that holder, or always when `memberId` is omitted. Empty otherwise, and
+   * empty for a viewer who may not see Who Owns What (the default holder still applies: that
+   * is data, this is only the explanation).
    */
   function holdsHint(target: CardDefaultTarget, memberId?: string): string {
+    if (!store.canView) return '';
     const holder = holderFor(target);
     if (!holder || (memberId !== undefined && memberId !== holder.memberId)) return '';
     const card = store.cardById(holder.cardId);

@@ -4038,7 +4038,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
       'A deck of household jobs your family keeps or skips, then hands out, so who owns what is never a debate. Split cards by child, re-deal when life changes, check in together and print the deck for the fridge.',
     icon: '\u{1F64B}',
     readTime: 9,
-    updatedDate: '2026-11-01',
+    updatedDate: '2026-12-10',
     sections: [
       { type: 'heading', content: 'What is Who Owns What?', level: 2, id: 'what' },
       {
@@ -4063,7 +4063,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
         title: 'Only grown-ups deal',
         icon: '\u{1F9D1}',
         content:
-          'Grown-ups deal, re-deal, skip, split and edit cards. Kids can hold cards and see the whole deck, but they can’t change it.',
+          'Grown-ups deal, re-deal, skip, split and edit cards. Kids can hold cards, but they can’t change the deck. They only see the page if a grown-up turns it on for them (see <a href="#kids">What children can see</a>).',
       },
       {
         type: 'heading',
@@ -4295,6 +4295,41 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
         type: 'paragraph',
         content:
           'A grown-up can attach a repeating reminder to a card, such as a Tuesday night nudge on Trash Night. It follows whoever holds the card and shows up in their to-dos and daily briefing. Open the card, tap <strong>Edit</strong> and turn on <strong>Remind the Holder</strong>. The full steps are in <a href="/help/features/repeating-to-dos-and-card-reminders">Repeating to-dos and card reminders</a>.',
+      },
+      {
+        type: 'heading',
+        content: 'What children can see',
+        level: 2,
+        id: 'kids',
+      },
+      {
+        type: 'paragraph',
+        content:
+          'Some cards mention things like the tooth fairy and holiday gifts, so children do not see Who Owns What unless a grown-up turns it on for them. It is off for every child by default, including in families that already had the page.',
+      },
+      {
+        type: 'steps',
+        content: '',
+        items: [
+          'Open the child’s page in <strong>Meet the Beans</strong> (or tap <strong>Edit</strong> on their card on the Family page).',
+          'In <strong>What Maya Can See and Do</strong> (with the bean’s own name), turn on <strong>See Who Owns What</strong>. It saves as soon as you tap it, and you can turn it off again any time.',
+        ],
+      },
+      {
+        type: 'list',
+        content: '',
+        items: [
+          '<strong>Read-only:</strong> a child who can see the page cannot deal, skip, split or edit cards, and never sees the cards your family skipped.',
+          '<strong>Card names stay hidden elsewhere:</strong> for a child without the switch, the names of cards are also left out of to-dos made by a card that are not theirs, daily briefing notes and search. A reminder on a card a child holds still reaches that child as a normal to-do.',
+          '<strong>The beanie wall:</strong> because anyone can glance at it, the wall no longer shows a grown-up’s card reminders, only the ones assigned to children.',
+        ],
+      },
+      {
+        type: 'infoBox',
+        title: 'Hidden, not locked away',
+        icon: '\u{1F4A1}',
+        content:
+          'This hides cards in the app. A device still running an older version of the app keeps showing the page until it updates.',
       },
       {
         type: 'heading',

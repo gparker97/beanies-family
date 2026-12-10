@@ -80,7 +80,8 @@ const responsibilityStore = useResponsibilityStore();
 const { getMemberById } = useMemberInfo();
 const hintFromCard = computed(() => {
   const hintType = props.todo.hintType;
-  if (!hintType) return false;
+  // "Assigned from Who Owns What" names the feature's deal: not for a viewer without it.
+  if (!hintType || !responsibilityStore.canView) return false;
   const holder = responsibilityStore.defaultHolderFor({ kind: 'hint', hintType });
   if (!holder) return false;
   const owners = effectiveAssignees(props.todo, (id) => Boolean(getMemberById(id)));

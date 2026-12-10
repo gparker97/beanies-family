@@ -149,7 +149,9 @@ const results = computed<SearchResult[]>(() => {
   // Todos
   const viewer = familyStore.currentMember;
   const resolveMember = (id: string) => familyStore.members.find((m) => m.id === id);
-  for (const todo of todoStore.todos) {
+  // `viewerTodos`: a card-made to-do this viewer may not see (its title can be a card name)
+  // is never a search hit.
+  for (const todo of todoStore.viewerTodos) {
     // #40: a Helpful Hint (fresh OR kept) is surprise-sensitive — its title can
     // name the person it hides from (e.g. a birthday present). Apply the SAME
     // audience visibility the list uses, so it never leaks in search to a member

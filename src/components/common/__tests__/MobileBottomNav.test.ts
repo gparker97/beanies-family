@@ -25,16 +25,6 @@ vi.mock('@/composables/useTranslation', () => ({
 const canViewFinances = ref(true);
 vi.mock('@/composables/usePermissions', () => ({
   usePermissions: () => ({ canViewFinances }),
-  FINANCE_ROUTES: [
-    '/dashboard',
-    '/accounts',
-    '/budgets',
-    '/transactions',
-    '/goals',
-    '/assets',
-    '/reports',
-    '/forecast',
-  ],
 }));
 
 vi.mock('@/composables/useReducedMotion', () => ({

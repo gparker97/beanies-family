@@ -196,6 +196,9 @@ describe('uiStrings', () => {
       'confirm.',
       'transferOwnership.',
       'permissions.',
+      // The member permissions card (2026-12-10): what a person may see and change is a
+      // consent-like choice, so "finances", "family members" and "who owns what" stay real.
+      'memberPermissions.',
       'settings.clear',
       'settings.deleteFamily',
       'settings.switch',

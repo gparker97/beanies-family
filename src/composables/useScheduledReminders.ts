@@ -70,9 +70,11 @@ import { entityDeepLink, type DeepLink } from '@/utils/entityDeepLink';
 import {
   classifyListAudience,
   classifyTodoAudience,
+  isCardTodoHiddenFrom,
   isDutyDone,
   ownerItemSurfaces,
 } from '@/utils/audience';
+import { canMemberSeeWhoOwnsWhat } from '@/composables/useMemberInfo';
 import { resolveSegmentTravellers } from '@/utils/segmentTravellers';
 import { isFiled, isRecurring, listProgress } from '@/utils/listLifecycle';
 import { isFlagEnabled } from '@/config/flags';
@@ -725,6 +727,7 @@ function createScheduledReminderSources(): ScheduledReminderSources {
     const windowEndISO = addDaysYmd(windowStartISO, REMINDER_WINDOW_DAYS);
     const start = new Date(`${windowStartISO}T00:00:00`);
     const end = new Date(`${windowEndISO}T23:59:59`);
+    const seesCards = canMemberSeeWhoOwnsWhat(currentMember);
     return {
       occurrencesByDate: assembleOccurrencesByDate(
         activityStore.activeActivitiesForMonth,
@@ -738,7 +741,13 @@ function createScheduledReminderSources(): ScheduledReminderSources {
       // #40: collapse CRDT-merge duplicate hints (same hintKey, different id) so
       // a duplicated hint is not scheduled — and thus notified — twice. Non-hint
       // to-dos pass through untouched.
-      todos: dedupeHintsByKey(todoStore.activeTodos),
+      //
+      // RAW `activeTodos` (scheduling is data), minus the card-made to-dos this viewer may not
+      // see: an OS notification or a home-screen widget row (`useWidgetSnapshot` reads this
+      // feed) must never be titled with a card's name on a child's device.
+      todos: dedupeHintsByKey(todoStore.activeTodos).filter(
+        (t) => !isCardTodoHiddenFrom(t, currentMember.id, seesCards)
+      ),
       // RAW `lists`, not `activeLists` — see the note on `ReminderInput.lists`.
       // Flag-gated here, at the single point of entry, so the pure builder never
       // has to know about feature flags.

@@ -40,6 +40,35 @@ export function isAdultMember(member: {
 }
 
 /**
+ * The per-member permission flags, in display order. One list so the
+ * permissions card's rows and the store's "permission changed" event cannot
+ * drift apart.
+ */
+export const PERMISSION_KEYS = [
+  'canViewWhoOwnsWhat',
+  'canViewFinances',
+  'canEditActivities',
+  'canManagePod',
+] as const;
+export type PermissionKey = (typeof PERMISSION_KEYS)[number];
+
+/**
+ * Who may see Who Owns What. Grown-ups always; a child only when a grown-up
+ * turned it on (or made them a pod manager); pets never. An absent flag reads
+ * OFF, which is what hides the feature from every existing child with no
+ * migration. No member (the wall's audience, an unsettled roster) fails closed.
+ */
+export function canMemberSeeWhoOwnsWhat(
+  member:
+    | Pick<FamilyMember, 'role' | 'ageGroup' | 'isPet' | 'canManagePod' | 'canViewWhoOwnsWhat'>
+    | null
+    | undefined
+): boolean {
+  if (!member || member.isPet) return false;
+  return isAdultMember(member) || !!member.canManagePod || member.canViewWhoOwnsWhat === true;
+}
+
+/**
  * Member role label for "Your Beans"-style roster surfaces (Nook + dashboard).
  * Returns the localized "Parent / Little Beanie / Pet Beanie" string. Pet
  * takes precedence over adult/owner classification because an isPet flag

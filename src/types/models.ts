@@ -382,6 +382,13 @@ export interface FamilyMember {
   canViewFinances?: boolean;
   canEditActivities?: boolean;
   canManagePod?: boolean;
+  /**
+   * A CHILD may see Who Owns What. Absent reads as OFF for a child: that is the
+   * retroactive default for every family that predates the field, so never
+   * backfill it. Never stored for grown-ups or pets (derived for them by
+   * `canMemberSeeWhoOwnsWhat` in `useMemberInfo`).
+   */
+  canViewWhoOwnsWhat?: boolean;
   color: string; // UI differentiation
   passwordHash?: string;
   /**

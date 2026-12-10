@@ -30,7 +30,7 @@
 import { isAdultMember } from '@/composables/useMemberInfo';
 import { listAssignees, normalizeAssignees } from '@/utils/assignees';
 import { isFiled, isRecurring, listRemaining, listSubject } from '@/utils/listLifecycle';
-import { isRepeating } from '@/utils/todoRecurrence';
+import { isCardTodo, isRepeating } from '@/utils/todoRecurrence';
 import { isYmd, plateOf, todoPlate, type PlateClock, type ShownPlate } from '@/utils/todoPlate';
 import type { BeanChoreDay } from '@/utils/chores';
 import type {
@@ -99,6 +99,35 @@ export function canSetNotifyParents(viewer: FamilyMember | null | undefined): bo
  */
 export function isChildOnly(ids: readonly string[], resolveMember: Resolve): boolean {
   return childrenAmong(resolveKnown(ids, resolveMember)).length > 0;
+}
+
+type CardTodoFields = Pick<TodoItem, 'cardId' | 'assigneeIds' | 'assigneeId'>;
+
+/**
+ * Who Owns What is hidden from a viewer without the permission (every child, until a grown-up
+ * turns it on). A card-made to-do can carry the card's NAME as its title (a reminder with no
+ * custom text), so it is hidden from that viewer too, unless it is assigned to them: a reminder
+ * on the child's own card ("take out the trash") is real work and must still reach them. The
+ * ONE rule behind `todoStore.viewerTodos` and the OS reminder feed. Pure; `viewerCanSee` is
+ * `canMemberSeeWhoOwnsWhat(viewer)`, and no viewer id hides every card to-do (fail closed).
+ */
+export function isCardTodoHiddenFrom(
+  todo: CardTodoFields,
+  viewerId: string | null | undefined,
+  viewerCanSee: boolean
+): boolean {
+  if (viewerCanSee || !isCardTodo(todo)) return false;
+  return !viewerId || !normalizeAssignees(todo).includes(viewerId);
+}
+
+/**
+ * The beanie wall is a shared screen with no way to know who is looking, so it is treated as a
+ * child audience: a card-made to-do shows there only when it is assigned to children alone
+ * (`isChildOnly`, the same "child-only" rule the briefing uses). A grown-up's card reminders
+ * leave the wall, in every family.
+ */
+export function isCardTodoHiddenOnWall(todo: CardTodoFields, resolveMember: Resolve): boolean {
+  return isCardTodo(todo) && !isChildOnly(normalizeAssignees(todo), resolveMember);
 }
 
 interface RoutineFacts {

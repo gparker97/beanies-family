@@ -1,19 +1,7 @@
 import { computed, watch } from 'vue';
 import { useFamilyStore } from '@/stores/familyStore';
 import { useAuthStore } from '@/stores/authStore';
-import { isAdultMember } from '@/composables/useMemberInfo';
-
-/** Routes that require canViewFinances permission */
-export const FINANCE_ROUTES = [
-  '/dashboard',
-  '/accounts',
-  '/budgets',
-  '/transactions',
-  '/goals',
-  '/assets',
-  '/reports',
-  '/forecast',
-];
+import { canMemberSeeWhoOwnsWhat, isAdultMember } from '@/composables/useMemberInfo';
 
 export function usePermissions() {
   const familyStore = useFamilyStore();
@@ -68,6 +56,16 @@ export function usePermissions() {
     () => isOwner.value || canManagePod.value || !!familyStore.currentMember?.canEditActivities
   );
 
+  /**
+   * Reachability of Who Owns What (nav rows, `useRouteAccess`, the permissions UI). Keeps the
+   * owner's boot-window fallback so an owner is never blocked before the roster settles.
+   * Display gates read `responsibilityStore.canView` instead: this composable registers a
+   * watch per call, which must not run once per to-do row.
+   */
+  const canViewWhoOwnsWhat = computed(
+    () => isOwner.value || canMemberSeeWhoOwnsWhat(familyStore.currentMember)
+  );
+
   // Diagnostic: log when canViewFinances changes to false unexpectedly
   watch(canViewFinances, (newVal, oldVal) => {
     if (oldVal === true && newVal === false) {
@@ -99,5 +97,13 @@ export function usePermissions() {
     return !!member && isAdultMember(member);
   });
 
-  return { isOwner, canManagePod, canViewFinances, canEditActivities, isAdult, rosterLoaded };
+  return {
+    isOwner,
+    canManagePod,
+    canViewFinances,
+    canEditActivities,
+    canViewWhoOwnsWhat,
+    isAdult,
+    rosterLoaded,
+  };
 }

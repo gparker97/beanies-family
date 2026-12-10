@@ -89,7 +89,8 @@ const { describeWithTime } = useRecurrenceLabel();
 const { getMemberById, getMemberName } = useMemberInfo();
 const { memberAvatarBindings } = useMemberAvatarBindings();
 
-const card = computed(() => (props.cardId ? store.cardById(props.cardId) : undefined));
+// The viewer's deck: a skipped card never opens for a child, whatever id reaches the drawer.
+const card = computed(() => (props.cardId ? store.viewerCardById(props.cardId) : undefined));
 
 const statusLabel = computed(() => {
   if (card.value?.status === 'skipped') return t('whoOwnsWhat.card.skipped');
@@ -245,7 +246,7 @@ const history = computed(() => {
 // ── Stepping through the list it was opened from ─────────────────────────────
 const step = computed(() => {
   if (!props.cardId || !props.sequence) return null;
-  const existing = new Set(store.resolved.map((c) => c.id));
+  const existing = new Set(store.viewerCards.map((c) => c.id));
   return sequenceStep(props.sequence, props.cardId, (id) => existing.has(id));
 });
 const position = computed(() =>

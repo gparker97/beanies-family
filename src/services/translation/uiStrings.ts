@@ -215,16 +215,6 @@ const STRING_DEFS = {
   'modal.role': { en: 'Role', beanie: 'role' },
   'modal.birthday': { en: 'Birthday', beanie: 'birthday' },
   'modal.profileColor': { en: 'Profile Color', beanie: 'profile color' },
-  'modal.permissions': { en: 'Permissions', beanie: 'permissions' },
-  'modal.canViewFinances': {
-    en: 'Can view and edit finances',
-    beanie: 'can view and edit finances',
-  },
-  'modal.canEditActivities': {
-    en: 'Can edit family activities and plans',
-    beanie: 'can edit family activities and plans',
-  },
-  'modal.canManagePod': { en: 'Can manage family members', beanie: 'can manage family members' },
 
   // Status labels
   'status.active': { en: 'Active', beanie: 'active' },
@@ -262,6 +252,67 @@ const STRING_DEFS = {
   'bean.hero.birthday': { en: 'Birthday', beanie: 'birthday' },
   'bean.hero.role.parent': { en: 'Adult', beanie: 'parent bean' },
   'bean.hero.role.child': { en: 'Child', beanie: 'little bean' },
+  // The member permissions card (MemberPermissionsCard), shared by the edit-member form and
+  // the bean's own page. It decides what a person in the family can see and change, so the
+  // beanie values keep the real nouns (finances, family members, who owns what) and only
+  // drop case; `memberPermissions.` is on the important-surface list in uiStrings.test.ts.
+  'memberPermissions.title': {
+    en: 'What {name} Can See and Do',
+    beanie: 'what {name} can see and do',
+  },
+  // A new bean before their name is typed.
+  'memberPermissions.titleUnnamed': {
+    en: 'What They Can See and Do',
+    beanie: 'what they can see and do',
+  },
+  'memberPermissions.subtitle.form': {
+    en: 'You can change these any time.',
+    beanie: 'you can change these any time.',
+  },
+  'memberPermissions.subtitle.panel': {
+    en: 'Only pod managers see this card. Each switch saves as soon as you tap it.',
+    beanie: 'only pod managers see this card. each switch saves as soon as you tap it.',
+  },
+  'memberPermissions.whoOwnsWhat.title': {
+    en: 'See Who Owns What',
+    beanie: 'see who owns what',
+  },
+  'memberPermissions.whoOwnsWhat.desc': {
+    en: "The family's responsibility cards.",
+    beanie: "the family's responsibility cards.",
+  },
+  'memberPermissions.finances.title': {
+    en: 'See and Edit Finances',
+    beanie: 'see and edit finances',
+  },
+  'memberPermissions.finances.desc': {
+    en: 'Accounts, budgets, transactions and goals.',
+    beanie: 'accounts, budgets, transactions and goals.',
+  },
+  'memberPermissions.activities.title': {
+    en: 'Edit Activities and Plans',
+    beanie: 'edit activities and plans',
+  },
+  'memberPermissions.activities.desc': {
+    en: 'Add and change things on the family calendar.',
+    beanie: 'add and change things on the family calendar.',
+  },
+  'memberPermissions.managePod.title': {
+    en: 'Manage Family Members',
+    beanie: 'manage family members',
+  },
+  'memberPermissions.managePod.desc': {
+    en: 'Add, edit and invite beans. Turns on everything above.',
+    beanie: 'add, edit and invite beans. turns on everything above.',
+  },
+  // Shown under "See Who Owns What" while it is on for a child. Two keys so the lead word can
+  // be styled as an accent; the body continues the lead's sentence, hence its lowercase start.
+  'memberPermissions.headsUp.lead': { en: 'Heads up:', beanie: 'heads up:' },
+  'memberPermissions.headsUp.body': {
+    en: 'some cards mention things like the tooth fairy and holiday gifts.',
+    beanie: 'some cards mention things like the tooth fairy and holiday gifts.',
+  },
+  'memberPermissions.saved': { en: 'Permissions saved', beanie: 'permissions saved' },
   // Bean Detail → "Account access" panel — admin-only recovery surface.
   // Shown when the viewing admin can reset the bean's password (not self,
   // not owner, not pet, member has joined).
@@ -7462,6 +7513,12 @@ const STRING_DEFS = {
   },
   'todo.repeat.field': { en: 'Repeats', beanie: 'repeats' },
   'todo.repeat.setOnCard': { en: 'Set on the {card} card', beanie: 'set on the {card} card' },
+  // The locked repeat on a card-made to-do, for a viewer who may not see Who Owns What: it
+  // names no card, so a card such as "Tooth Fairy Duty" never reaches a child this way.
+  'todo.repeat.lockedNeutral': {
+    en: 'This repeat is set by a grown-up.',
+    beanie: 'this repeat is set by a grown-up.',
+  },
   'todo.repeat.next': {
     en: 'Done or skipped, it moves to {date}',
     beanie: 'done or skipped, it moves to {date}',

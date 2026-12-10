@@ -49,7 +49,7 @@ vi.mock('@/stores/familyStore', () => ({
     members: [viewer],
   }),
 }));
-vi.mock('@/stores/todoStore', () => ({ useTodoStore: () => ({ todos: [] }) }));
+vi.mock('@/stores/todoStore', () => ({ useTodoStore: () => ({ todos: [], viewerTodos: [] }) }));
 vi.mock('@/stores/activityStore', () => ({
   useActivityStore: () => ({ activeActivitiesForMonth: () => [] }),
 }));

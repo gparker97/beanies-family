@@ -13,6 +13,7 @@
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useNotificationsStore } from '@/stores/notificationsStore';
+import { useRouteAccess } from '@/composables/useRouteAccess';
 import { useTranslation } from '@/composables/useTranslation';
 import { useBeanieText } from '@/composables/useBeanieText';
 import { MARKETING_URL } from '@/utils/marketing';
@@ -29,6 +30,8 @@ const router = useRouter();
 const store = useNotificationsStore();
 const { t } = useTranslation();
 const { txt } = useBeanieText();
+// "Try it" only where this member can go: the note still reads, the button never bounces.
+const { canReach } = useRouteAccess();
 
 const release = computed(() =>
   props.notification.sourceId ? getReleaseNote(props.notification.sourceId) : undefined
@@ -102,7 +105,7 @@ function handleSeeAll() {
           </p>
           <p v-else class="wn-item-desc">{{ txt(feature.description) }}</p>
           <button
-            v-if="feature.tryItRoute"
+            v-if="feature.tryItRoute && canReach(feature.tryItRoute)"
             class="wn-tryit"
             @click="handleTryIt(feature.tryItRoute!)"
           >

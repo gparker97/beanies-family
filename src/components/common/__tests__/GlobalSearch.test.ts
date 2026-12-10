@@ -42,6 +42,9 @@ vi.mock('@/stores/todoStore', () => ({
     get todos() {
       return box.todos;
     },
+    get viewerTodos() {
+      return box.todos;
+    },
   }),
 }));
 vi.mock('@/stores/accountsStore', () => ({ useAccountsStore: () => ({ accounts: [] }) }));

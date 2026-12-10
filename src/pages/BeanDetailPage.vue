@@ -23,6 +23,7 @@ import BeanAllergiesTab from '@/components/pod/BeanAllergiesTab.vue';
 import BeanMedicationsTab from '@/components/pod/BeanMedicationsTab.vue';
 import BeanMilestonesTab from '@/components/pod/BeanMilestonesTab.vue';
 import BeanAccountPanel from '@/components/pod/BeanAccountPanel.vue';
+import BeanPermissionsPanel from '@/components/pod/BeanPermissionsPanel.vue';
 import FamilyMemberModal from '@/components/family/FamilyMemberModal.vue';
 import InviteWizardModal from '@/components/family/InviteWizardModal.vue';
 import BeanieIcon from '@/components/ui/BeanieIcon.vue';
@@ -86,8 +87,11 @@ async function handleSave(
   // here, but the modal's save signature is a union. Narrow to the update
   // shape and ignore the (unreachable) create branch.
   if ('id' in data) {
-    await familyStore.updateMember(data.id, data.data);
-    showEditModal.value = false;
+    // Close only on a real save. A failed one (null) was already toasted and reported by the
+    // store; keeping the form open keeps the person's edits so they can try again.
+    const saved = await familyStore.updateMember(data.id, data.data);
+    // A bean removed on another device also returns null, and no retry can save it: close.
+    if (saved || !familyStore.members.some((m) => m.id === data.id)) showEditModal.value = false;
   }
 }
 
@@ -119,7 +123,9 @@ function selectTab(tab: BeanTabId): void {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <!-- pb-20 clears the floating quick-add button: the page now ends in rows of switches,
+       and the button sat on top of the last one at every width. -->
+  <div class="space-y-6 pb-20">
     <template v-if="member">
       <BeanHero
         :member="member"
@@ -136,6 +142,10 @@ function selectTab(tab: BeanTabId): void {
       <BeanMedicationsTab v-else-if="activeTab === 'medications'" :member-id="member.id" />
       <BeanNotesTab v-else-if="activeTab === 'notes'" :member-id="member.id" />
       <BeanMilestonesTab v-else-if="activeTab === 'milestones'" :member-id="member.id" />
+
+      <!-- What this bean can see and do: pod managers only, never a pet or the owner.
+           Like the account panel below, it renders on every tab and self-hides. -->
+      <BeanPermissionsPanel :member="member" />
 
       <!-- Admin-only account-management surface. Renders below tab content
            on every tab so the recovery path is consistently reachable;

@@ -14,8 +14,15 @@ const push = vi.hoisted(() => vi.fn());
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }));
 
 const cards = vi.hoisted(() => new Map<string, unknown>());
+// `canView`: the viewer may see Who Owns What (every grown-up; a child only with the permission).
+const viewer = vi.hoisted(() => ({ canView: true }));
 vi.mock('@/stores/responsibilityStore', () => ({
-  useResponsibilityStore: () => ({ cardById: (id: string) => cards.get(id) }),
+  useResponsibilityStore: () => ({
+    cardById: (id: string) => cards.get(id),
+    get canView() {
+      return viewer.canView;
+    },
+  }),
 }));
 vi.mock('@/composables/useMemberInfo', () => ({
   useMemberInfo: () => ({
@@ -52,6 +59,15 @@ describe('LinkedCardChip', () => {
     setActivePinia(createPinia());
     cards.clear();
     push.mockClear();
+    viewer.canView = true;
+  });
+
+  it('renders nothing for a viewer who may not see Who Owns What, even when the card resolves', () => {
+    seedCards();
+    viewer.canView = false;
+    const w = mount(LinkedCardChip, { props: { cardId: 'trash', partKey: 'main' } });
+    expect(w.find('button').exists()).toBe(false);
+    expect(w.text()).not.toContain('Trash Night');
   });
 
   it('renders nothing when the card no longer resolves (soft reference)', () => {

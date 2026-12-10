@@ -6,7 +6,7 @@
  * restore report and the deck-dealt transition.
  */
 import { setActivePinia, createPinia } from 'pinia';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { reactive } from 'vue';
 import type { DeckOp } from '@/utils/responsibilityOps';
 import type {
@@ -289,6 +289,43 @@ describe('guard', () => {
     expect(await store.deal('laundry', 'main', 'ghost')).toBeNull();
     expect(logged('invalid_holder')).toHaveLength(2);
     expect(applyDeckOps).not.toHaveBeenCalled();
+  });
+});
+
+describe('the viewer (Who Owns What hidden from a child by default)', () => {
+  const setLeo = (over: Partial<FamilyMember>) => {
+    family.members = family.members.map((m) => (m.id === 'leo' ? { ...m, ...over } : m));
+  };
+  afterEach(() => setLeo({ canViewWhoOwnsWhat: undefined, canManagePod: undefined }));
+
+  it('canView: grown-ups always; a child only with the permission or as a pod manager; pets never', () => {
+    expect(store.canView).toBe(true);
+    family.currentMemberId = 'leo';
+    expect(store.canView).toBe(false);
+    setLeo({ canViewWhoOwnsWhat: true });
+    expect(store.canView).toBe(true);
+    setLeo({ canViewWhoOwnsWhat: false, canManagePod: true });
+    expect(store.canView).toBe(true);
+    family.currentMemberId = 'rex';
+    expect(store.canView).toBe(false);
+    family.currentMemberId = null;
+    expect(store.canView).toBe(false);
+  });
+
+  it('viewerCards drops skipped cards for a non-dealer, even one with the permission', async () => {
+    await store.skip(['laundry']);
+    expect(store.resolved.find((c) => c.id === 'laundry')?.status).toBe('skipped');
+    expect(store.viewerCards).toBe(store.resolved); // a dealer sees the raw deck
+    expect(store.viewerStats).toBe(store.stats);
+
+    family.currentMemberId = 'leo';
+    setLeo({ canViewWhoOwnsWhat: true });
+    expect(store.viewerCards.some((c) => c.status === 'skipped')).toBe(false);
+    expect(store.viewerCards).toHaveLength(store.resolved.length - 1);
+    expect(store.viewerCardById('laundry')).toBeUndefined();
+    expect(store.cardById('laundry')).toBeDefined(); // deal-only reads stay raw
+    expect(store.viewerStats.skipped).toBe(0);
+    expect(store.viewerStats.inPlay).toBe(store.stats.inPlay);
   });
 });
 

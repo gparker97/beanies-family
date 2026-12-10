@@ -542,7 +542,7 @@ function buildMobileNavCategories(): MobileNavCategory[] {
  */
 export const MOBILE_NAV_CATEGORIES: MobileNavCategory[] = buildMobileNavCategories();
 
-/** All FINANCE_ROUTES paths the Money category exposes — kept in sync. */
+/** The paths the Money category exposes. Which of them a member may open is route meta (`requiresFinance`). */
 export const MONEY_ROUTE_PATHS: ReadonlyArray<string> = (
   MOBILE_NAV_CATEGORIES.find((c) => c.id === 'money')?.items ?? []
 ).map((i) => i.path);
