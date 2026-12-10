@@ -829,7 +829,11 @@ async function driveRequest(token: string, url: string, init?: RequestInit): Pro
     if (status === 404 || status === 403) {
       throw new DriveFileNotFoundError(message, status, reason);
     }
-    throw new DriveApiError(message, status);
+    // A 400 carries its reason too: `invalidSharingRequest` and `badRequest` are different
+    // faults, and the reason is the only part a diagnostic record may carry (the message can
+    // quote an email address). Only 400: `isDriveThrottle` (`podAccess.ts`) reads `.reason`
+    // without a status, so a reason on a 429 or 5xx would change how sync classifies it.
+    throw new DriveApiError(message, status, status === 400 ? reason : undefined);
   }
 
   return res;

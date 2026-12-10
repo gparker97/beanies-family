@@ -17,6 +17,7 @@ vi.mock('@/stores/syncStore', () => ({
 import {
   redactContext,
   normalizeMessage,
+  maskPii,
   enrichAndRedact,
   getBuildVersionLabel,
   getProductVersionLabel,
@@ -230,6 +231,28 @@ describe('diagnosticContext', () => {
         context: { create_attempt_id: 'stale-attempt' },
       });
       expect(out.create_attempt_id).toBe('stale-attempt');
+    });
+  });
+
+  describe('maskPii: third-party error messages', () => {
+    it.each([
+      [
+        'You are trying to invite jo.smith+kids@gmail.com. Since there is no Google account...',
+        'You are trying to invite <email> Since there is no Google account...',
+      ],
+      ['Sharing with "a@b.co" and <c@d.org> failed', 'Sharing with "<email>" and <<email>> failed'],
+      ['two: a@b.com,c@d.com', 'two: <email>,<email>'],
+      [`File not found: ${'aB3_'.repeat(8)}-0123456.`, 'File not found: <token>.'],
+      ['call +1 415 5550123 now', 'call +1 415 <id> now'],
+      ['The user does not have sufficient permissions for this file.', null],
+    ])('%s', (input, expected) => {
+      expect(maskPii(input)).toBe(expected ?? input);
+    });
+
+    it('leaves no address behind, whatever surrounds it', () => {
+      const out = maskPii("(x@y.com) [x@y.com] 'x@y.com' x@y.com; user=x@y.com|next");
+      expect(out).not.toContain('x@y.com');
+      expect(out).not.toContain('@');
     });
   });
 

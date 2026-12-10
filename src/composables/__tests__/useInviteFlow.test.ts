@@ -31,6 +31,11 @@ vi.mock('@/services/google/driveService', () => ({
   resolveCanonicalFolderId: (...args: unknown[]) => resolveCanonicalFolderIdMock(...args),
 }));
 
+const logEventMock = vi.fn();
+vi.mock('@/services/telemetry/logEvent', () => ({
+  logEvent: (...args: unknown[]) => logEventMock(...args),
+}));
+
 const getValidTokenMock = vi.fn();
 vi.mock('@/services/google/googleAuth', () => ({
   getValidToken: (...args: unknown[]) => getValidTokenMock(...args),
@@ -203,6 +208,98 @@ describe('useInviteFlow', () => {
       expect(generateInviteTokenMock).not.toHaveBeenCalled();
       expect(flow.inviteLink.value).not.toContain('token=');
       expect(flow.inviteLink.value).toContain('hint=');
+    });
+  });
+
+  describe('shareDriveAccess telemetry (surface invite-share)', () => {
+    const records = () => logEventMock.mock.calls.map((c) => c[0]);
+
+    it('logs the success, so the failure rate is measurable', async () => {
+      const flow = useInviteFlow();
+      await flow.shareDriveAccess('joey@gmail.com');
+
+      expect(records()).toEqual([
+        expect.objectContaining({
+          level: 'info',
+          surface: 'invite-share',
+          context: { action: 'shared', detail: 'folder=shared' },
+        }),
+      ]);
+    });
+
+    it('logs an unclassified Drive refusal with status, reason, stage and the masked message', async () => {
+      const flow = useInviteFlow();
+      const refusal = Object.assign(
+        new Error('You are trying to invite "joey@gmail.com". Tick the "Notify people" box.'),
+        { name: 'DriveApiError', status: 400, reason: 'invalidSharingRequest' }
+      );
+      shareFileWithEmailMock.mockRejectedValueOnce(refusal);
+
+      expect(await flow.shareDriveAccess('joey@gmail.com')).toBe(false);
+
+      expect(flow.error.value?.code).toBe('drive-share-failed');
+      expect(records()).toHaveLength(1);
+      expect(records()[0]).toEqual({
+        level: 'error',
+        surface: 'invite-share',
+        message: 'invite share failed',
+        context: {
+          action: 'failed',
+          stage: 'file',
+          error_code: 'drive-share-failed',
+          http_status: 400,
+          detail:
+            'reason=invalidSharingRequest,error=DriveApiError,' +
+            'msg=You are trying to invite "<email>". Tick the "Notify people" box.',
+        },
+      });
+      expect(JSON.stringify(records())).not.toContain('joey');
+    });
+
+    it('names the token stage when no Google token could be had', async () => {
+      const flow = useInviteFlow();
+      getValidTokenMock.mockRejectedValueOnce(new Error('popup closed'));
+
+      expect(await flow.shareDriveAccess('joey@gmail.com')).toBe(false);
+
+      expect(records()[0].context).toMatchObject({ action: 'failed', stage: 'token' });
+    });
+
+    it('logs a non-fatal folder failure as degraded and still reports the share', async () => {
+      const flow = useInviteFlow();
+      shareFileWithEmailMock
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(Object.assign(new Error('nope'), { status: 403 }));
+
+      expect(await flow.shareDriveAccess('joey@gmail.com')).toBe(true);
+
+      expect(records().map((r) => [r.level, r.context.action, r.context.detail])).toEqual([
+        ['warn', 'degraded', 'reason=none,error=Error,msg=nope'],
+        ['info', 'shared', 'folder=failed'],
+      ]);
+    });
+
+    it('reads "no Google account associated" as a wrong address, not a generic failure', async () => {
+      const flow = useInviteFlow();
+      shareFileWithEmailMock.mockRejectedValueOnce(
+        new Error('Since there is no Google account associated with this email address, ...')
+      );
+
+      expect(await flow.shareDriveAccess('joey@gmail.com')).toBe(false);
+
+      expect(flow.error.value?.code).toBe('invalid-google-email');
+      expect(records()[0]).toMatchObject({ level: 'warn' });
+    });
+
+    it('logs a preflight rejection without calling Drive', async () => {
+      const flow = useInviteFlow();
+      await flow.shareDriveAccess('not-an-email');
+
+      expect(records()[0].context).toEqual({
+        action: 'rejected',
+        stage: 'preflight',
+        error_code: 'invalid-email',
+      });
     });
   });
 

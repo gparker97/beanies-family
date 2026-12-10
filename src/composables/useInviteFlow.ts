@@ -6,6 +6,8 @@ import { generateInviteQR } from '@/utils/qrCode';
 import { shareFileWithEmail, resolveCanonicalFolderId } from '@/services/google/driveService';
 import { getValidToken } from '@/services/google/googleAuth';
 import { isValidEmail, isUnshareableEmail } from '@/utils/email';
+import { logEvent, type LogLevel } from '@/services/telemetry/logEvent';
+import { maskPii } from '@/utils/diagnosticContext';
 import type { InviteLinkParams } from '@/services/crypto/inviteService';
 
 export type InviteFlowErrorCode =
@@ -84,10 +86,57 @@ function isInvalidGoogleEmailError(e: unknown): boolean {
   return (
     msg.includes('do not have a google account') ||
     msg.includes('not a google account') ||
+    // A file share sent without a notification email to an address with no Google account:
+    // "...there is no Google account associated with this email address...".
+    msg.includes('no google account') ||
     msg.includes('invitee') ||
     msg.includes('invalid email') ||
     msg.includes('invalid_email')
   );
+}
+
+/**
+ * One firehose record per invite-share decision (surface `invite-share`), so a "couldn't share"
+ * report can be root-caused from CloudWatch alone. Success is logged too, so the failure RATE
+ * is measurable.
+ *
+ * The error's message is the most useful field and ships in `detail`, but ONLY through
+ * `maskPii`: Google's sharing errors quote the invitee's address ("You are trying to invite
+ * a@b.com..."). ⚠️ Never pass the caught error itself to `logEvent` (its stack would carry the
+ * raw message). `msg=` goes last so `redactContext`'s 200-character cap trims the message, not
+ * the status, reason or error class.
+ */
+function logInviteShare(
+  level: LogLevel,
+  message: string,
+  context: { action: string; stage?: string; error_code?: string; detail?: string },
+  e?: unknown
+): void {
+  const err = e as
+    { status?: unknown; reason?: unknown; name?: unknown; message?: unknown } | undefined;
+  const rawMessage =
+    typeof err?.message === 'string' ? err.message : typeof e === 'string' ? e : '';
+  logEvent({
+    level,
+    surface: 'invite-share',
+    message,
+    context: {
+      ...context,
+      ...(typeof err?.status === 'number' ? { http_status: err.status } : {}),
+      ...(e !== undefined
+        ? {
+            detail: [
+              context.detail,
+              `reason=${typeof err?.reason === 'string' ? err.reason : 'none'}`,
+              `error=${typeof err?.name === 'string' ? err.name : typeof e}`,
+              rawMessage ? `msg=${maskPii(rawMessage)}` : '',
+            ]
+              .filter(Boolean)
+              .join(','),
+          }
+        : {}),
+    },
+  });
 }
 
 export function useInviteFlow(): InviteFlow {
@@ -193,6 +242,12 @@ export function useInviteFlow(): InviteFlow {
       return true;
     } catch (e) {
       console.error('[useInviteFlow] regenerateLinkForEmail failed', { email: hint, error: e });
+      logInviteShare(
+        'error',
+        'invite link generation failed',
+        { action: 'failed', stage: 'link', error_code: 'link-generation-failed' },
+        e
+      );
       cachedInviteExpiry.value = null;
       cachedInviteToken.value = null;
       // Best-effort fallback URL so the user isn't left empty-handed.
@@ -231,6 +286,11 @@ export function useInviteFlow(): InviteFlow {
 
     // Sync validations — fast path, no API call.
     if (!isValidEmail(trimmed)) {
+      logInviteShare('info', 'invite share rejected before the request', {
+        action: 'rejected',
+        stage: 'preflight',
+        error_code: 'invalid-email',
+      });
       error.value = {
         code: 'invalid-email',
         message: t('inviteWizard.error.invalidEmail'),
@@ -239,6 +299,11 @@ export function useInviteFlow(): InviteFlow {
       return false;
     }
     if (isUnshareableEmail(trimmed)) {
+      logInviteShare('info', 'invite share rejected before the request', {
+        action: 'rejected',
+        stage: 'preflight',
+        error_code: 'unshareable-email',
+      });
       error.value = {
         code: 'unshareable-email',
         message: t('inviteWizard.error.invalidGoogleEmail'),
@@ -251,6 +316,11 @@ export function useInviteFlow(): InviteFlow {
       console.error('[useInviteFlow] shareDriveAccess called with no driveFileId', {
         email: trimmed,
       });
+      logInviteShare('error', 'invite share failed', {
+        action: 'failed',
+        stage: 'preflight',
+        error_code: 'no-drive-file-id',
+      });
       error.value = {
         code: 'drive-share-failed',
         message: t('inviteWizard.error.driveShareFailed'),
@@ -262,10 +332,14 @@ export function useInviteFlow(): InviteFlow {
     isGenerating.value = true;
     error.value = null;
 
+    // Which step threw, for the failure record: token -> file -> (folder is caught inline).
+    let stage: 'token' | 'file' | 'link' = 'token';
+    let folderOutcome = 'none';
     try {
       const token = await getValidToken();
 
       // Share .beanpod (mandatory)
+      stage = 'file';
       await shareFileWithEmail(token, syncStore.driveFileId, trimmed, 'writer');
 
       // Share parent folder so photos uploaded by any member are accessible
@@ -281,6 +355,7 @@ export function useInviteFlow(): InviteFlow {
         const folderId = await resolveCanonicalFolderId(token, syncStore.driveFileId);
         if (folderId) {
           await shareFileWithEmail(token, folderId, trimmed, 'writer');
+          folderOutcome = 'shared';
         }
       } catch (folderErr) {
         if (isInvalidGoogleEmailError(folderErr)) {
@@ -288,6 +363,12 @@ export function useInviteFlow(): InviteFlow {
             email: trimmed,
             error: folderErr,
           });
+          logInviteShare(
+            'warn',
+            'invite share failed',
+            { action: 'failed', stage: 'folder', error_code: 'invalid-google-email' },
+            folderErr
+          );
           isGenerating.value = false;
           error.value = {
             code: 'invalid-google-email',
@@ -297,18 +378,46 @@ export function useInviteFlow(): InviteFlow {
           return false;
         }
         console.warn('[useInviteFlow] Folder share failed (non-fatal)', folderErr);
+        folderOutcome = 'failed';
+        logInviteShare(
+          'warn',
+          'invite folder share failed; the family file share stands',
+          { action: 'degraded', stage: 'folder', error_code: 'folder-share-failed' },
+          folderErr
+        );
       }
 
       lastSharedEmail.value = trimmed;
       isGenerating.value = false;
 
-      // Regenerate the link with the new login_hint baked in.
-      return await regenerateLinkForEmail(trimmed);
+      // Regenerate the link with the new login_hint baked in. It catches and logs its own
+      // failures (stage `link`), so a false here is already on the firehose.
+      stage = 'link';
+      const linked = await regenerateLinkForEmail(trimmed);
+      if (linked) {
+        logInviteShare('info', 'invite shared', {
+          action: 'shared',
+          detail: `folder=${folderOutcome}`,
+        });
+      }
+      return linked;
     } catch (e) {
       console.error('[useInviteFlow] shareDriveAccess failed', { email: trimmed, error: e });
       isGenerating.value = false;
 
       const isInvalidGoogleEmail = isInvalidGoogleEmailError(e);
+      // An address Google refuses is the person's typo, not a fault: warn. Anything else is a
+      // failed user action with no classified cause: error.
+      logInviteShare(
+        isInvalidGoogleEmail ? 'warn' : 'error',
+        'invite share failed',
+        {
+          action: 'failed',
+          stage,
+          error_code: isInvalidGoogleEmail ? 'invalid-google-email' : 'drive-share-failed',
+        },
+        e
+      );
       error.value = {
         code: isInvalidGoogleEmail ? 'invalid-google-email' : 'drive-share-failed',
         message: t(

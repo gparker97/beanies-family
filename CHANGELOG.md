@@ -12,11 +12,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ### Added
 
+- Inviting someone by email now records why a Google Drive share failed (status, Google's reason and the error message with addresses masked), so a "couldn't share" report can be diagnosed.
+
 - The "switching from Maple" page has a step-by-step moving guide: where your calendar already lives, what to save before Maple closes, and how to bring events in from Google Calendar, Apple Calendar or a calendar file (not yet deployed).
 
 ### Fixed
 
 - The site's summary file for AI assistants said the app was MIT licensed. It now says AGPL-3.0 with the Commons Clause, like the rest of the site, and lists the pricing page, the guides and the Skylight and Ollie pages (not yet deployed).
+- Creating a pod now asks for a valid email address, and a family member's email is checked when it is typed in.
+- An invite to an address with no Google account now says so, instead of a general "couldn't share" message.
 - The README, the self-hosting guide and the homepage footnote now name the license (AGPL-3.0 with the Commons Clause) wherever they say open source.
 
 ## 2026-12-09

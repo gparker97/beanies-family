@@ -448,6 +448,33 @@ export function normalizeMessage(message: string): string {
     .replace(/\b\d{6,}\b/g, '<id>')
     .replace(/\b[a-f0-9]{8,}\b/gi, '<hex>');
 }
+
+/**
+ * Email-shaped tokens. Mirrors the repo's own email shape (`src/utils/email.ts`), with extra
+ * exclusions so a match stops at the punctuation an error message wraps an address in
+ * (quotes, brackets, `|`, `,`, `;`, `:`) and never spans two addresses. Linear-time.
+ */
+const EMAIL_SHAPE = /[^\s|@<>()[\]"',;:]+@[^\s|@<>()[\]"',;:]+\.[^\s|@<>()[\]"',;:]+/g;
+
+/**
+ * Make a THIRD-PARTY error message (Google's, the browser's) safe for the firehose, which
+ * carries no email, file id or token by contract. In order:
+ *   1. every email-shaped token becomes `<email>`;
+ *   2. any run of 20+ url-safe characters becomes `<token>` (Drive file ids, OAuth tokens,
+ *      permission ids, uuids). Ordinary words are far shorter;
+ *   3. `normalizeMessage`: timestamps, 6+ digit runs (phone numbers, numeric ids), hex.
+ *
+ * ⚠️ Pattern-based, so it cannot recognise a person's NAME. Use it only on messages whose
+ * personal content is an address, an id or a number (Drive / OAuth / fetch errors), never on
+ * text a person typed. The result still passes through `redactContext`'s length cap.
+ *
+ * Pure, synchronous, never throws.
+ */
+export function maskPii(text: string): string {
+  return normalizeMessage(
+    text.replace(EMAIL_SHAPE, '<email>').replace(/[A-Za-z0-9_-]{20,}/g, '<token>')
+  );
+}
 /* eslint-enable security/detect-unsafe-regex */
 
 /**
@@ -457,10 +484,9 @@ export function normalizeMessage(message: string): string {
  *   1. PII-free. The `auth:` breadcrumb embeds `user=<email>`, but the telemetry
  *      firehose carries no email by contract (neither allowlist has an email
  *      key). Every email-shaped token is replaced with `<email>`. The
- *      pattern mirrors the repo's own email shape (`src/utils/email.ts`:
- *      `[^\s@]+@[^\s@]+\.[^\s@]+`); the extra `|` exclusion stops a match from
- *      spanning the ` | ` crumb separator, and the `@` exclusion stops it
- *      spanning two addresses. Linear-time, no nested quantifiers.
+ *      pattern is `EMAIL_SHAPE` above (shared with `maskPii`): its `|` exclusion stops
+ *      a match from spanning the ` | ` crumb separator, and the `@` exclusion stops it
+ *      spanning two addresses.
  *   2. Tail-preserving. `redactContext` truncates strings >MAX_STRING_LEN keeping
  *      the FIRST 200 chars — which would drop the failure point (always the last
  *      crumb). So we keep the TAIL here, sized to exactly MAX_STRING_LEN so the
@@ -472,7 +498,7 @@ export function normalizeMessage(message: string): string {
  */
 export function breadcrumbsForReport(crumbs: string[]): string {
   if (!crumbs || crumbs.length === 0) return '';
-  const redacted = crumbs.join(' | ').replace(/[^\s|@]+@[^\s|@]+\.[^\s|@]+/g, '<email>');
+  const redacted = crumbs.join(' | ').replace(EMAIL_SHAPE, '<email>');
   if (redacted.length > MAX_STRING_LEN) {
     return '…' + redacted.slice(-(MAX_STRING_LEN - 1));
   }

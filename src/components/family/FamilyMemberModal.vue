@@ -12,7 +12,7 @@ import { useTranslation } from '@/composables/useTranslation';
 import { useFormModal } from '@/composables/useFormModal';
 import { useFormValidation } from '@/composables/useFormValidation';
 import { confirm } from '@/composables/useConfirm';
-import { isTemporaryEmail } from '@/utils/email';
+import { isTemporaryEmail, isValidEmail } from '@/utils/email';
 import { getMemberAvatarVariant } from '@/composables/useMemberAvatar';
 import { nextFreeMemberColor, takenColors } from '@/constants/memberColors';
 import { useFamilyStore } from '@/stores/familyStore';
@@ -296,9 +296,16 @@ const AVATAR_RELEASE_WAIT_MS = 15_000;
 
 const isOwnerMember = computed(() => props.member?.role === 'owner');
 
-const v = useFormValidation('family-member', () => ({ name: () => name.value.trim().length > 0 }), {
-  open: () => props.open,
-});
+// Email stays optional: the rule passes a blank field and refuses only a typed address that is
+// not one (it would otherwise be saved as the bean's sign-in and invite address).
+const v = useFormValidation(
+  'family-member',
+  () => ({
+    name: () => name.value.trim().length > 0,
+    ...(isPet.value ? {} : { email: () => !email.value.trim() || isValidEmail(email.value) }),
+  }),
+  { open: () => props.open }
+);
 
 const modalTitle = computed(() => {
   if (isPet.value) {
@@ -477,7 +484,14 @@ function handleDelete() {
     </FormFieldGroup>
 
     <!-- 6. Email — humans only (pets never receive an invite) -->
-    <FormFieldGroup v-if="!isPet" :label="t('family.email')" optional>
+    <FormFieldGroup
+      v-if="!isPet"
+      :label="t('family.email')"
+      optional
+      v-bind="v.hook('email')"
+      :error="v.showError('email')"
+      :error-message="t('validation.invalidEmail')"
+    >
       <BaseInput v-model="email" type="email" placeholder="bean@example.com" :disabled="readOnly" />
     </FormFieldGroup>
 

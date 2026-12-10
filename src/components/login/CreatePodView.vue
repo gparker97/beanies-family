@@ -25,6 +25,7 @@ import { resolveDriveCollision } from '@/composables/useDriveCollisionRecovery';
 import { canUseLocalFiles } from '@/services/sync/capabilities';
 import { features } from '@/config/features';
 import { reportError } from '@/utils/errorReporter';
+import { realEmail } from '@/utils/email';
 import { submitNewsletterSignup } from '@/utils/newsletterSubscribe';
 import { deriveFamilyName } from '@/utils/familyName';
 import { trackOnboardingStep, trackStorageChoice } from '@/services/telemetry/onboardingAttempt';
@@ -146,13 +147,20 @@ async function handleStep1Next() {
     formError.value = t('auth.fillAllFields');
     return;
   }
+  // The owner's address is the family's contact record (the registry stores it only when it
+  // is a real one), so a typo is refused here instead of being lost silently later.
+  const ownerEmail = realEmail(email.value);
+  if (!ownerEmail) {
+    formError.value = t('validation.invalidEmail');
+    return;
+  }
 
   // Identity only — no password here. `deferPassword` builds the owner with an
   // empty sentinel hash; the real password is collected once on the finish
   // surface (after storage connect) and applied via `rehydrateOwnerDoc`.
   const result = await authStore.signUp({
     deferPassword: true,
-    email: email.value,
+    email: ownerEmail,
     familyName: resolvedFamilyName,
     memberName: name.value,
     // Undefined when the feature is off: recorded as "not asked" (null), never an opt-out.
