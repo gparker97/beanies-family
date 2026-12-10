@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ### Added
 
+- A new blog post, "the beanies.family 2026 year in review: everything we shipped", looks back at the year.
 - Inviting someone by email now records why a Google Drive share failed (status, Google's reason and the error message with addresses masked), so a "couldn't share" report can be diagnosed.
 
 - The "switching from Maple" page has a step-by-step moving guide: where your calendar already lives, what to save before Maple closes, and how to bring events in from Google Calendar, Apple Calendar or a calendar file.
