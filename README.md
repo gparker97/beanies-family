@@ -47,7 +47,7 @@ If you don't want to deal with running it yourself, create a family account at [
 
 ## License
 
-beanies.family is open source. See [LICENSE](./LICENSE) and [TRADEMARK.md](./TRADEMARK.md) for the details.
+beanies.family is open source under AGPL-3.0 with the Commons Clause: you can run it, fork it and self-host it, but you may not sell it. See [LICENSE](./LICENSE) and [TRADEMARK.md](./TRADEMARK.md) for the details.
 
 <img width="192" height="192" alt="beanies.family" src="https://github.com/user-attachments/assets/c6b6fd45-cc71-4feb-9c7d-3fb41c42a4a3" />
 

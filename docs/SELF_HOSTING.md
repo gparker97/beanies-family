@@ -1,6 +1,6 @@
 # Self-hosting beanies.family
 
-beanies.family is open source. You can clone the repo and run your own copy on your own infrastructure. This doc walks through the two supported self-host paths, what each one gets you, and exactly how to set them up.
+beanies.family is open source under AGPL-3.0 with the Commons Clause (see [LICENSE](../LICENSE)). You can clone the repo and run your own copy on your own infrastructure. This doc walks through the two supported self-host paths, what each one gets you, and exactly how to set them up.
 
 > If you just want to read the code or run a local dev environment, the [main README](../README.md) covers the basics. This doc is for self-hosters running the app for actual family use.
 
