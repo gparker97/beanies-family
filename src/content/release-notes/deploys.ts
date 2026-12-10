@@ -17,6 +17,51 @@ import type { ReleaseNote } from './index';
 
 export const DEPLOY_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.10',
+    date: '2026-12-10',
+    month: '10 december 2026',
+    summary: {
+      en: 'Who Owns What is now hidden from children unless a grown-up turns it on.',
+      beanie: 'who owns what is now hidden from children unless a grown-up turns it on.',
+    },
+    features: [
+      {
+        icon: '🃏',
+        title: {
+          en: 'Who Owns What Is for Grown-Ups First',
+          beanie: 'who owns what is for grown-ups first',
+        },
+        description: {
+          en: 'Children no longer see Who Owns What or its cards by default. A grown-up can turn it on for each child, and skipped cards stay hidden from children either way.',
+          beanie:
+            'children no longer see who owns what or its cards by default. a grown-up can turn it on for each child, and skipped cards stay hidden from children either way.',
+        },
+      },
+      {
+        icon: '🔑',
+        title: { en: 'Permissions Are Easier to Find', beanie: 'permissions are easier to find' },
+        description: {
+          en: 'What each bean can see and do is now always visible when editing them, and on their own page.',
+          beanie:
+            'what each bean can see and do is now always visible when editing them, and on their own page.',
+        },
+      },
+      {
+        icon: '💬',
+        title: { en: 'Join us on Discord', beanie: 'join us on discord' },
+        description: {
+          en: "Get the latest beanies news and tell us what's working (or not) - report any issues or share feedback, and help shape what's next.",
+          beanie:
+            "get the latest beanies news and tell us what's working (or not) - report any issues or share feedback, and help shape what's next.",
+        },
+        cta: {
+          label: { en: 'Join the Discord', beanie: 'join the discord' },
+          href: 'https://beanies.family/discord',
+        },
+      },
+    ],
+  },
+  {
     version: '2026.12.09',
     date: '2026-12-09',
     month: '9 december 2026',
