@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-10
+
+### Added
+
+- The "switching from Maple" page has a step-by-step moving guide: where your calendar already lives, what to save before Maple closes, and how to bring events in from Google Calendar, Apple Calendar or a calendar file (not yet deployed).
+
+### Fixed
+
+- The site's summary file for AI assistants said the app was MIT licensed. It now says AGPL-3.0 with the Commons Clause, like the rest of the site, and lists the pricing page, the guides and the Skylight and Ollie pages (not yet deployed).
+
 ## 2026-12-09
 
 ### Added

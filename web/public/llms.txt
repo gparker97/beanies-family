@@ -1,24 +1,35 @@
 # beanies.family
 
-> beanies.family is a local-first, privacy-first family planning PWA. It helps families track finances (accounts, transactions, budgets, goals), plan activities and travel, and collaborate as a unit. All data lives on the user's device; optional Google Drive sync uses AES-GCM encryption with user-controlled keys. Open-source (MIT), built with Vue 3, Automerge CRDTs, and the Web Crypto API.
+> beanies.family is a local-first, privacy-first family planning PWA. It helps families track finances (accounts, transactions, budgets, goals), plan activities and travel, and collaborate as a unit. All data lives on the user's device; optional Google Drive sync uses AES-GCM encryption with user-controlled keys. Open source under AGPL-3.0 with the Commons Clause (run it, fork it, self-host it; you may not sell it), built with Vue 3, Automerge CRDTs, and the Web Crypto API.
 
 ## core
 
 - [homepage](https://beanies.family): value prop, features, links
 - [the beanstalk (blog)](https://beanies.family/blog): stories, updates, philosophy from the making of beanies.family
-- [help center](https://beanies.family/help): 24+ articles across 5 categories — getting started, features, security, how it works, what's new
+- [help center](https://beanies.family/help): articles across 5 categories: getting started, features, security, how it works, what's new
 - [about greg](https://beanies.family/about/greg): founder bio
 - [switching to beanies.family](https://beanies.family/from): hub for people moving from another family organizer
+- [pricing](https://beanies.family/pricing): 90-day free trial of the whole app, then a yearly or monthly plan; free if you host it yourself
+- [guides](https://beanies.family/guides): evergreen guides on family organization and family finance
 
 ## switching from another app
 
 - [from maple](https://beanies.family/from/maple): maple retires Dec 31, 2026 and deletes user data; feature comparison, migration steps, and what beanies does differently
 - [from cozi](https://beanies.family/from/cozi): cozi alternative without ads, with nothing your family needs behind a paywall; feature comparison and migration steps
+- [from skylight](https://beanies.family/from/skylight): skylight alternative that runs in wall mode on a tablet you already own, with no hardware to buy
+- [from ollie](https://beanies.family/from/ollie): ollie shut down on November 6, 2026; beanies keeps the calendar, to-dos, meals and lists, with your data in your own encrypted file
+
+## guides
+
+- [family organization](https://beanies.family/guides/family-organization): how to run a household without losing your mind
+- [family finance basics](https://beanies.family/guides/family-finance-basics): a fun guide to a serious topic
+- [local-first family and financial planning tools](https://beanies.family/guides/local-first-family-finance-planning-tools): what they are and why they matter
+- [overwhelmed with family planning](https://beanies.family/guides/overwhelmed-family-planning): a calm, practical guide for big families
 
 ## policies
 
 - [privacy policy](https://beanies.family/privacy): local-first architecture, no server-side PII, Plausible analytics, Google Drive opt-in with client-side encryption
-- [terms of service](https://beanies.family/terms): MIT open source, plain-language terms, no financial advice
+- [terms of service](https://beanies.family/terms): open source under AGPL-3.0 with the Commons Clause, plain-language terms, no financial advice
 
 ## concepts
 
