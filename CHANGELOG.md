@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 - Who Owns What is hidden from children unless a grown-up turns it on for them, and skipped cards never show to a child.
 - A bean's permissions are always visible when editing them, and also on the bean's own page.
 - The beanie wall shows card reminders only when they are assigned to children.
+- App version is now 1.8.2.
 
 ### Added
 
