@@ -8,6 +8,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-11
+
+### Added
+
+- Statements now cost one magic bean per document. On the trial, a statement can run up to 5 pages; paid plans allow up to 12.
+- Read-only mode has a Check Again button for a parent who has just paid on another device.
+- The plan status is kept in step with Stripe, so a missed message no longer leaves a plan out of date.
+- A plan that loses its link to the family file is now reconnected automatically.
+
+### Fixed
+
+- An out-of-date copy of the app left open on another device can no longer roll back a family's settings in an edge case.
+
+### Changed
+
+- The magic beans meter now fills as beans are used.
+- The trial end is shown with its date and time.
+- Plan dates and times now appear in Chinese for Chinese users.
+- The Plan page no longer repeats a sentence.
+- Plans are visible to adults only.
+- Read-only mode tidy-ups: forms show a read-only note, and background retries are paused.
+
+---
+
 ## 2026-12-10
 
 ### Changed
