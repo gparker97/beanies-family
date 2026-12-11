@@ -122,6 +122,8 @@ A PUT body is in exactly one of three modes, decided in this order (the order is
 
 **The pointer moves only when the body carries one** (2026-10-23, owner.mjs `resolvePointer`). A body with none of `provider` / `fileId` / `displayPath` (key presence, not truthiness: `fileId: null` is present) keeps the stored pointer, from any writer, and answers `pointerAccepted: true`; it logs `[registry] pointer omitted; existing pointer kept` with the family id hash and the table. A present pointer is stored when the writer is the owner (so an owner's explicit `provider: 'local'` still moves it) or when it equals the stored one; otherwise it is refused and the stored one kept (`[registry] pointer write refused`). A first write with no pointer stores `'local'` / `null`, as before. For an `ownerSync` request an omitted pointer counts as on the canonical pointer.
 
+**Stale-writer alarm lines** (`alarms.mjs`): two plain-text lines that carry a CloudWatch metric filter and alarm in the ops Terraform. `[registry] stale_writer_seen` is written once per PUT whose body has no `heardVia` key (every build from 0.91.1 sends one, `null` when unanswered, so its absence means an older build); `[registry] family_file_shrank` once per written PUT whose stored `beanpodSizeKb` dropped by more than 15% **and** more than 20 KB. Both carry `family_id_hash`, `writer_tail` (6 chars) and `device` (`<class>/<os>` from the user agent); the shrink line adds `old_kb`, `new_kb`, `drop_kb`, `drop_pct` and `stale_writer`, the stale line `sent_kb` and `login`. The body carries no compaction flag, so a manual compact also writes a shrink line. Neither is written for a localhost origin (the dev table), and neither can refuse, fail or change a PUT. Self-hosters can ignore them.
+
 ### Create-time inference
 
 On the pod-creation write (`isSignupEvent: true`, the write that stamps `createdAt`) of a native row (`signupPlatform` `ios` / `android`) with no deterministic `attribution` and no stored `attributionInferred` (`wantsCreateInference` in `inference.mjs`), the Lambda queries the events table's sparse `platform-tsEpoch-index` for same-platform taps in the 72 hours before now (newest first, at most 200) and scores them with `scoreFamily`. A `scored` result is stored write-once as `attributionInferred`. It never fails the PUT: a missing events table, a failed Query or a scoring error stores nothing and the pod is created as usual. Every call logs one `attribution_inference` line (`family_id_hash`, `platform`, `outcome`: `scored` / `no-candidates` / `below-threshold` / `skipped` / `error`, plus `band`, `candidates`, `gap_minutes` or `reason`).
@@ -152,7 +154,7 @@ cd infrastructure/lambda/registry
 # timeZoneCountry.mjs); leaving any out fails every request with
 # ERR_MODULE_NOT_FOUND.
 zip -j lambda.zip index.mjs entitlement.mjs events.mjs owner.mjs inference.mjs slack.mjs \
-  timeZoneCountry.mjs timeZoneCountryData.mjs
+  alertToken.mjs alarms.mjs timeZoneCountry.mjs timeZoneCountryData.mjs
 ```
 
 If you need to bundle deps:
@@ -161,7 +163,7 @@ If you need to bundle deps:
 npm init -y
 npm install @aws-sdk/client-dynamodb @aws-sdk/util-dynamodb
 zip -r lambda.zip index.mjs entitlement.mjs events.mjs owner.mjs inference.mjs slack.mjs \
-  timeZoneCountry.mjs timeZoneCountryData.mjs node_modules
+  alertToken.mjs alarms.mjs timeZoneCountry.mjs timeZoneCountryData.mjs node_modules
 ```
 
 `timeZoneCountryData.mjs` is generated: refresh it from the system tzdata with `node scripts/gen-timezone-countries.mjs` (repo root) and review the diff. Never edit it by hand.
@@ -180,6 +182,7 @@ zip -r lambda.zip index.mjs entitlement.mjs events.mjs owner.mjs inference.mjs s
   - `DEV_ORIGINS` (optional) — comma-separated dev origins; defaults to `http://localhost:5173,http://localhost:4173,http://localhost:4321`
   - `EVENTS_TABLE_NAME`, `EVENTS_DEV_TABLE_NAME` (optional) — the marketing-events ledger tables for `POST /events` and create-time inference; the dev one falls back to the prod one. Leave unset if you do not route `POST /events` (create-time inference is then skipped and logged `no-events-table`).
   - `BILLING_TABLE_NAME`, `V1_LAUNCH_AT`, `BILLING_ENFORCE`: the hosted service's plan state. The hosted deployment always provisions a billing DynamoDB table and grants this Lambda `dynamodb:GetItem` on it. A self-host deployment may leave `BILLING_TABLE_NAME` unset, and then only while `V1_LAUNCH_AT` is also unset: every GET returns `entitlement.state: 'beta'` and nothing is ever read-only. (Setting `V1_LAUNCH_AT` without a billing table makes the GET return `entitlement: null`. A subscription or a `trialEndsAt` override in the billing table counts even before `V1_LAUNCH_AT` is set; only the launch-based 90-day clock waits for it.)
+  - `BILLING_ENFORCE_FAMILIES` (optional): comma-separated family ids answered `enforced: true` whatever `BILLING_ENFORCE` says (the per-family enforcement canary). Parsed once at cold start; malformed entries are dropped and logged. It can only switch enforcement on.
   - `SLACK_LEAVERS_WEBHOOK_URL` (optional): Slack incoming webhook for #beanies-leavers (`TF_VAR_slack_leavers_webhook_url` in the hosted deployment). Read at call time; unset means every leaver line is skipped and logged `no_url`.
 - **IAM permissions:** the Lambda's execution role needs `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:DeleteItem` on your table's ARN, plus `dynamodb:GetItem` on the billing table's ARN when `BILLING_TABLE_NAME` is set, plus `dynamodb:PutItem` on the events tables when `POST /events` is routed, plus `dynamodb:Query` on each events table's `platform-tsEpoch-index` for create-time inference.
 

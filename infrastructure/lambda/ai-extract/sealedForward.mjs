@@ -16,6 +16,7 @@ import { HARD_REFUSAL_REASONS } from './correctionGrant.mjs';
  *   • rate limiting, UNCONDITIONALLY    — see the fence note below
  *   • `openRead` / `closeRead`          — the meter, keyed on the envelope's `familyId`
  *   • the magic-beans allowance (#95)    : charged reads only, after `openRead`, before the model
+ *   • the document pass (WP3)           : `doc.id` in the cleartext envelope, see documentPass.mjs
  *
  * WHAT IT CANNOT DO, permanently:
  *   • validate the source (mime, page count, text length). The client owns those now.
@@ -39,7 +40,7 @@ import { HARD_REFUSAL_REASONS } from './correctionGrant.mjs';
  */
 
 import { checkLimits } from './rateLimit.mjs';
-import { chargesABean, closeRead, openRead, validateCorrectionToken } from './meter.mjs';
+import { chargesABean, closeRead, openRead, parseDoc, validateCorrectionToken } from './meter.mjs';
 import { allowanceRefusalBody, checkAllowance } from './allowance.mjs';
 import { UPSTREAM_ERROR_TEXT, callUpstream } from './upstream.mjs';
 
@@ -303,6 +304,7 @@ export async function sealedForward(envelope, event, respond) {
     sealed,
     contentType,
     planToken,
+    doc,
   } = envelope || {};
 
   // ── Shape. Each refusal is BEFORE any billable work and costs the family nothing. ──────────
@@ -346,6 +348,16 @@ export async function sealedForward(envelope, event, respond) {
     if (task !== 'share') {
       return respond(400, { error: 'Bad correction', code: 'bad_correction' }, event);
     }
+  }
+
+  // The document id behind a statement's one-bean pass (WP3). CLEARTEXT, like `task` and
+  // `srcHash`: the Lambda cannot read the sealed body, and a pass is metering, not content. Absent
+  // is ordinary (every older client, every read that is not a document). Present but malformed is
+  // refused here, before the limiter and the meter, so it costs the family nothing; ignoring it
+  // instead would silently charge every page of a statement this client believed was one bean.
+  const { docId, fault: docFault } = parseDoc(doc);
+  if (docFault) {
+    return respond(400, { error: 'Invalid document id', code: 'invalid_request' }, event);
   }
 
   const family = typeof familyId === 'string' ? familyId : undefined;
@@ -429,6 +441,10 @@ export async function sealedForward(envelope, event, respond) {
     srcBytes: bytes.length,
     arm: 'sealed',
     correction,
+    // A `statement` page with a document id spends that document's pass here, before the model,
+    // instead of a bean. Rate limits above have already counted it.
+    docId,
+    task,
   });
 
   // A correction the grant store REFUSED is refused here too, never silently downgraded to a
@@ -442,13 +458,20 @@ export async function sealedForward(envelope, event, respond) {
 
   // The magic-beans allowance (#95): after the meter has decided whether this read is free, before
   // the model. Same placement and reasons as the legacy arm; see `chargesABean` in meter.mjs. A
-  // free correction or an in-bound free task (✨ Find Duplicates) is never refused here.
+  // free correction, an in-bound free task (✨ Find Duplicates) or a pass-covered statement page
+  // is never refused here.
+  //
+  // `tier` is carried to `closeRead` (WP3): it sizes the document pass a charged read opens and
+  // marks a basic read for basic's month (R3.23). Undefined when the check did not run or failed
+  // open, which `closeRead` handles in the direction of billing.
+  let tier;
   if (chargesABean(read, task)) {
     const allowance = await checkAllowance({
       familyId: family,
       planToken: typeof planToken === 'string' ? planToken : undefined,
     });
     if (!allowance.allowed) return respond(402, allowanceRefusalBody(allowance), event);
+    tier = allowance.tier;
   }
 
   const result = await callUpstream({
@@ -483,7 +506,7 @@ export async function sealedForward(envelope, event, respond) {
   // JSON therefore costs a bean here where it costs nothing on the legacy arm. Accepted knowingly:
   // every alternative routes through the client declaring "that did not parse", which is a meter
   // bypass by construction. `closeRead` documents it too, since that is where it is counted.
-  const grant = await closeRead(read, { familyId: family, task });
+  const grant = await closeRead(read, { familyId: family, task, tier });
 
   // Retain nothing, and here there is nothing to retain: no document bytes ever existed in this
   // process, and the response bytes are opaque to us.

@@ -7,15 +7,22 @@
  * tests rather than shared by module:
  *
  *   * `hash()` is sha256 hex of the raw value. `family_id_hash` in every log line, and the
- *     plan-token hash in the billing row, both come from it. `scripts/billing-cohort.mjs`
- *     (`hashPlanToken`) and `ai-extract/allowance.mjs` hash the same way; if any of the three
- *     drifts, a reissued token silently never matches.
+ *     plan-token hash in the billing row, both come from it. `ai-extract/allowance.mjs` hashes
+ *     the same way; if the two drift, every plan token silently stops matching there.
+ *     `scripts/billing-cohort.mjs --issue-token` IMPORTS `mintPlanToken` from here rather than
+ *     restating it, so a token ops issues is minted and hashed exactly as a claimed one.
  *   * Raw AttributeValues, no DocumentClient: `@aws-sdk/client-dynamodb` resolves from the
  *     nodejs20.x runtime and nothing is bundled.
  *   * Env is read at CALL time so tests can toggle it per case.
+ *
+ * Writers: every subscription write goes through `subscription.mjs` `writeSubscription` (claim,
+ * webhook, refresh and the reconciler), ordered by the `syncReadAt` condition. The claim stamps
+ * the token attributes (`planTokenHash`, `tokenClaimedAt`, `claimedSubscriptionId`), and so does
+ * the ops script's `--issue-token`; the refresh throttle stamps `refreshedAt`. `scanAll` is the
+ * reconciler's only read of the whole table.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 let ddbPromise = null;
 export function defaultClient() {
@@ -46,6 +53,17 @@ export async function resolveClient(injected) {
 /** The one hash. Family ids and plan tokens are NEVER stored or logged raw. */
 export function hash(value) {
   return createHash('sha256').update(String(value), 'utf8').digest('hex');
+}
+
+/**
+ * The one plan-token mint: 32 random bytes as base64url (43 characters, inside the portal's
+ * `PLAN_TOKEN_RE`), and the hash the billing row stores. The token itself is returned once to
+ * whoever minted it and is never written anywhere else. Used by the claim and by
+ * `scripts/billing-cohort.mjs --issue-token`.
+ */
+export function mintPlanToken() {
+  const planToken = randomBytes(32).toString('base64url');
+  return { planToken, planTokenHash: hash(planToken) };
 }
 
 /** `{ familyId: 'x' }` → `{ familyId: { S: 'x' } }` for string keys. */
@@ -106,6 +124,38 @@ export function updateSetInput(table, familyId, attrs, condition, removeKeys = [
   // compare-and-set, or two concurrent claims both mint and the second hash wins.
   if (condition) input.ConditionExpression = condition;
   return input;
+}
+
+/**
+ * A paginated `Scan`, unmarshalled. Used ONLY by the reconciler (`reconcile.mjs`), which needs
+ * `dynamodb:Scan` on the billing table. Stops after `pageCap` pages and says so (`truncated`), so
+ * a runaway table can never turn a 6-hourly sweep into an unbounded one. Throws on a store error.
+ *
+ * @returns {Promise<{ items: object[], truncated: boolean }>}
+ */
+export async function scanAll(
+  table,
+  { filter, names, projection, pageCap = 50 } = {},
+  ddb = undefined
+) {
+  const { send, commands } = await resolveClient(ddb);
+  const items = [];
+  let startKey;
+  for (let page = 0; page < pageCap; page++) {
+    const out = await send(
+      new commands.ScanCommand({
+        TableName: table,
+        ...(filter ? { FilterExpression: filter } : {}),
+        ...(projection ? { ProjectionExpression: projection } : {}),
+        ...(names ? { ExpressionAttributeNames: names } : {}),
+        ...(startKey ? { ExclusiveStartKey: startKey } : {}),
+      })
+    );
+    for (const it of out?.Items ?? []) items.push(unmarshall(it));
+    startKey = out?.LastEvaluatedKey;
+    if (!startKey) return { items, truncated: false };
+  }
+  return { items, truncated: true };
 }
 
 /** One consistent `GetItem` by familyId, unmarshalled, or null. Throws on a store error. */

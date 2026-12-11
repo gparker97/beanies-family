@@ -19,6 +19,13 @@ import { COUNT_FAILED_PREFIX, COUNT_SKIPPED_PREFIX, countUsage } from './countUs
 import { USAGE_ATTRS } from './ddb.mjs';
 import { ALLOWANCE_CONFIG_ERROR_PREFIX, ALLOWANCE_STORE_ERROR_PREFIX } from './allowance.mjs';
 import {
+  PASS_OPENING_TASKS,
+  PASS_SPENDING_TASK,
+  PASS_STORE_ERROR_PREFIX,
+  openPass,
+  spendPass,
+} from './documentPass.mjs';
+import {
   GRANT_MISMATCH_PREFIX,
   refusalAllowsHint,
   GRANT_SIZE_MISMATCH_PREFIX,
@@ -34,6 +41,9 @@ import {
 // straight from `correctionGrant.mjs` by the handler, because `openRead` stopped taking a
 // `source` (#49) and the caller that still HAS the plaintext now has to hash it itself.
 export { SHARE_KINDS, sourceFingerprint, validateCorrection, validateCorrectionToken };
+// The document-pass envelope parser (WP3), from the same import site, so both arms validate
+// `doc` with one function.
+export { parseDoc } from './documentPass.mjs';
 
 /**
  * ⚠️ The log prefixes that have a CloudWatch metric filter. `meter.test.mjs` asserts each of
@@ -56,6 +66,8 @@ export const ALARMING_PREFIXES = Object.freeze({
   allowanceStoreError: ALLOWANCE_STORE_ERROR_PREFIX,
   // #120: AI_FULL_ALLOWANCE_PER_DAY is unset or malformed, so the Full allowance fell back.
   allowanceConfigError: ALLOWANCE_CONFIG_ERROR_PREFIX,
+  // WP3: a document pass could not be spent or opened, so statement pages are being charged.
+  passStoreError: PASS_STORE_ERROR_PREFIX,
 });
 
 /**
@@ -82,7 +94,14 @@ export const ALARMING_PREFIXES = Object.freeze({
  * shared meter the place where two transport arms became visible, which is exactly where that
  * knowledge must not leak to.
  *
- * @returns {{ free: boolean, reason: string|undefined, kindHint: string|undefined, srcHash: string|null, srcBytes: number|null, arm: string|null, wasCorrection: boolean }}
+ * ⚠️ THE DOCUMENT PASS (WP3) IS SPENT HERE TOO, for the same two placement reasons: after the
+ * refusals (a rate-limited page must not spend one) and before the model (two concurrent pages
+ * cannot both spend the last one, because the spend is one conditional write). Only for a read
+ * with NO correction, a `docId`, and `task === 'statement'`. A spent pass is not given back if the
+ * read then fails, exactly like a grant. A pass that cannot be spent (none, exhausted, expired, or
+ * a store error) leaves the read on the normal CHARGED path: it fails toward billing.
+ *
+ * @returns {{ free: boolean, passSpent: boolean, reason: string|undefined, kindHint: string|undefined, srcHash: string|null, srcBytes: number|null, arm: string|null, docId: string|null, wasCorrection: boolean }}
  */
 export async function openRead({
   familyId,
@@ -108,15 +127,41 @@ export async function openRead({
    */
   arm = null,
   correction,
+  /**
+   * The validated document id from the envelope's `doc.id` (`parseDoc`), or null. Carried on the
+   * read so `closeRead` can open a pass after the bean is counted.
+   */
+  docId = null,
+  /** The request's task label. Only `PASS_SPENDING_TASK` may spend a pass. */
+  task,
   now = Date.now(),
   ddb,
 } = {}) {
-  if (!correction)
-    return { free: false, kindHint: undefined, srcHash, srcBytes, arm, wasCorrection: false };
+  if (!correction) {
+    // ⚠️ `task` is client-supplied on the sealed arm. The fence is that only `statement` spends,
+    // and only after a bean was COUNTED for this family and document opened the pass: the most a
+    // modified client gains is the tier cap of reads per bean, which is what a statement costs.
+    const passSpent =
+      docId !== null && task === PASS_SPENDING_TASK
+        ? (await spendPass({ familyId, docId, now, ddb })).spent
+        : false;
+    return {
+      free: false,
+      passSpent,
+      kindHint: undefined,
+      srcHash,
+      srcBytes,
+      arm,
+      docId,
+      wasCorrection: false,
+    };
+  }
 
   const verdict = await consumeGrant({ familyId, correction, srcHash, srcBytes, arm, now, ddb });
   return {
     free: verdict.free,
+    // A correction never spends a pass, and `docId: null` below means it can never open one.
+    passSpent: false,
     // WHY the grant was not spent, so the handler can tell a genuine refusal from the kill
     // switch and from a store outage. Those three must not share an outcome: only the first
     // means "do not read this".
@@ -136,6 +181,7 @@ export async function openRead({
     srcHash,
     srcBytes,
     arm,
+    docId: null,
     wasCorrection: true,
   };
 }
@@ -187,6 +233,8 @@ export const FREE_TASK_CHARGED_PREFIX = '[ai-extract] free task charged';
 /**
  * Which usage attribute a read is counted on. An early-return ladder, most specific first:
  *   1. a correction the grant paid for → `corrected` (our cost, whatever the task);
+ *   1b. a statement page a document pass paid for → `pass` (WP3; the statement's bean was counted
+ *      on `n` by the read that opened the pass);
  *   2. a free task on the SEALED arm within its measured size bound → `freeTask`;
  *   3. everything else → `charged`, including a free task on the legacy arm or OVER its bound,
  *      which warns: it is either a client that outgrew the bound (raise it, with the parity
@@ -208,6 +256,8 @@ export function usageAttrFor(read, task) {
  */
 function classifyUsage(read, task) {
   if (read?.free) return { attr: USAGE_ATTRS.corrected };
+  // `=== true`, not truthiness: only `openRead`'s own spend result may make a page free.
+  if (read?.passSpent === true) return { attr: USAGE_ATTRS.pass };
   const bound = FREE_TASK_MAX_BYTES.get(task);
   if (bound === undefined) return { attr: USAGE_ATTRS.charged };
   if (read?.arm !== 'sealed') {
@@ -227,8 +277,9 @@ function classifyUsage(read, task) {
 
 /**
  * Will `closeRead` count this read against the family's allowance (`n`)? The allowance pre-check
- * (#95) runs only when it will: a free correction and a free task spend no bean, so refusing them
- * for being over the allowance would break the one promise both make ("this one is free").
+ * (#95) runs only when it will: a free correction, a free task and a pass-covered statement page
+ * (WP3) spend no bean, so refusing them for being over the allowance would break the promise each
+ * makes ("this one is free"; "the statement is one bean").
  *
  * ⚠️ This is why the allowance check sits AFTER `openRead` rather than beside `checkLimits`:
  * whether a correction is free is only known once its grant has been evaluated. A read that is
@@ -263,12 +314,35 @@ export function chargesABean(read, task) {
  * legacy arm's benefit: a grant that behaved differently depending on which arm issued it is a
  * far worse thing to reason about than the guard that was lost.
  *
+ * ⚠️ THE DOCUMENT PASS OPENS HERE (WP3), under the same ordering invariant as the grant: count
+ * BEFORE pass, and a pass only if the count landed. An uncounted read must not buy free pages. It
+ * opens only for a CHARGED read (never a correction, a free task or a pass-covered page) that
+ * carried a document id and whose task is in `PASS_OPENING_TASKS`, which keeps a modified client
+ * from getting extra reads per bean out of any other read type.
+ *
+ * `tier` is the allowance tier the arm's pre-check resolved for this read (undefined when the
+ * pre-check did not run or failed open). It decides two things: the basic-only usage attribute
+ * (R3.23, in `countUsage`) and the pass size (`openPass`, which falls to the trial cap when unknown).
+ *
  * @returns {{ token: string }|undefined} spread into the 200 body as `correction`.
  */
-export async function closeRead(read, { familyId, task, now = Date.now(), ddb } = {}) {
+export async function closeRead(read, { familyId, task, tier, now = Date.now(), ddb } = {}) {
   // A free read still gets RECORDED, on its own attribute. `n` is what an allowance is spent
-  // against; `c` and `f` are our cost, not the family's. See `usageAttrFor`.
-  const counted = await countUsage({ familyId, attr: usageAttrFor(read, task), now, ddb });
+  // against; `c`, `f` and `p` are our cost, not the family's. See `usageAttrFor`.
+  const attr = usageAttrFor(read, task);
+  const counted = await countUsage({ familyId, attr, tier, now, ddb });
+
+  if (
+    counted &&
+    attr === USAGE_ATTRS.charged &&
+    !read?.wasCorrection &&
+    typeof read?.docId === 'string' &&
+    PASS_OPENING_TASKS.includes(task)
+  ) {
+    // Never throws; a failure is logged under the alarmed pass prefix and the next pages are
+    // charged. Awaited for the reason `countUsage` is: Lambda freezes the moment we return.
+    await openPass({ familyId, docId: read.docId, tier, now, ddb });
+  }
 
   return issueGrant({
     familyId,

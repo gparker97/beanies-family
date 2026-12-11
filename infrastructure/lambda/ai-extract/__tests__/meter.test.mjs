@@ -12,18 +12,20 @@ import {
   ALARMING_PREFIXES,
   FREE_TASK_CHARGED_PREFIX,
   FREE_TASK_MAX_BYTES,
+  chargesABean,
   closeRead,
   openRead,
   usageAttrFor,
   validateCorrection,
 } from '../meter.mjs';
+import { PASS_STORE_ERROR_PREFIX, STATEMENT_PAGES } from '../documentPass.mjs';
 import {
   GRANT_MISMATCH_PREFIX,
   GRANT_REFUSED_PREFIX,
   HARD_REFUSAL_REASONS,
   sourceFingerprint,
 } from '../correctionGrant.mjs';
-import { USAGE_ATTRS } from '../ddb.mjs';
+import { USAGE_ATTRS, hash } from '../ddb.mjs';
 
 const FAMILY = 'fam-correction-01';
 const NOW = Date.UTC(2026, 8, 14, 12, 0);
@@ -852,5 +854,237 @@ describe('usageAttrFor — free tasks are bounded by the size THIS Lambda measur
     const attrs = sent.map((c) => c.input.ExpressionAttributeNames?.['#n']).filter(Boolean);
     assert.ok(attrs.includes(USAGE_ATTRS.freeTask), 'counted, so dedupe volume stays visible');
     assert.ok(!attrs.includes(USAGE_ATTRS.charged), 'and never billed to the family');
+  });
+});
+
+// ── One bean per document (WP3): the pass, wired through openRead / closeRead ──────────────────
+describe('the document pass through openRead / closeRead (WP3)', () => {
+  const DOC = 'd'.repeat(64);
+  const PASS_PK = (doc = DOC) => `pass#${hash(FAMILY)}#${doc}`;
+
+  /**
+   * One stateful fake for every table the meter touches: pass rows (evaluated, not just recorded),
+   * usage counts (recorded as `[attr, also]`), and grant writes (accepted). `failPassWith` makes
+   * every pass write throw that error, for the store-error direction.
+   */
+  function world({ failPassWith = null } = {}) {
+    const passes = new Map();
+    const counts = [];
+    const ddb = {
+      commands: {
+        UpdateItemCommand: class {
+          constructor(input) {
+            this.input = input;
+          }
+        },
+      },
+      send: async ({ input }) => {
+        if (input.TableName === 'usage-table') {
+          const names = input.ExpressionAttributeNames;
+          counts.push(names['#also'] ? [names['#n'], names['#also']] : [names['#n']]);
+          return {};
+        }
+        const pk = input.Key.pk.S;
+        if (!pk.startsWith('pass#')) return {}; // a correction grant: not under test here
+        if (failPassWith) throw failPassWith;
+        const v = input.ExpressionAttributeValues;
+        if (input.UpdateExpression === 'SET #left = :left, #exp = :ttl') {
+          passes.set(pk, { left: Number(v[':left'].N), exp: Number(v[':ttl'].N) });
+          return {};
+        }
+        const row = passes.get(pk);
+        if (!row || !(row.left > 0) || !(row.exp > Number(v[':now'].N))) {
+          const err = new Error('condition failed');
+          err.name = 'ConditionalCheckFailedException';
+          if (row) err.Item = { left: { N: String(row.left) }, expires_at: { N: String(row.exp) } };
+          throw err;
+        }
+        row.left -= 1;
+        return { Attributes: { left: { N: String(row.left) } } };
+      },
+    };
+    return { passes, counts, ddb };
+  }
+
+  /** One page through the meter, as an arm would run it. */
+  async function page(w, { task = 'statement', docId = DOC, correction, tier = 'trial' } = {}) {
+    const read = await openRead({
+      familyId: FAMILY,
+      srcHash: 'a'.repeat(64),
+      srcBytes: 4096,
+      arm: 'sealed',
+      correction,
+      docId,
+      task,
+      now: NOW,
+      ddb: w.ddb,
+    });
+    await closeRead(read, { familyId: FAMILY, task, tier, now: NOW, ddb: w.ddb });
+    return read;
+  }
+
+  let logs;
+  beforeEach(() => {
+    logs = { log: quiet('log'), warn: quiet('warn'), error: quiet('error') };
+  });
+  afterEach(() => {
+    logs.log.restore();
+    logs.warn.restore();
+    logs.error.restore();
+  });
+
+  it('a 5-page trial statement costs ONE bean: page 1 is charged and opens; 2 to 5 ride the pass', async () => {
+    const w = world();
+    for (let i = 0; i < 5; i++) await page(w);
+    assert.deepEqual(w.counts, [['n'], ['p'], ['p'], ['p'], ['p']]);
+    assert.equal(w.passes.get(PASS_PK()).left, 1, 'one spare page, by design (no opener branch)');
+  });
+
+  it('a second attempt at the same statement inside the hour costs one bean, not one a page', async () => {
+    const w = world();
+    for (let i = 0; i < 10; i++) await page(w);
+    // Run 1: n p p p p. Run 2: the spare page, then exhausted, so ONE charged page re-opens.
+    assert.deepEqual(w.counts.map(([a]) => a).join(''), 'npppppnppp');
+    assert.equal(w.counts.filter(([a]) => a === 'n').length, 2);
+  });
+
+  it('the pass size follows the tier the pre-check resolved', async () => {
+    for (const tier of ['trial', 'basic', 'full']) {
+      const w = world();
+      await page(w, { tier });
+      assert.equal(w.passes.get(PASS_PK()).left, STATEMENT_PAGES[tier], tier);
+    }
+  });
+
+  it('a pass-covered page is not a bean: no allowance check, counted on `p`', async () => {
+    const w = world();
+    await page(w);
+    const read = await openRead({
+      familyId: FAMILY,
+      docId: DOC,
+      task: 'statement',
+      srcHash: 'a'.repeat(64),
+      srcBytes: 10,
+      arm: 'sealed',
+      now: NOW,
+      ddb: w.ddb,
+    });
+    assert.equal(read.passSpent, true);
+    assert.equal(chargesABean(read, 'statement'), false, 'the allowance pre-check is skipped');
+    assert.equal(usageAttrFor(read, 'statement'), USAGE_ATTRS.pass);
+  });
+
+  it('only `statement` SPENDS: a recipe or share with the same id is charged', async () => {
+    const w = world();
+    await page(w);
+    for (const task of ['recipe', 'share', 'event', 'dedupe']) {
+      const read = await openRead({
+        familyId: FAMILY,
+        docId: DOC,
+        task,
+        srcHash: 'a'.repeat(64),
+        srcBytes: 100_000,
+        arm: 'sealed',
+        now: NOW,
+        ddb: w.ddb,
+      });
+      assert.equal(read.passSpent, false, task);
+    }
+    assert.equal(w.passes.get(PASS_PK()).left, 5, 'nothing was taken from the pass');
+  });
+
+  it('a charged SHARE read with an id opens the pass (the classify bean is the statement bean)', async () => {
+    const w = world();
+    await page(w, { task: 'share' });
+    await page(w);
+    await page(w);
+    assert.deepEqual(w.counts, [['n'], ['p'], ['p']]);
+  });
+
+  it('no other task opens a pass, so no other read type buys extra reads per bean', async () => {
+    const w = world();
+    for (const task of ['recipe', 'event', 'travel', 'todo']) await page(w, { task });
+    assert.equal(w.passes.size, 0);
+  });
+
+  it('a free task never opens a pass: it counted no bean', async () => {
+    const w = world();
+    await page(w, { task: 'dedupe' });
+    assert.deepEqual(w.counts, [['f']]);
+    assert.equal(w.passes.size, 0);
+  });
+
+  it('a request with `correction` never spends and never opens, even when it is charged', async () => {
+    // The kill switch makes a correction fall through to a CHARGED read with wasCorrection set:
+    // the one case where only the correction guard stands between it and a pass.
+    delete process.env.CORRECTION_GRANTS;
+    const w = world();
+    await page(w);
+    const correction = { token: '11111111-2222-3333-4444-555555555555', to: 'event' };
+    const read = await page(w, { task: 'share', correction });
+    assert.equal(read.passSpent, false);
+    assert.equal(read.docId, null, 'a correction carries no document id onward');
+    assert.equal(read.wasCorrection, true);
+    assert.deepEqual(w.counts, [['n'], ['n']], 'charged, as the kill switch promises');
+    assert.equal(
+      w.passes.get(PASS_PK()).left,
+      5,
+      'not spent, and not re-opened (still 5, not reset)'
+    );
+    const statementCorrection = await openRead({
+      familyId: FAMILY,
+      docId: DOC,
+      task: 'statement',
+      correction,
+      srcHash: 'a'.repeat(64),
+      srcBytes: 10,
+      arm: 'sealed',
+      now: NOW,
+      ddb: w.ddb,
+    });
+    assert.equal(statementCorrection.passSpent, false);
+    assert.equal(w.passes.get(PASS_PK()).left, 5);
+  });
+
+  it('an UNCOUNTED read opens no pass: count before pass', async () => {
+    delete process.env.USAGE_TABLE;
+    const w = world();
+    await page(w);
+    assert.equal(w.passes.size, 0);
+  });
+
+  it('no document id: a statement read is charged exactly as before, and no pass key is touched', async () => {
+    const w = world();
+    const sent = [];
+    const send = w.ddb.send;
+    w.ddb.send = async (cmd) => {
+      sent.push(cmd.input);
+      return send(cmd);
+    };
+    await page(w, { docId: null });
+    await page(w, { docId: null });
+    assert.deepEqual(w.counts, [['n'], ['n']]);
+    assert.ok(sent.every((i) => !String(i.Key?.pk?.S).startsWith('pass#')));
+  });
+
+  it('a pass store error CHARGES the page, on the alarmed prefix', async () => {
+    const w = world({ failPassWith: new Error('AccessDeniedException') });
+    const read = await page(w);
+    const again = await page(w);
+    assert.equal(read.passSpent, false);
+    assert.equal(again.passSpent, false);
+    assert.deepEqual(w.counts, [['n'], ['n']], 'fails toward billing');
+    const alarmed = logs.error.lines.filter((l) => l.startsWith(PASS_STORE_ERROR_PREFIX));
+    assert.equal(alarmed.length, 4, 'two failed spends and two failed opens, each loud');
+  });
+
+  it('basic: a charged read writes `b` beside `n`; a pass page and a correction never write `b`', async () => {
+    const w = world();
+    await page(w, { tier: 'basic' });
+    await page(w, { tier: 'basic' });
+    await page(w, { task: 'recipe', docId: null, tier: 'basic' });
+    await page(w, { task: 'recipe', docId: null, tier: 'full' });
+    await page(w, { task: 'recipe', docId: null, tier: undefined });
+    assert.deepEqual(w.counts, [['n', 'b'], ['p'], ['n', 'b'], ['n'], ['n']]);
   });
 });

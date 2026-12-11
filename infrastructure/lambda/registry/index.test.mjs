@@ -70,9 +70,10 @@ beforeAll(async () => {
 
 /**
  * Drive a PUT through the handler. `existing` is the row already in the table
- * (null = first write). Returns the unmarshalled Item the handler tried to Put.
+ * (null = first write); `headers` are merged over the default key + app origin.
+ * Returns the unmarshalled Item the handler tried to Put.
  */
-async function put(body, existing = null) {
+async function put(body, existing = null, headers = {}) {
   sendMock.mockReset();
   sendMock.mockImplementation((command) => {
     const kind = command.constructor.name;
@@ -84,7 +85,7 @@ async function put(body, existing = null) {
   });
 
   const res = await handler({
-    headers: { 'x-api-key': API_KEY, origin: 'https://app.beanies.family' },
+    headers: { 'x-api-key': API_KEY, origin: 'https://app.beanies.family', ...headers },
     pathParameters: { familyId: FAMILY_ID },
     requestContext: { http: { method: 'PUT' } },
     body: JSON.stringify(body),
@@ -1815,11 +1816,80 @@ describe('registry GET: entitlement (#95)', () => {
       state: 'trial',
       reason: 'in_trial',
       enforced: true,
+      canary: false,
       launch_set: true,
       table: 'prod',
     });
     const everything = JSON.stringify([logSpy.mock.calls, warnSpy.mock.calls]);
     expect(everything).not.toContain(FAMILY_ID);
+  });
+
+  describe('BILLING_ENFORCE_FAMILIES (the per-family enforcement canary)', () => {
+    const OTHER_FAMILY = '99999999-2222-4333-8444-555555555555';
+    // The list is parsed once at cold start, like SCALAR_WRITES_FAMILY_IDS, so each value needs a
+    // fresh import. The file-level handler is restored after every test.
+    let fileHandler;
+    beforeAll(() => {
+      fileHandler = handler;
+    });
+    afterEach(() => {
+      handler = fileHandler;
+      delete process.env.BILLING_ENFORCE_FAMILIES;
+    });
+    async function loadWith(list) {
+      if (list === undefined) delete process.env.BILLING_ENFORCE_FAMILIES;
+      else process.env.BILLING_ENFORCE_FAMILIES = list;
+      vi.resetModules();
+      ({ handler } = await import('./index.mjs'));
+    }
+
+    it('forces enforcement for a listed family and for no other, with the fleet flag off', async () => {
+      await loadWith(FAMILY_ID);
+      expect((await get(ROW)).body.entitlement.enforced).toBe(true);
+      expect(computedLines().at(-1)).toMatchObject({ enforced: true, canary: true });
+      const other = await get(ROW, { familyId: OTHER_FAMILY });
+      expect(other.body.entitlement.enforced).toBe(false);
+      expect(computedLines().at(-1)).toMatchObject({ enforced: false, canary: false });
+    });
+
+    it('matches an upper-case request id; trims and lowercases entries; drops and logs a malformed one', async () => {
+      await loadWith(` not-a-uuid , ${FAMILY_ID.toUpperCase()} ,,`);
+      const { body } = await get(ROW, { familyId: FAMILY_ID.toUpperCase() });
+      expect(body.entitlement.enforced).toBe(true);
+      const dropped = errorSpy.mock.calls.filter((c) =>
+        String(c[0]).includes('BILLING_ENFORCE_FAMILIES')
+      );
+      expect(dropped).toHaveLength(1);
+      expect(String(dropped[0][0])).toContain('not-a-uuid');
+    });
+
+    it('the fleet flag still enforces every family; the list can never switch one off', async () => {
+      await loadWith(OTHER_FAMILY);
+      process.env.BILLING_ENFORCE = 'true';
+      expect((await get(ROW)).body.entitlement.enforced).toBe(true);
+      expect(computedLines().at(-1)).toMatchObject({ enforced: true, canary: false });
+    });
+
+    it('changes no rule: state and reason are what they are without the list; only `enforced` differs', async () => {
+      process.env.V1_LAUNCH_AT = LAUNCH;
+      const ended = { billing: { trialEndsAt: '2020-01-01T00:00:00.000Z' } };
+      await loadWith(undefined);
+      const plain = (await get(ROW, ended)).body.entitlement;
+      await loadWith(FAMILY_ID);
+      const canary = (await get(ROW, ended)).body.entitlement;
+      const withoutClock = ({ serverTime: _t, ...rest }) => rest;
+      expect(withoutClock(canary)).toEqual({ ...withoutClock(plain), enforced: true });
+      expect(plain.enforced).toBe(false);
+      expect(canary).toMatchObject({ state: 'read_only', reason: 'trial_ended' });
+    });
+
+    it('an unset or empty list enforces nothing and logs nothing', async () => {
+      await loadWith('');
+      expect((await get(ROW)).body.entitlement.enforced).toBe(false);
+      expect(
+        errorSpy.mock.calls.some((c) => String(c[0]).includes('BILLING_ENFORCE_FAMILIES'))
+      ).toBe(false);
+    });
   });
 
   it('does not use or log the billing read for a tombstoned row', async () => {
@@ -3430,5 +3500,165 @@ describe('formatLeaverMessage — the exit reason segment (2026-10-23)', () => {
     expect(formatLeaverMessage('family_deleted', ROW, null)).toBe(
       ':wave: *Family deleted* · The Parkers · id …55555555'
     );
+  });
+});
+
+describe('registry PUT: stale-writer alarms (docs/runbooks/stale-writer.md, ops repo)', () => {
+  const HASH = createHash('sha256').update(FAMILY_ID).digest('hex');
+  const IPHONE_UA =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+  // A current body always carries `heardVia` (null when unanswered); an old build's never does.
+  const current = (over = {}) => ({ provider: 'local', heardVia: null, ...over });
+  const OK_BODY = { success: true, pointerAccepted: true };
+
+  let warnSpy;
+  let errorSpy;
+  beforeEach(() => {
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warnSpy.mockRestore();
+    errorSpy.mockRestore();
+  });
+
+  const linesWith = (spy, prefix) =>
+    spy.mock.calls.map((c) => c[0]).filter((l) => typeof l === 'string' && l.startsWith(prefix));
+  const shrankLines = () => linesWith(warnSpy, '[registry] family_file_shrank');
+  const staleLines = () => linesWith(logSpy, '[registry] stale_writer_seen');
+
+  describe('family_file_shrank', () => {
+    it('logs ONE line for a drop of more than 15% and 20 KB, and the PUT is unchanged', async () => {
+      const { res, item } = await put(current({ beanpodSizeKb: 559 }), { beanpodSizeKb: 683 });
+      expect(res.statusCode).toBe(200);
+      expect(JSON.parse(res.body)).toEqual(OK_BODY);
+      expect(item.beanpodSizeKb).toBe(559);
+      expect(shrankLines()).toEqual([
+        `[registry] family_file_shrank family_id_hash=${HASH} old_kb=683 new_kb=559 drop_kb=124 drop_pct=18 stale_writer=false writer_tail=none device=unknown`,
+      ]);
+      // Hash only: the raw family id never reaches the line.
+      expect(JSON.stringify(warnSpy.mock.calls)).not.toContain(FAMILY_ID);
+    });
+
+    it('names an old build, the writer tail and the device', async () => {
+      await put(
+        { provider: 'local', ownerMemberId: M_A, beanpodSizeKb: 419 },
+        { beanpodSizeKb: 559 },
+        { 'user-agent': IPHONE_UA }
+      );
+      const [line] = shrankLines();
+      expect(line).toContain('drop_kb=140 drop_pct=25');
+      expect(line).toContain('stale_writer=true');
+      expect(line).toContain(`writer_tail=${M_A.slice(-6)}`);
+      expect(line).toContain('device=phone/ios');
+      expect(line).not.toContain(M_A);
+    });
+
+    it('stays quiet for a small shrink (under 20 KB, or under 15%)', async () => {
+      await put(current({ beanpodSizeKb: 81 }), { beanpodSizeKb: 100 }); // 19 KB, 19%
+      await put(current({ beanpodSizeKb: 520 }), { beanpodSizeKb: 600 }); // 80 KB, 13%
+      expect(shrankLines()).toEqual([]);
+    });
+
+    it('stays quiet for growth', async () => {
+      await put(current({ beanpodSizeKb: 683 }), { beanpodSizeKb: 419 });
+      expect(shrankLines()).toEqual([]);
+    });
+
+    it('stays quiet with no stored size (a first write, or a row that never had one)', async () => {
+      await put(current({ beanpodSizeKb: 10 }));
+      await put(current({ beanpodSizeKb: 10 }), { createdAt: '2026-01-01T00:00:00.000Z' });
+      expect(shrankLines()).toEqual([]);
+    });
+
+    it('stays quiet with no usable new size (omitted, negative, not a number)', async () => {
+      const omitted = await put(current(), { beanpodSizeKb: 683 });
+      await put(current({ beanpodSizeKb: -5 }), { beanpodSizeKb: 683 });
+      await put(current({ beanpodSizeKb: 'tiny' }), { beanpodSizeKb: 683 });
+      expect(omitted.item.beanpodSizeKb).toBe(683);
+      expect(shrankLines()).toEqual([]);
+    });
+
+    it('stays quiet for a localhost origin (the dev table)', async () => {
+      const { item } = await put(
+        current({ beanpodSizeKb: 559 }),
+        { beanpodSizeKb: 683 },
+        { origin: 'http://localhost:5173' }
+      );
+      expect(item.beanpodSizeKb).toBe(559);
+      expect(shrankLines()).toEqual([]);
+    });
+
+    it('a failing log line never changes the PUT', async () => {
+      warnSpy.mockImplementation(() => {
+        throw new Error('log sink down');
+      });
+      const { res, item } = await put(current({ beanpodSizeKb: 559 }), { beanpodSizeKb: 683 });
+      expect(res.statusCode).toBe(200);
+      expect(JSON.parse(res.body)).toEqual(OK_BODY);
+      expect(item.beanpodSizeKb).toBe(559);
+      expect(errorSpy.mock.calls[0][0]).toBe(
+        '[registry] file-shrink check failed; the PUT carries on'
+      );
+    });
+  });
+
+  describe('stale_writer_seen', () => {
+    it('logs ONE line for a body with no heardVia key, and the PUT is unchanged', async () => {
+      const { res, item } = await put(
+        { provider: 'local', ownerMemberId: M_A, beanpodSizeKb: 559.4, isLoginEvent: true },
+        { beanpodSizeKb: 683 },
+        { 'user-agent': IPHONE_UA }
+      );
+      expect(res.statusCode).toBe(200);
+      expect(JSON.parse(res.body)).toEqual(OK_BODY);
+      expect(item.beanpodSizeKb).toBe(559);
+      expect(staleLines()).toEqual([
+        `[registry] stale_writer_seen family_id_hash=${HASH} writer_tail=${M_A.slice(-6)} device=phone/ios sent_kb=559 login=true`,
+      ]);
+      expect(JSON.stringify(logSpy.mock.calls)).not.toContain(FAMILY_ID);
+    });
+
+    it('stays quiet for a current body (heardVia present, even null)', async () => {
+      await put(current({ beanpodSizeKb: 100 }));
+      await put(current({ heardVia: 'friend' }));
+      expect(staleLines()).toEqual([]);
+    });
+
+    it('prefers writerMemberId for the tail and says none without a size', async () => {
+      await put({ provider: 'local', ownerMemberId: M_A, writerMemberId: M_B });
+      expect(staleLines()[0]).toContain(
+        `writer_tail=${M_B.slice(-6)} device=unknown sent_kb=none login=false`
+      );
+    });
+
+    it('still counts a PUT the registry refuses (a member writing to a deleted family)', async () => {
+      const { res, item } = await put(
+        { provider: 'local', writerMemberId: M_B },
+        { deletedAt: '2026-09-01T00:00:00.000Z', ownerMemberId: M_A }
+      );
+      expect(JSON.parse(res.body)).toEqual({ success: true, pointerAccepted: false });
+      expect(item).toBeNull();
+      expect(staleLines()).toHaveLength(1);
+    });
+
+    it('stays quiet for a localhost origin (the dev table)', async () => {
+      await put({ provider: 'local' }, null, { origin: 'http://localhost:5173' });
+      expect(staleLines()).toEqual([]);
+    });
+
+    it('a failing log line never changes the PUT', async () => {
+      logSpy.mockImplementation((line) => {
+        if (String(line).startsWith('[registry] stale_writer_seen'))
+          throw new Error('log sink down');
+      });
+      const { res, item } = await put({ provider: 'local', beanpodSizeKb: 50 });
+      expect(res.statusCode).toBe(200);
+      expect(JSON.parse(res.body)).toEqual(OK_BODY);
+      expect(item.beanpodSizeKb).toBe(50);
+      expect(errorSpy.mock.calls[0][0]).toBe(
+        '[registry] stale-writer check failed; the PUT carries on'
+      );
+    });
   });
 });

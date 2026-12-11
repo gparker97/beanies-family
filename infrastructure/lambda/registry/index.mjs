@@ -31,6 +31,7 @@ import { SCORING, applyHeardVia, scoreFamily, wantsCreateInference } from './inf
 import { countryForTimeZone } from './timeZoneCountry.mjs';
 import { notifyLeaverSlack } from './slack.mjs';
 import { alertEligible, mintAlertToken } from './alertToken.mjs';
+import { ALARMING_PREFIXES, alarmLine, fileShrink, isStaleWriterBody } from './alarms.mjs';
 
 const client = new DynamoDBClient({});
 // Each table pair falls back to prod when no dev table is configured (safe fallback).
@@ -74,6 +75,12 @@ function familyIdSet(name) {
 // `dataPolicy.scalarWritesFamily`, a NEW key, so a build that predates it never reads it and
 // cannot be switched on by it. `scalarWrites` keeps its fleet-wide meaning.
 const SCALAR_WRITES_FAMILIES = familyIdSet('SCALAR_WRITES_FAMILY_IDS');
+// The per-family enforcement canary (plan 2026-12-11 R8.43): Terraform `billing_enforce_families`.
+// A listed family is answered `enforced: true` whatever BILLING_ENFORCE says, so one test family
+// can be truly read-only on prod before the fleet flip. PERMANENT (the only way to test
+// enforcement on one family), unlike the dry-run scaffolding. It forces enforcement ON only;
+// nothing here can switch it off for a family while the fleet flag is on.
+const BILLING_ENFORCE_FAMILIES = familyIdSet('BILLING_ENFORCE_FAMILIES');
 // The flight-alert token secret (#143 Phase 2). Read per GET like the entitlement env; checked once
 // here so an apply that forgot it says so at cold start instead of silently minting nothing.
 if (!process.env.FLIGHT_ALERT_TOKEN_SECRET) {
@@ -490,7 +497,9 @@ async function readBilling(familyId, origin) {
  */
 function entitlementFor(familyId, row, billingRead) {
   const launchAt = process.env.V1_LAUNCH_AT || '';
-  const enforce = process.env.BILLING_ENFORCE === 'true';
+  // The fleet flag is read per call (env-at-call-time, below); the canary list at cold start.
+  const canary = BILLING_ENFORCE_FAMILIES.has(String(familyId).toLowerCase());
+  const enforce = process.env.BILLING_ENFORCE === 'true' || canary;
   const launchSet = isValidInstant(launchAt);
 
   if (launchAt && !launchSet) {
@@ -570,6 +579,7 @@ function entitlementFor(familyId, row, billingRead) {
       state: entitlement.state,
       reason: entitlement.reason,
       enforced: entitlement.enforced,
+      canary,
       launch_set: launchSet,
       table: billingRead.table,
     })
@@ -718,6 +728,78 @@ async function handleEvents(event) {
 }
 
 /**
+ * Who wrote a PUT, for the alarmed lines below: the writer the pointer guard judges
+ * (`writerMemberId`, or `ownerMemberId` from a client that predates the split; see `putOnce`) as
+ * an id TAIL, never a full member id, and the device class from the user agent
+ * (`reduceUserAgent`, the `POST /events` reduction), never the raw user agent.
+ */
+function writerFields(event, body) {
+  const writer = 'writerMemberId' in body ? body.writerMemberId : body.ownerMemberId;
+  const device = reduceUserAgent(event.headers?.['user-agent']);
+  return {
+    writer_tail: String(writer ?? '').slice(-6) || 'none',
+    device: device ? `${device.class}/${device.os}` : 'unknown',
+  };
+}
+
+/**
+ * The stale-writer alarm line (`alarms.mjs`, docs/runbooks/stale-writer.md in the ops repo): one
+ * per PUT whose body comes from a build older than 0.91.1, before any read or write, so a refused
+ * or failed PUT still counts. The family is its `family_id_hash`, as on every registry line.
+ *
+ * LOGGING ONLY. Its own try/catch, so it can never refuse a PUT, throw out of it or change its
+ * response. Skipped for a localhost origin (the dev table: local test pods and e2e runs), as the
+ * #beanies-leavers posts are.
+ */
+function logStaleWriter(event, familyId, body) {
+  try {
+    if (tableLabel(event.headers?.origin) !== 'prod' || !isStaleWriterBody(body)) return;
+    // eslint-disable-next-line no-console -- alarmed tally line, read by a CloudWatch metric filter
+    console.log(
+      alarmLine(ALARMING_PREFIXES.staleWriter, {
+        family_id_hash: familyIdHash(familyId),
+        ...writerFields(event, body),
+        sent_kb: typeof body.beanpodSizeKb === 'number' ? Math.round(body.beanpodSizeKb) : 'none',
+        login: body.isLoginEvent === true,
+      })
+    );
+  } catch (err) {
+    // Deliberately not the alarmed prefix, so a broken check is not read as a stale writer.
+    console.error('[registry] stale-writer check failed; the PUT carries on', err);
+  }
+}
+
+/**
+ * The file-shrink alarm line (`alarms.mjs`): one per WRITTEN PUT whose stored size dropped by more
+ * than 15% and more than 20 KB. `stale_writer` says whether the writer is a build older than
+ * 0.91.1, the incident signature; the body carries no build or version to report instead. It
+ * cannot tell a manual compaction apart (no compaction flag on the body), and the alarm says so.
+ *
+ * LOGGING ONLY, with the same guarantees and the same dev-table skip as `logStaleWriter`.
+ */
+function logFileShrink(event, familyId, body, oldKb, newKb) {
+  try {
+    if (tableLabel(event.headers?.origin) !== 'prod') return;
+    const shrink = fileShrink(oldKb, newKb);
+    if (!shrink) return;
+    console.warn(
+      alarmLine(ALARMING_PREFIXES.familyFileShrank, {
+        family_id_hash: familyIdHash(familyId),
+        old_kb: oldKb,
+        new_kb: newKb,
+        drop_kb: shrink.dropKb,
+        drop_pct: shrink.dropPct,
+        stale_writer: isStaleWriterBody(body),
+        ...writerFields(event, body),
+      })
+    );
+  } catch (err) {
+    // Deliberately not the alarmed prefix, so a broken check is not read as a shrink.
+    console.error('[registry] file-shrink check failed; the PUT carries on', err);
+  }
+}
+
+/**
  * Extra read-merge-write rounds a PUT gets when the owner version moved between its read and its
  * write (see `handlePut`). Three attempts in all.
  */
@@ -743,6 +825,7 @@ async function handlePut(event, familyId, tableName) {
   const body = JSON.parse(event.body || '{}');
   const now = new Date().toISOString();
   const today = now.slice(0, 10); // YYYY-MM-DD — date-only login stamp
+  logStaleWriter(event, familyId, body);
 
   let sync = null;
   let retries = 0;
@@ -1236,6 +1319,9 @@ async function putOnce({ event, familyId, tableName, body, now, today, noteSync 
     if (err?.name === 'ConditionalCheckFailedException') return { conflict: true };
     throw err;
   }
+  // After the write, so it fires once per request (a conflicted round returned above) and only
+  // for a size that was actually stored. An omitted size stores the old one: no drop.
+  logFileShrink(event, familyId, body, existing.beanpodSizeKb, item.beanpodSizeKb);
   // `pointerAccepted` lets the client distinguish a refused DELIBERATE
   // re-point (data at risk — the registry now disagrees with where the pod
   // actually is) from the boring ambient case (every member device sends

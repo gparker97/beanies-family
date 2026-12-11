@@ -1,7 +1,7 @@
 /* global process, Buffer */
 /**
  * A thin Stripe REST client for the billing Lambda (#95 Phase 5). No `stripe` npm package:
- * every Lambda in this repo is a zero-dependency zip, and the integration needs five calls.
+ * every Lambda in this repo is a zero-dependency zip, and the integration needs a handful of calls.
  *
  * Every request:
  *   * is form-encoded (Stripe's wire format; nested params use bracket notation),
@@ -120,7 +120,7 @@ export async function stripeRequest({ method, path, params, action, fetchImpl })
   return body;
 }
 
-// ── The five calls ───────────────────────────────────────────────────────────
+// ── The calls ────────────────────────────────────────────────────────────────
 
 /**
  * Prices are addressed by `lookup_key` (`<cohort>.<plan>.<interval>.<currency>`), never by id,
@@ -184,6 +184,41 @@ export function retrieveSubscription(subscriptionId, opts = {}) {
     path: `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
     params: opts.expand?.length ? { expand: [...opts.expand] } : undefined,
     action: 'retrieve_subscription',
+    fetchImpl: opts.fetchImpl,
+  });
+}
+
+/**
+ * `GET /v1/subscriptions`, ONE page: `status=all` (cancelled ones included, or a lapse would be
+ * invisible) and `limit=100`. The caller paginates with `startingAfter` while `has_more`.
+ * `customerId` lists one customer's subscriptions (the sync); `createdGte` (unix seconds) lists
+ * recent ones across the account (the reconciler's second pass).
+ */
+export function listSubscriptions({ customerId, createdGte, startingAfter } = {}, opts = {}) {
+  return stripeRequest({
+    method: 'GET',
+    path: '/v1/subscriptions',
+    params: {
+      status: 'all',
+      limit: 100,
+      customer: customerId,
+      created: typeof createdGte === 'number' ? { gte: createdGte } : undefined,
+      starting_after: startingAfter,
+    },
+    action: 'list_subscriptions',
+    fetchImpl: opts.fetchImpl,
+  });
+}
+
+/**
+ * `GET /v1/charges/{id}`. Only the refund / dispute notice reads it: a Dispute carries its
+ * charge's id but no customer, and the customer is how the notice finds the family.
+ */
+export function retrieveCharge(chargeId, opts = {}) {
+  return stripeRequest({
+    method: 'GET',
+    path: `/v1/charges/${encodeURIComponent(chargeId)}`,
+    action: 'retrieve_charge',
     fetchImpl: opts.fetchImpl,
   });
 }

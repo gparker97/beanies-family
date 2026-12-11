@@ -33,6 +33,7 @@ import {
   chargesABean,
   closeRead,
   openRead,
+  parseDoc,
   sourceFingerprint,
   validateCorrection,
 } from './meter.mjs';
@@ -258,6 +259,7 @@ export async function handler(event) {
     familyId,
     correction,
     planToken,
+    doc,
   } = parsed || {};
   // Task selects the prompt + required-keys. Default to 'event' so older clients (which
   // send no task) keep the original #133 behavior byte-for-byte. Reject an unknown task.
@@ -370,6 +372,15 @@ export async function handler(event) {
     return response(400, { error: 'Bad correction', code: 'bad_correction' }, event);
   }
 
+  // The document id behind a statement's one-bean pass (WP3), accepted on this arm as on the sealed
+  // one (`parseDoc` is shared, so the rule cannot drift). Absent is what every client on this arm
+  // sends today, and it changes nothing. Present but malformed is an input refusal, before the
+  // limiter and the meter, so it costs the family nothing.
+  const { docId, fault: docFault } = parseDoc(doc);
+  if (docFault) {
+    return response(400, { error: 'Invalid document id', code: 'invalid_request' }, event);
+  }
+
   // ⚠️ THE COUNTER THE WHOLE RETIREMENT DEPENDS ON. ADR-030 step 3 says "the legacy counter
   // reads zero for a full release cycle", and its Logs Insights query filters for exactly this
   // literal. The line was specified in the plan and then never written, so the query matched
@@ -455,6 +466,9 @@ export async function handler(event) {
     srcBytes: sourceSize(source),
     arm: 'legacy',
     correction,
+    // WP3: a `statement` read with a document id spends that document's pass instead of a bean.
+    docId,
+    task,
   });
 
   // ⚠️ A correction the grant store REFUSED is refused here too, not silently downgraded.
@@ -492,6 +506,10 @@ export async function handler(event) {
   // un-updated store build extracting, which is exactly what ADR-030 step 3 waits to read zero.
   //
   // `checkAllowance` never throws and fails open internally, so this is one `if`.
+  //
+  // `tier` rides to `closeRead` (WP3): the document pass size and basic's month attribute. A
+  // pass-covered statement page skips this check entirely (`chargesABean` is false for it).
+  let tier;
   if (chargesABean(read, task)) {
     const allowance = await checkAllowance({
       familyId: typeof familyId === 'string' ? familyId : undefined,
@@ -499,6 +517,7 @@ export async function handler(event) {
     });
     // Through `response()` so the CORS headers are present, like the 429.
     if (!allowance.allowed) return response(402, allowanceRefusalBody(allowance), event);
+    tier = allowance.tier;
   }
 
   try {
@@ -632,6 +651,7 @@ export async function handler(event) {
     const grant = await closeRead(read, {
       familyId: typeof familyId === 'string' ? familyId : undefined,
       task,
+      tier,
     });
 
     // Retain nothing: no document bytes, no model content — only a structured success line.

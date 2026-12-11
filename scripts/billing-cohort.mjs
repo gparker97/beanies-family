@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 /**
- * Admin writes to the billing table (#95): cohorts and trial overrides.
+ * Admin writes to the billing table (#95): cohorts, trial overrides, and a new plan token for a
+ * paying family that lost its own.
  *
- * The billing row has three writers with DISJOINT attributes: the billing Lambda's webhook
- * (subscription fields), its claim route (token hash, claim time, Stripe ids) and this script
- * (`cohort`, `trialEndsAt`). Every write here is
- * an UpdateItem that SETs only this script's own attributes, never a PutItem: a PutItem would
- * erase the subscription the webhook wrote, and the next registry GET would compute a paying
- * family as trial or read-only. See docs/plans/2026-09-30-pricing-entitlement-read-only.md.
+ * The billing row has three writers with DISJOINT attributes: the billing Lambda's Stripe sync
+ * (subscription fields), its claim (token hash, claim time, claimed subscription) and this script
+ * (`cohort`, `trialEndsAt`). Every write here is an UpdateItem, never a PutItem: a PutItem would
+ * erase the subscription the sync wrote, and the next registry GET would compute a paying family
+ * as trial or read-only. See docs/plans/2026-09-30-pricing-entitlement-read-only.md.
+ *
+ * ONE DELIBERATE EXCEPTION: `--issue-token` writes the claim's three token attributes, minted by
+ * the claim's own `mintPlanToken` (imported from the Lambda, not restated), so the row it leaves is
+ * indistinguishable from a claimed one. It replaces the public reclaim route removed on
+ * 2026-12-11 (anyone who knew a family id could win its window).
  *
  * Run modes (dry-run by default: prints every row it would touch and writes nothing):
  *   node scripts/billing-cohort.mjs --snapshot-pre-v1 [--apply]
@@ -25,6 +30,16 @@
  *       family's trial clock even while V1_LAUNCH_AT is unset. The ISO instant must carry an
  *       explicit offset (`Z` or `+08:00`); a zone-less time would be read in the operator's
  *       local zone and write the wrong instant to prod.
+ *   node scripts/billing-cohort.mjs --issue-token <familyId> [--apply]
+ *       Mint a NEW plan token for a SUBSCRIBED family whose token was lost from its family file,
+ *       write its hash (one conditional UpdateItem), and print ONE link carrying it:
+ *       https://app.beanies.family/settings/plan#family=<familyId>&token=<token>
+ *       The family's previous token stops working. Send the link only to the paying owner's
+ *       email (the Stripe customer's address); the app confirms it with POST /billing/refresh and
+ *       saves it into the family file. The token is printed to stdout once and written nowhere
+ *       else (no log file, CloudWatch or Slack; AWS sees only its hash). Without --apply it is a
+ *       dry run: it prints what would change, mints nothing and prints no token. Refuses a family
+ *       with no billing row, or not subscribed, on the read and again by the write's condition.
  *
  * Requires AWS creds in env (same profile as terraform apply: `source ~/.beanies-tf.env`).
  *
@@ -37,9 +52,12 @@ import { pathToFileURL } from 'node:url';
 // The one parse rule for billing-row dates: whatever the registry's `computeEntitlement` accepts
 // as `trialEndsAt` is what this script may write. (The script runs from the repo checkout.)
 import {
+  SUBSCRIBED_STATUSES,
   isNeverFinishedRow,
   isValidInstant,
 } from '../infrastructure/lambda/registry/entitlement.mjs';
+// The claim's own mint (32 random bytes, base64url, sha256 hex): imported so the two cannot drift.
+import { mintPlanToken } from '../infrastructure/lambda/billing/ddb.mjs';
 
 export const REGISTRY_TABLE = 'beanies-family-registry-prod';
 export const BILLING_TABLE = 'beanies-family-billing-prod';
@@ -107,6 +125,77 @@ export function trialEndsAtUpdate(familyId, iso) {
   };
 }
 
+/** Where an issued token is opened. The Plan page reads both values from the fragment, which a
+ * browser never sends to a server. */
+export const PLAN_LINK_BASE = 'https://app.beanies.family/settings/plan';
+
+/** The one link `--issue-token` prints. Both values are URL-safe (a UUID, base64url). */
+export function planTokenLink(familyId, planToken) {
+  return `${PLAN_LINK_BASE}#family=${familyId}&token=${planToken}`;
+}
+
+/**
+ * The attributes the claim's mint sets (billing `index.mjs` `handleClaim`), and so exactly the ones
+ * `--issue-token` sets. `claimedSubscriptionId` matters: without it, a later claim from a checkout
+ * session the app still holds would pass the claim's mint condition and replace the issued token.
+ */
+export const TOKEN_ATTRS = Object.freeze([
+  'planTokenHash',
+  'tokenClaimedAt',
+  'claimedSubscriptionId',
+]);
+
+/**
+ * ONE conditional UpdateItem for an issued token: the new hash, the claim time, and
+ * `claimedSubscriptionId` COPIED from the row's own `stripeSubscriptionId` at write time (so a
+ * stale read can never stamp an old subscription). Only on an existing row in a subscribed status
+ * with a subscription id: the condition is the guard that holds at write time, since the read
+ * before it can be stale. `ALL_OLD` lets a refused write say why.
+ */
+export function issueTokenUpdate(familyId, planTokenHash, nowIso = new Date().toISOString()) {
+  const statuses = [...SUBSCRIBED_STATUSES];
+  return {
+    TableName: BILLING_TABLE,
+    Key: { familyId },
+    UpdateExpression:
+      'SET #planTokenHash = :planTokenHash, #tokenClaimedAt = :tokenClaimedAt, ' +
+      '#claimedSubscriptionId = #stripeSubscriptionId',
+    // `attribute_exists(#stripeSubscriptionId)`: the SET copies it, and a copy of a missing
+    // attribute is a ValidationException, not a refusal.
+    ConditionExpression:
+      'attribute_exists(#familyId) AND attribute_exists(#stripeSubscriptionId) AND ' +
+      `#status IN (${statuses.map((_, i) => `:status${i}`).join(', ')})`,
+    ExpressionAttributeNames: {
+      '#familyId': 'familyId',
+      '#planTokenHash': 'planTokenHash',
+      '#tokenClaimedAt': 'tokenClaimedAt',
+      '#claimedSubscriptionId': 'claimedSubscriptionId',
+      '#stripeSubscriptionId': 'stripeSubscriptionId',
+      '#status': 'status',
+    },
+    ExpressionAttributeValues: {
+      ':planTokenHash': planTokenHash,
+      ':tokenClaimedAt': nowIso,
+      ...Object.fromEntries(statuses.map((st, i) => [`:status${i}`, st])),
+    },
+    ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+  };
+}
+
+/**
+ * Why a billing row cannot take an issued token, or null when it can: the write's condition as a
+ * sentence. Asked of the read (dry run and --apply alike) and of the ALL_OLD row a refused write
+ * returns, so both refusals name the same reasons.
+ */
+export function issueTokenRefusal(row) {
+  if (!row) return 'it has no billing row';
+  if (!SUBSCRIBED_STATUSES.has(row.status)) {
+    return `it is not subscribed (status=${row.status ?? '(none)'})`;
+  }
+  if (!row.stripeSubscriptionId) return 'its billing row has no stripeSubscriptionId';
+  return null;
+}
+
 /**
  * Which live registry families the snapshot writes. Mirrors the write's
  * `attribute_not_exists(#cohort)` condition EXACTLY: a family qualifies only when its billing row
@@ -138,17 +227,18 @@ const USAGE = `Usage:
   node scripts/billing-cohort.mjs --pre-v1 <familyId> [--apply] [--force]
   node scripts/billing-cohort.mjs --first-ten <familyId> [--apply]
   node scripts/billing-cohort.mjs --trial-ends-at <familyId> <iso-with-offset> [--apply]
-      e.g. 2027-01-15T00:00:00Z; counts before launch too (runs this family's trial clock)`;
+      e.g. 2027-01-15T00:00:00Z; counts before launch too (runs this family's trial clock)
+  node scripts/billing-cohort.mjs --issue-token <familyId> [--apply]
+      a new plan token for a SUBSCRIBED family that lost its own; prints the link for the owner`;
 
 /** Parse argv into one command, or throw with the reason and the usage text. */
 export function parseArgs(argv) {
-  const apply = argv.includes('--apply');
-  const force = argv.includes('--force');
-  const rest = argv.filter((a) => a !== '--apply' && a !== '--force');
-  const [flag, ...params] = rest;
   const fail = (why) => {
     throw new Error(`${why}\n\n${USAGE}`);
   };
+  const apply = argv.includes('--apply');
+  const force = argv.includes('--force');
+  const [flag, ...params] = argv.filter((a) => a !== '--apply' && a !== '--force');
   const requireFamilyId = (id) => {
     if (!id || !UUID_RE.test(id)) fail(`Expected a familyId (UUID), got "${id ?? ''}".`);
     return id;
@@ -179,6 +269,10 @@ export function parseArgs(argv) {
       }
       return { mode: 'trial-ends-at', familyId: requireFamilyId(params[0]), iso, apply };
     }
+    case '--issue-token':
+      if (force) fail('--force applies only to --pre-v1.');
+      if (params.length !== 1) fail('--issue-token takes exactly one familyId.');
+      return { mode: 'issue-token', familyId: requireFamilyId(params[0]), apply };
     default:
       return fail(flag ? `Unknown flag "${flag}".` : 'No command given.');
   }
@@ -355,6 +449,78 @@ async function singleFamily(sdk, cmd) {
   console.log('\nDone.');
 }
 
+/**
+ * `--issue-token`: a new plan token for a paying family whose own was lost. The token exists only
+ * in this process and in the one link printed to stdout: AWS receives only its hash, nothing is
+ * logged, and a dry run never mints. Every refusal (no registry row, tombstoned, no billing row,
+ * not subscribed, the write's condition) throws before anything is printed beyond the row.
+ * `out` is stdout; the test passes a collector.
+ */
+export async function issueToken(sdk, cmd, out = console.log) {
+  const reg = await requireLiveFamily(sdk, cmd.familyId);
+  const before = await getRow(sdk, BILLING_TABLE, cmd.familyId);
+  out(`Mode: ISSUE-TOKEN ${cmd.apply ? '(APPLY)' : '(dry-run)'}`);
+  out(`Family:  ${fmtFamily(reg)}`);
+  const refusal = issueTokenRefusal(before);
+  if (refusal) {
+    throw new Error(
+      `REFUSED: ${cmd.familyId}: ${refusal}. A plan token is only for a family on ` +
+        `${[...SUBSCRIBED_STATUSES].join(' / ')} with a subscription. Nothing was written and no ` +
+        'token was minted.'
+    );
+  }
+  out(
+    `Billing: status=${before.status} plan=${before.plan ?? '(none)'} ` +
+      `customer=${before.stripeCustomerId ?? '(none)'} subscription=${before.stripeSubscriptionId}`
+  );
+  out(
+    `Change:  planTokenHash ${before.planTokenHash ? '(set)' : '(none)'} -> the hash of a new token`
+  );
+  out(`         tokenClaimedAt ${before.tokenClaimedAt ?? '(none)'} -> now`);
+  out(
+    `         claimedSubscriptionId ${before.claimedSubscriptionId ?? '(none)'} -> ` +
+      `${before.stripeSubscriptionId} (the row's stripeSubscriptionId at write time)`
+  );
+  if (before.planTokenHash) {
+    out(
+      'Note:    the current plan token stops working; a device still holding it fails Manage ' +
+        'Plan until the new one is saved.'
+    );
+  }
+
+  if (!cmd.apply) {
+    out(
+      '\nDry-run complete: no token was minted. Re-run with --apply to mint it and print the link.'
+    );
+    return;
+  }
+
+  const { planToken, planTokenHash } = mintPlanToken();
+  const input = issueTokenUpdate(cmd.familyId, planTokenHash);
+  try {
+    await sendUpdate(sdk, input);
+  } catch (err) {
+    if (err?.name === 'ConditionalCheckFailedException') {
+      const now = err.Item ? sdk.unmarshall(err.Item) : null;
+      throw new Error(
+        `REFUSED at write time: ${cmd.familyId} changed since the read ` +
+          `(${issueTokenRefusal(now) ?? 'the condition refused it'}). Nothing was written and ` +
+          'the minted token was discarded. Re-run to see the row now.'
+      );
+    }
+    throw err;
+  }
+  out(
+    `\nDone. ${cmd.familyId} has a new plan token ` +
+      `(tokenClaimedAt=${input.ExpressionAttributeValues[':tokenClaimedAt']}).\n`
+  );
+  out(planTokenLink(cmd.familyId, planToken));
+  out(
+    "\nThis link REPLACES the family's previous plan token. Send it ONLY to the paying owner's " +
+      "email (the Stripe customer's address)."
+  );
+}
+
 async function main(argv) {
   let cmd;
   try {
@@ -365,6 +531,7 @@ async function main(argv) {
   }
   const sdk = await aws();
   if (cmd.mode === 'snapshot') await snapshotPreV1(sdk, cmd.apply);
+  else if (cmd.mode === 'issue-token') await issueToken(sdk, cmd);
   else await singleFamily(sdk, cmd);
 }
 

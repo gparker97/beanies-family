@@ -1,17 +1,29 @@
-/* global process, Buffer */
+/* global Buffer */
 /**
  * Billing Lambda (#95 Phase 5): the one place beanies.family talks to Stripe.
  *
- * Four routes on the shared HTTP API (`api.beanies.family`), under an optional `ROUTE_PREFIX`
+ * Five routes on the shared HTTP API (`api.beanies.family`), under an optional `ROUTE_PREFIX`
  * (empty for prod; `/sandbox` for the sandbox lane, so its routes are `/sandbox/billing/...`):
  *
  *   POST /billing/checkout-session  { familyId, plan, interval, currency, theme? }
  *                                   -> { sessionId, clientSecret }     (x-api-key)
  *   POST /billing/claim             { familyId, sessionId, clientSecret }
  *                                   -> { planToken } once, then {}      (x-api-key)
+ *                                      ({} too for a session whose subscription is not the
+ *                                      family's current one: a replayed old checkout, or a
+ *                                      second one still billing, which alarms as
+ *                                      `[billing] duplicate_subscription`)
  *   POST /billing/portal-session    { familyId, planToken }
  *                                   -> { url }                          (x-api-key)
- *   POST /billing/webhook           Stripe event                        (Stripe-Signature ONLY)
+ *   POST /billing/refresh           { familyId, planToken? }
+ *                                   -> { changed, tokenOk? } | { throttled: true }
+ *                                      | { changed: false, reason: 'no_row' }   (x-api-key)
+ *                                      | { changed: false, tokenOk, syncFailed: true } (a
+ *                                      planToken was sent and the Stripe sync failed)
+ *   POST /billing/webhook          Stripe event                        (Stripe-Signature ONLY)
+ *
+ * plus one non-HTTP entry: `{ task: 'reconcile' }` from the 6-hourly EventBridge rule
+ * (`reconcile.mjs`). An HTTP caller cannot reach it: payload 2.0 puts the body in a string.
  *
  * THE WEBHOOK ROUTE IS THE FIRST IN THIS REPO THAT SKIPS `x-api-key`. Its authentication is the
  * HMAC signature over the exact bytes Stripe sent (`webhookSignature.mjs`); Stripe cannot send
@@ -19,12 +31,21 @@
  *
  * WHAT THE ROW LOOKS LIKE AND WHO WRITES IT: `modules/billing/main.tf` header. Every write here
  * is an `UpdateItem SET` on this Lambda's own attributes (`ddb.mjs` `updateSetInput`), never a
- * PutItem, so the cohort script's `cohort`/`trialEndsAt` survive every webhook.
+ * PutItem, so the cohort script's `cohort`/`trialEndsAt` survive every sync.
  *
- * ORDERING IS NOT A CONCERN, BY CONSTRUCTION: a webhook (and a claim) never trusts the event's
- * snapshot. Both retrieve the subscription from Stripe and write ITS CURRENT STATE, so a late
- * `created` cannot overwrite an earlier `updated`; duplicates converge. There is therefore no
- * event ledger and no second item shape in the table.
+ * A LOST PLAN TOKEN has no public route. Ops mints a new one with
+ * `scripts/billing-cohort.mjs --issue-token <familyId> --apply` (the same `mintPlanToken` and the
+ * same three attributes as the claim) and emails the printed link to the paying owner; the app
+ * confirms the token with `POST /billing/refresh { familyId, planToken }` (`tokenOk`).
+ *
+ * STRIPE IS THE SOURCE OF TRUTH (plan 2026-12-11 R1). Subscription state is written by ONE writer
+ * (`subscription.mjs` `writeSubscription`) with a read-instant ordering condition, through ONE
+ * caller, `syncFamilyFromStripe` (`reconcile.mjs`), which the claim, the webhook, `refresh` and
+ * the reconciler call. A claimed session or a webhook is only a hint that something changed: the
+ * sync lists the customer's subscriptions and writes the BEST one, so an event (or a replayed old
+ * checkout session) for an old subscription can never displace a current `active` one, and a lost
+ * webhook is repaired by the next refresh or sweep. There is no event ledger and no second item
+ * shape in the table.
  *
  * DRY-RUN: nothing here enforces anything. The row is DATA; `BILLING_ENFORCE` (registry) and
  * the `pricing` flag (client) decide whether anyone acts on it.
@@ -34,21 +55,70 @@
  * has a CloudWatch metric filter + alarm (`alarms.mjs` pins the string to the Terraform).
  */
 
-import { hash, getRow, updateSetInput, resolveClient } from './ddb.mjs';
+import {
+  hash,
+  getRow,
+  mintPlanToken,
+  updateSetInput,
+  resolveClient,
+  marshalKey,
+  unmarshall,
+} from './ddb.mjs';
 import { verifyStripeSignature, safeEqual } from './webhookSignature.mjs';
 import {
   BillingUpstreamError,
-  UPSTREAM_REMEDIATION,
   findPriceByLookupKey,
   createCheckoutSession,
   retrieveCheckoutSession,
   updateCheckoutSession,
   retrieveSubscription,
+  listSubscriptions,
+  retrieveCharge,
   createPortalSession,
 } from './stripeApi.mjs';
-import { WEBHOOK_APPLY_FAILED_PREFIX, UPSTREAM_ERROR_PREFIX } from './alarms.mjs';
-import { SLACK_SUBSCRIPTION_EXPAND, formatSubscriptionMessage, postToSlack } from './slack.mjs';
-import { randomBytes } from 'node:crypto';
+import {
+  WEBHOOK_APPLY_FAILED_PREFIX,
+  WEBHOOK_SIGNATURE_FAILED_PREFIX,
+  WEBHOOK_SECRET_UNSET_PREFIX,
+  MODE_MISMATCH_PREFIX,
+  CLAIM_FAILED_PREFIX,
+  RECONCILE_FAILED_PREFIX,
+  DUPLICATE_SUBSCRIPTION_PREFIX,
+} from './alarms.mjs';
+import {
+  SLACK_SUBSCRIPTION_EXPAND,
+  formatSubscriptionMessage,
+  formatChargeNotice,
+  postToSlack,
+} from './slack.mjs';
+import {
+  PLANS,
+  INTERVALS,
+  CURRENCIES,
+  COHORTS,
+  SUBSCRIBED_STATUSES,
+  TERMINAL_STATUSES,
+  UUID_RE,
+  env,
+  idOf,
+  logLine,
+  logUpstream,
+  parseLookupKey,
+  subscriptionAttrs,
+} from './subscription.mjs';
+import { syncFamilyFromStripe, reconcileAll } from './reconcile.mjs';
+
+// What this module's tests (and older importers) read from here; they now live in the leaf.
+export {
+  PLANS,
+  INTERVALS,
+  CURRENCIES,
+  COHORTS,
+  SUBSCRIBED_STATUSES,
+  TERMINAL_STATUSES,
+  parseLookupKey,
+  subscriptionAttrs,
+};
 
 // ── Vocabulary ───────────────────────────────────────────────────────────────
 
@@ -56,26 +126,32 @@ export const ROUTES = Object.freeze({
   checkout: '/billing/checkout-session',
   claim: '/billing/claim',
   portal: '/billing/portal-session',
+  refresh: '/billing/refresh',
   webhook: '/billing/webhook',
 });
 
-export const PLANS = new Set(['basic', 'full']);
-export const INTERVALS = new Set(['month', 'year']);
-export const CURRENCIES = new Set(['usd', 'sgd']);
-export const COHORTS = new Set(['pre_v1', 'first_ten']);
 /** The only cohort that is a COUPON; `first_ten` is its own set of Prices. */
 export const COUPON_COHORT = 'pre_v1';
-/** Statuses that block a second checkout. Mirrors registry `SUBSCRIBED_STATUSES`. */
-export const SUBSCRIBED_STATUSES = new Set(['active', 'trialing', 'past_due']);
-/** A subscription in one of these can never become the family's current one again. */
-export const TERMINAL_STATUSES = new Set(['canceled', 'incomplete_expired']);
+/** The retryable 502 body: the app keeps a saved checkout session on it and claims again. */
+const BILLING_UPSTREAM_BODY = Object.freeze({
+  error: 'Stripe could not be reached',
+  code: 'billing_upstream',
+});
 export const WEBHOOK_EVENTS = new Set([
   'customer.subscription.created',
   'customer.subscription.updated',
   'customer.subscription.deleted',
 ]);
+/**
+ * Events that change NO state and only post a notice to #beanies-leavers, so greg can cancel the
+ * subscription (in Stripe, a refund or a dispute does not end it). Handled BEFORE the
+ * `metadata.familyId` check: a Charge or a Dispute carries no family.
+ */
+export const NOTIFY_ONLY_EVENTS = new Set(['charge.refunded', 'charge.dispute.created']);
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** At most one refresh per family per this window (the `refreshedAt` conditional write). */
+export const REFRESH_THROTTLE_MS = 15_000;
+
 const PLAN_TOKEN_RE = /^[A-Za-z0-9_-]{32,64}$/;
 
 /**
@@ -99,55 +175,35 @@ export const BRANDING = Object.freeze({
 });
 
 const CLAIM_REMEDIATION =
-  'The payment completed but no plan token was issued. Re-run the claim from the Plan page, or ' +
-  'mint one by hand: node scripts/billing-cohort.mjs --reissue-token <familyId> --apply.';
+  'The payment completed but no plan token was issued. The app keeps the checkout session and ' +
+  'retries this claim on its next Plan page visit or app start. If that cannot work (the session ' +
+  'was lost with the device), issue a token: node scripts/billing-cohort.mjs --issue-token ' +
+  "<familyId> --apply, and email the link it prints to the Stripe payer's address only " +
+  '(docs/runbooks/pricing-launch.md, "A paying family lost its plan token").';
+const CLAIM_NO_MATCH_REMEDIATION =
+  'Stripe lists no subscription carrying this family in metadata.familyId, not even the checkout ' +
+  "session's own, so no sync can ever land it and no token was minted. Checkout always sets " +
+  "that metadata: compare the session's subscription in the Stripe Dashboard (metadata.familyId " +
+  'edited or removed?) and check that STRIPE_SECRET_KEY is the right mode. Once the metadata names ' +
+  "the family, the app's next retry of this claim mints the token.";
+const DUPLICATE_SUBSCRIPTION_REMEDIATION =
+  'Two subscriptions are billing this family (two checkouts, opened before either paid, both ' +
+  'paid). The billing row and the plan token follow `current`; `subscription` keeps charging and ' +
+  'nothing in the app can end it. Cancel (and refund) `subscription` in the Stripe Dashboard; ' +
+  '#beanies-leavers has the family and the plan.';
 const WEBHOOK_APPLY_REMEDIATION =
   'Stripe will retry this event. Check BILLING_TABLE_NAME, the Lambda dynamodb:UpdateItem grant ' +
-  'on the billing table, and STRIPE_SECRET_KEY (the subscription is re-read from Stripe on apply).';
-
-// ── Env (read at call time) ──────────────────────────────────────────────────
-
-const env = () => ({
-  apiKey: process.env.BILLING_API_KEY || '',
-  webhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
-  billingTable: process.env.BILLING_TABLE_NAME || '',
-  registryTable: process.env.REGISTRY_TABLE_NAME || '',
-  // The registry keeps localhost families in a separate DEV table (`tableForOrigin` in the
-  // registry Lambda); checkout must look a family up where it registered.
-  registryDevTable: process.env.REGISTRY_DEV_TABLE_NAME || '',
-  // The `dev_origin` refusal protects MONEY: it fires only when this Lambda holds a LIVE key, so
-  // a localhost checkout can never take real money from the prod instance. Localhost checkouts
-  // belong to the sandbox lane (STRIPE_MODE=sandbox below).
-  // `sk_live_` or a restricted `rk_live_` (Stripe's recommended key shape for a narrow server).
-  liveKey: /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY || ''),
-  // Which Stripe account this instance is FOR: `live` (prod) or `sandbox` (the localhost lane,
-  // modules/billing `stripe_mode`). Unset means no mode guard (a self-host, or an older deploy).
-  // Terraform's precondition ties the mode to the key prefix; `modeMismatch` in the handler is
-  // the runtime twin, so a mixed-up key refuses every request instead of reaching a customer.
-  stripeMode: process.env.STRIPE_MODE || '',
-  // Path prefix the routes sit under (`/sandbox` for the sandbox lane). `routePathOf` strips it.
-  routePrefix: process.env.ROUTE_PREFIX || '',
-  coupon: process.env.STRIPE_PRE_V1_COUPON || '',
-  // Two channels, routed by kind (`webhookFor`): #beanies-joiners (the client's new-family
-  // channel) for a new subscription, #beanies-leavers for a cancellation or an end. Empty: that
-  // kind's Slack line is skipped and logged (`slack_post_skipped`); never a fallback to the other
-  // channel. The webhook is unaffected either way.
-  slackJoinersWebhookUrl: process.env.SLACK_JOINERS_WEBHOOK_URL || '',
-  slackLeaversWebhookUrl: process.env.SLACK_LEAVERS_WEBHOOK_URL || '',
-  allowedOrigins: (process.env.CORS_ORIGINS || 'https://app.beanies.family')
-    .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean),
-  // Parsed EXACTLY as the registry Lambda parses the same variable (`||`: unset OR empty means
-  // the localhost pair), so the two can never disagree on which registry table a localhost
-  // family lives in.
-  devOrigins: new Set(
-    (process.env.DEV_ORIGINS || 'http://localhost:5173,http://localhost:4173')
-      .split(',')
-      .map((o) => o.trim())
-      .filter(Boolean)
-  ),
-});
+  "on the billing table, and STRIPE_SECRET_KEY (the customer's subscriptions are re-read from " +
+  'Stripe on every sync).';
+const SIGNATURE_REMEDIATION =
+  'A request reached the webhook route without a valid Stripe-Signature. One is a probe; several ' +
+  "in a few minutes mean STRIPE_WEBHOOK_SECRET no longer matches the Dashboard endpoint's " +
+  'signing secret (rotated, or the sandbox and live secrets swapped): set ' +
+  'TF_VAR_stripe_webhook_secret and re-apply.';
+const REFRESH_REMEDIATION =
+  'POST /billing/refresh could not write the billing row. Check BILLING_TABLE_NAME and the Lambda ' +
+  'dynamodb:GetItem / UpdateItem grants on the billing table. The app falls back to its next ' +
+  'registry ask; the 6-hourly reconciler still syncs the row.';
 
 // ── HTTP plumbing ────────────────────────────────────────────────────────────
 
@@ -187,108 +243,47 @@ function parseJson(raw) {
   }
 }
 
-/** One structured JSON line. Hash only, never the family id, never a token or secret. */
-function logLine(msg, familyId, fields = {}) {
-  // eslint-disable-next-line no-console -- structured decision line, read by CloudWatch
-  console.log(JSON.stringify({ msg, family_id_hash: familyId ? hash(familyId) : null, ...fields }));
-}
-
-function logUpstream(err, familyId) {
-  console.error(
-    `${UPSTREAM_ERROR_PREFIX} action=${err.action} http_status=${err.httpStatus} stripe_code=${err.stripeCode ?? '-'}\n${UPSTREAM_REMEDIATION}`,
-    err.detail
-  );
-  logLine('billing_upstream_error', familyId, {
-    action: err.action,
-    http_status: err.httpStatus,
-    stripe_code: err.stripeCode,
-  });
-}
-
 // ── Row shaping ──────────────────────────────────────────────────────────────
-
-/** `list.full.month.usd` -> `{ cohort: null, plan, interval, currency }`; null when malformed. */
-export function parseLookupKey(lookupKey) {
-  if (typeof lookupKey !== 'string') return null;
-  const [cohort, plan, interval, currency, ...rest] = lookupKey.split('.');
-  if (rest.length || !PLANS.has(plan) || !INTERVALS.has(interval) || !CURRENCIES.has(currency))
-    return null;
-  if (cohort !== 'list' && !COHORTS.has(cohort)) return null;
-  return { cohort: cohort === 'list' ? null : cohort, plan, interval, currency };
-}
 
 export function lookupKeyFor({ cohort, plan, interval, currency }) {
   return `${cohort ?? 'list'}.${plan}.${interval}.${currency}`;
 }
 
-const idOf = (v) => (typeof v === 'string' ? v : v && typeof v === 'object' ? v.id : null);
-
-/**
- * The subscription fields this Lambda owns, from Stripe's CURRENT subscription object.
- * `current_period_end` lives on the item since `2025-03-31.basil`.
- */
-export function subscriptionAttrs(sub, now = new Date()) {
-  const item = sub?.items?.data?.[0] ?? null;
-  const parsed = parseLookupKey(item?.price?.lookup_key);
-  const periodEnd =
-    typeof item?.current_period_end === 'number'
-      ? new Date(item.current_period_end * 1000).toISOString()
-      : null;
-  return {
-    status: sub?.status ?? null,
-    plan: parsed?.plan ?? null,
-    interval: parsed?.interval ?? null,
-    currency: parsed?.currency ?? null,
-    currentPeriodEnd: periodEnd,
-    stripeCustomerId: idOf(sub?.customer),
-    stripeSubscriptionId: sub?.id ?? null,
-    // When the subscription will END: flexible billing mode sets `cancel_at` (an instant);
-    // classic sets `cancel_at_period_end` (then the end is the item's period end). Null when
-    // it renews, in which case `applySubscription` REMOVES the attribute (an undone cancel).
-    cancelAt:
-      typeof sub?.cancel_at === 'number'
-        ? new Date(sub.cancel_at * 1000).toISOString()
-        : sub?.cancel_at_period_end === true
-          ? periodEnd
-          : null,
-    updatedAt: now.toISOString(),
-  };
-}
-
-/** Attributes a webhook REMOVES when the subscription no longer carries them. */
-const CLEARABLE_SUBSCRIPTION_ATTRS = ['cancelAt', 'cancelAtPeriodEnd'];
-
-/** Retrieve the subscription from Stripe and write its current state. Throws on any failure. */
-async function applySubscription(familyId, subscriptionId, ddb) {
-  const sub = await retrieveSubscription(subscriptionId);
-  const attrs = subscriptionAttrs(sub);
-  const { send, commands } = await resolveClient(ddb);
-  const input = updateSetInput(
-    env().billingTable,
-    familyId,
-    attrs,
-    undefined,
-    CLEARABLE_SUBSCRIPTION_ATTRS
-  );
-  await send(new commands.UpdateItemCommand(input));
-  return attrs;
-}
-
 // ── Slack (#beanies-joiners, #beanies-leavers) ───────────────────────────────
 
 /**
- * Which Slack line, if any, an applied webhook earns. `previous` is the row read BEFORE the
- * apply: a cancellation posts only when `cancelAt` flips on for the SAME subscription (so a
- * redelivered event, or a changed end date, stays quiet), and not once it has already ended
- * (the `deleted` event says that). Renewals and payment-method changes post nothing.
+ * True when THIS `customer.subscription.updated` event is the one that scheduled a cancel: its
+ * `data.previous_attributes` show `cancel_at` or `cancel_at_period_end` changed, and before the
+ * change neither was set. Read from the EVENT, never the row: `refresh` and the reconciler write
+ * `cancelAt` too, so a row that already shows the cancel says nothing about whether it was
+ * announced. A changed end date, an undone cancel, or any other update while a cancel is pending
+ * answers false; a redelivery of the scheduling event answers true again (and posts again, as
+ * every kind does).
  */
-export function slackKindFor(type, attrs, previous) {
+export function cancelJustScheduled(data) {
+  const before = data?.previous_attributes;
+  if (!before || typeof before !== 'object') return false;
+  const changedAt = Object.hasOwn(before, 'cancel_at');
+  const changedAtEnd = Object.hasOwn(before, 'cancel_at_period_end');
+  if (!changedAt && !changedAtEnd) return false;
+  const wasAt = changedAt ? before.cancel_at : data.object?.cancel_at;
+  const wasAtEnd = changedAtEnd ? before.cancel_at_period_end : data.object?.cancel_at_period_end;
+  return typeof wasAt !== 'number' && wasAtEnd !== true;
+}
+
+/**
+ * Which Slack line, if any, an applied webhook earns. Called only for an event about the family's
+ * CURRENT subscription, so `attrs` (Stripe's current state, from the sync) are that
+ * subscription's. `data` is the event's `data`: a cancellation posts only for the event that
+ * scheduled it (`cancelJustScheduled`) while Stripe still has it scheduled, and not once it has
+ * already ended (the `deleted` event says that). Renewals and payment-method changes post nothing.
+ */
+export function slackKindFor(type, attrs, data) {
   if (type === 'customer.subscription.created') return 'created';
   if (type === 'customer.subscription.deleted') return 'ended';
   if (type !== 'customer.subscription.updated' || !attrs?.cancelAt) return null;
   if (TERMINAL_STATUSES.has(attrs.status)) return null;
-  const sameSub = previous?.stripeSubscriptionId === attrs.stripeSubscriptionId;
-  return sameSub && previous?.cancelAt ? null : 'cancel_scheduled';
+  return cancelJustScheduled(data) ? 'cancel_scheduled' : null;
 }
 
 /**
@@ -319,9 +314,10 @@ async function registryRowFor(familyId, cfg, ddb) {
 /**
  * Post the subscription event to Slack. NEVER throws and never fails the webhook: every miss is
  * a `slack_post_*` / `slack_detail_failed` decision line plus a console.warn. A detail read that
- * fails (registry, expanded retrieve) still posts, with less detail.
+ * fails (registry, expanded retrieve) still posts, with less detail. `extra` is passed through to
+ * `formatSubscriptionMessage` (`currentSubscriptionId` for `duplicate_subscription`).
  */
-async function notifySubscriptionSlack(kind, familyId, attrs, previous, cfg, ddb) {
+async function notifySubscriptionSlack(kind, familyId, attrs, previous, cfg, ddb, extra = {}) {
   const { channel, url } = webhookFor(kind, cfg);
   try {
     if (!url) {
@@ -354,6 +350,7 @@ async function notifySubscriptionSlack(kind, familyId, attrs, previous, cfg, ddb
       ownerEmail: registry?.ownerEmail ?? null,
       cohort: COHORTS.has(previous?.cohort) ? previous.cohort : null,
       sub,
+      ...extra,
     });
     const r = await postToSlack(url, text);
     if (r.ok) {
@@ -362,7 +359,7 @@ async function notifySubscriptionSlack(kind, familyId, attrs, previous, cfg, ddb
     }
     console.warn(
       `[billing] slack_post_failed kind=${kind} channel=${channel} reason=${r.reason} http_status=${r.httpStatus ?? '-'}\n` +
-        `Check ${WEBHOOK_VARIABLES[channel]}. Joiners and leavers are separate webhooks: SLACK_JOINERS_WEBHOOK_URL for created, SLACK_LEAVERS_WEBHOOK_URL for cancel_scheduled / ended.`
+        `Check ${WEBHOOK_VARIABLES[channel]}. Joiners and leavers are separate webhooks: SLACK_JOINERS_WEBHOOK_URL for created, SLACK_LEAVERS_WEBHOOK_URL for cancel_scheduled / ended / duplicate_subscription.`
     );
     logLine('slack_post_failed', familyId, {
       kind,
@@ -401,11 +398,28 @@ function modeMismatch(cfg) {
   return true;
 }
 
+/** The alarmed `mode_mismatch` lines. Shared by the HTTP path and the reconcile task. */
+function logModeMismatch(cfg) {
+  console.error(
+    `${MODE_MISMATCH_PREFIX}: STRIPE_MODE=${cfg.stripeMode} but STRIPE_SECRET_KEY is a ${cfg.liveKey ? 'live' : 'test'} key.\n` +
+      'STRIPE_MODE must be "live" or "sandbox" and match the key: set modules/billing `stripe_mode` (sandbox lane: the SANDBOX pair; prod: the LIVE pair) and re-apply.'
+  );
+  logLine('mode_mismatch', null, { kind: cfg.stripeMode });
+}
+
+/** The `table_unset` line. Shared by the HTTP path and the reconcile task. */
+function logTableUnset() {
+  console.error(
+    '[billing] table_unset: BILLING_TABLE_NAME is empty; wire module.billing.table_name into the Lambda env.'
+  );
+}
+
 /**
  * The sandbox lane serves localhost only. A browser on any other origin (app.beanies.family
  * included) is refused, so a production page can never open a TEST MODE checkout or portal here.
  * Not an abuse control (a script can send any Origin): the test key and the throttles bound that.
- * Returns the refusal, or null to proceed. `route` names the decision line (checkout | portal).
+ * Returns the refusal, or null to proceed. `route` names the decision line
+ * (checkout | portal | refresh).
  */
 function sandboxOriginRefusal(route, familyId, event, cfg) {
   if (cfg.stripeMode !== 'sandbox') return null;
@@ -423,6 +437,28 @@ function sandboxOriginRefusal(route, familyId, event, cfg) {
 
 // ── Route handlers ───────────────────────────────────────────────────────────
 
+/**
+ * Checkout and the portal are web only: the single payment rail is the web (project rule: no
+ * price, link or purchase surface on native), and the client gate hides both on native. This is
+ * the server's half, and THE SERVER CAN REFUSE iOS ONLY. The iOS WebView sends its own scheme,
+ * `capacitor://app.beanies.family`. The Android WebView serves the bundle under the web origin
+ * itself, `https://app.beanies.family` (`capacitor.config.ts`: `androidScheme: 'https'` and
+ * `hostname`), so nothing in the request tells Android from the web, and Android is held by the
+ * client gate alone. Both apps may call `refresh`: the iOS origin is in CORS_ORIGINS for that,
+ * and Android already matches the web origin.
+ */
+const NATIVE_ORIGIN_RE = /^capacitor:\/\//;
+
+function nativeOriginRefusal(route, familyId, event) {
+  const origin = event?.headers?.origin;
+  if (!origin || !NATIVE_ORIGIN_RE.test(origin)) return null;
+  logLine(`${route}_refused`, familyId, { reason: 'native_origin' });
+  return {
+    status: 403,
+    body: { error: 'Plans are managed on the web', code: 'native_origin' },
+  };
+}
+
 async function handleCheckout(body, event, cfg, ddb) {
   const { familyId, plan, interval, currency, theme } = body;
   if (
@@ -439,6 +475,8 @@ async function handleCheckout(body, event, cfg, ddb) {
   }
   const sandboxRefusal = sandboxOriginRefusal('checkout', familyId, event, cfg);
   if (sandboxRefusal) return sandboxRefusal;
+  const nativeRefusal = nativeOriginRefusal('checkout', familyId, event);
+  if (nativeRefusal) return nativeRefusal;
   const origin = event?.headers?.origin;
   const isDevOrigin = Boolean(origin && cfg.devOrigins.has(origin));
   if (isDevOrigin && cfg.liveKey) {
@@ -565,7 +603,111 @@ async function handleCheckout(body, event, cfg, ddb) {
   return { status: 200, body: { sessionId: session.id, clientSecret: session.client_secret } };
 }
 
-async function handleClaim(body, cfg, ddb) {
+/**
+ * THE CLAIM MUST ANSWER BEFORE API GATEWAY GIVES UP (its 30 s integration cap; this function's
+ * own timeout is 120 s, for the reconciler). A token minted and then answered after the gateway
+ * has sent the app a 504 is lost: the app keeps its session, retries, the retry answers `{}`
+ * (already claimed) and the app drops the session. So nothing best-effort may hold the answer
+ * past `claimAnswerBy`, counted from when the gateway received the request.
+ */
+const GATEWAY_LIMIT_MS = 30_000;
+const CLAIM_ANSWER_MARGIN_MS = 3_000;
+/** Kept free before `claimAnswerBy` for the mint's one conditional write. */
+const MINT_WRITE_RESERVE_MS = 1_000;
+
+function claimAnswerBy(event) {
+  const t = Number(event?.requestContext?.timeEpoch);
+  const receivedAt = Number.isFinite(t) && t > 0 ? Math.min(t, Date.now()) : Date.now();
+  return receivedAt + GATEWAY_LIMIT_MS - CLAIM_ANSWER_MARGIN_MS;
+}
+
+/** True when `promise` settles within `ms`; false when the timer wins (the promise runs on). */
+async function settlesWithin(promise, ms) {
+  let timer;
+  const expired = new Promise((resolve) => {
+    timer = setTimeout(resolve, ms, false);
+  });
+  try {
+    return await Promise.race([
+      promise.then(
+        () => true,
+        () => true
+      ),
+      expired,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * A SECOND SUBSCRIPTION STILL BILLING. Checkout refuses only a row that is already subscribed,
+ * so two parents who open it on two devices before either pays can both pay. The sync keeps the
+ * best one; the other keeps charging, and its claim is refused as `not_current` (`{}`, which the
+ * app reads as "drop this session"), or, when it claimed first, the later claim mints over it.
+ * Nothing in the app can end it, so it pages and posts the ids to #beanies-leavers.
+ *
+ * Runs AFTER the mint and never throws, so it cannot change the claim's answer: the alarmed line
+ * first (synchronous, it always lands), then the Slack posts (an expanded Stripe retrieve of up
+ * to 8 s and a post of up to 3 s each), abandoned at `answerBy`. A store failure on the mint
+ * skips this for that attempt; the app's retry of the claim reports it.
+ */
+async function reportDuplicateSubscriptions(familyId, subscriptionId, synced, cfg, ddb, answerBy) {
+  const kind = 'duplicate_subscription';
+  try {
+    const duplicates = synced.candidates.filter(
+      (other) =>
+        other?.id !== synced.picked.id &&
+        SUBSCRIBED_STATUSES.has(other?.status) &&
+        String(other.metadata?.familyId ?? '').toLowerCase() === familyId.toLowerCase()
+    );
+    if (!duplicates.length) return;
+    for (const other of duplicates) {
+      console.error(
+        `${DUPLICATE_SUBSCRIPTION_PREFIX} familyHash=${hash(familyId)} subscription=${other.id} status=${other.status} current=${synced.picked.id}\n${DUPLICATE_SUBSCRIPTION_REMEDIATION}`
+      );
+      logLine(kind, familyId, {
+        subscription_id: other.id,
+        status: other.status,
+        current_subscription_id: synced.picked.id,
+        is_session_subscription: other.id === subscriptionId,
+      });
+    }
+    const { channel } = webhookFor(kind, cfg);
+    const budgetMs = answerBy - Date.now();
+    if (budgetMs <= 0) {
+      logLine('slack_post_skipped', familyId, { kind, channel, reason: 'claim_deadline' });
+      return;
+    }
+    const posts = (async () => {
+      for (const other of duplicates) {
+        await notifySubscriptionSlack(
+          kind,
+          familyId,
+          subscriptionAttrs(other),
+          synced.previous,
+          cfg,
+          ddb,
+          {
+            currentSubscriptionId: synced.picked.id,
+          }
+        );
+      }
+    })();
+    if (!(await settlesWithin(posts, budgetMs))) {
+      console.warn(
+        `[billing] slack_post_failed kind=${kind} channel=${channel} reason=claim_deadline`
+      );
+      logLine('slack_post_failed', familyId, { kind, channel, reason: 'claim_deadline' });
+    }
+  } catch (err) {
+    console.warn('[billing] duplicate_report_failed', err);
+    logLine('duplicate_report_failed', familyId, {});
+  }
+}
+
+async function handleClaim(body, event, cfg, ddb) {
+  const answerBy = claimAnswerBy(event);
   const { familyId, sessionId, clientSecret } = body;
   if (
     !UUID_RE.test(String(familyId)) ||
@@ -622,39 +764,90 @@ async function handleClaim(body, cfg, ddb) {
     };
   }
 
-  // Land the subscription NOW rather than waiting for the webhook: the client refreshes its
-  // entitlement right after this call, and a webhook that arrives a few seconds later writes
-  // the same current state (retrieve-then-upsert converges).
-  await applySubscription(familyId, subscriptionId, ddb);
+  // Land the family's CURRENT subscription NOW rather than waiting for the webhook (the client
+  // refreshes its entitlement right after this call), through the same sync as every other
+  // writer, with the session's subscription as the hint (it supplies the customer on a first
+  // purchase, and it is always a candidate). NOT a write of whatever the session names: the app
+  // keeps a completed session on the device until its token is in the family file
+  // (`pendingClaim`), so a device can replay the checkout of a subscription the family has since
+  // cancelled and replaced, and writing that one would put `canceled` over the current row.
+  const synced = await syncFamilyFromStripe(
+    familyId,
+    { hintSubscriptionId: subscriptionId, source: 'claim' },
+    { ddb }
+  );
+  if (!synced.picked) {
+    // `no_match`: not even the session's own subscription names this family, so no sync can
+    // ever land it and a token would prove nothing. 500, never `{}`: the app keeps the session
+    // and retries, and the alarmed line pages (money was taken).
+    console.error(`${CLAIM_FAILED_PREFIX} reason=${synced.outcome}\n${CLAIM_NO_MATCH_REMEDIATION}`);
+    logLine('claim_failed', familyId, { action: 'sync', reason: synced.outcome });
+    return {
+      status: 500,
+      body: { error: 'Billing is unavailable right now', code: 'billing_store' },
+    };
+  }
 
-  // ONE atomic mint PER SUBSCRIPTION: the SET only lands when no token was claimed for this
-  // subscription yet. Two concurrent claims (a double-tapped retry, two tabs) cannot both mint;
-  // the loser gets `{}` exactly like a deliberate replay, and the token the winner's browser
-  // stored is the one on the row. A family that cancels and later subscribes again gets a fresh
-  // token for the new subscription (its old doc token stops working, which is correct).
-  const planToken = randomBytes(32).toString('base64url');
+  // ONE atomic mint PER SUBSCRIPTION, and only for the family's CURRENT one: the SET lands only
+  // when the row's subscription (just written by the sync, or by a fresher read that landed
+  // first) IS this session's, and no token was claimed for it yet. Two concurrent claims (a
+  // double-tapped retry, two tabs) cannot both mint; the loser gets `{}` exactly like a
+  // deliberate replay, and the token the winner's browser stored is the one on the row. A family
+  // that cancels and later subscribes again gets a fresh token for the new subscription (its old
+  // doc token stops working, which is correct), and a replay of the OLD checkout afterwards
+  // mints nothing: `{}` is the app's "this session can never mint; drop it" answer.
+  // THE MINT'S THREE ATTRIBUTES are also what `billing-cohort.mjs --issue-token` writes (through
+  // the same `mintPlanToken`); change one and change the other.
+  // The mint comes BEFORE the duplicate report (`reportDuplicateSubscriptions`), which is
+  // best-effort and bounded by `answerBy`; the answer is decided here and never by the report.
   const { send, commands } = await resolveClient(ddb);
+  // NEVER MINT A TOKEN THAT CANNOT BE ANSWERED. Past `answerBy` (less a reserve for the write
+  // itself), the gateway may already have sent the app a 504, and a token minted now would be
+  // lost. Defer instead: the retryable 502 keeps the app's saved session, and its next claim
+  // mints. The alarmed duplicate line still lands (no Slack post: no budget is left).
+  const lateMs = Date.now() - (answerBy - MINT_WRITE_RESERVE_MS);
+  if (lateMs >= 0) {
+    console.warn(
+      `[billing] claim_deferred reason=claim_deadline late_ms=${lateMs}\nStripe was slow enough that the claim's answer could miss API Gateway's 30 s, so nothing was minted. The app keeps its saved session and its next claim mints; act only if this repeats for one family (then check Stripe latency in billing_upstream_error lines).`
+    );
+    logLine('claim_deferred', familyId, { reason: 'claim_deadline', late_ms: lateMs });
+    await reportDuplicateSubscriptions(familyId, subscriptionId, synced, cfg, ddb, 0);
+    return { status: 502, body: BILLING_UPSTREAM_BODY };
+  }
+  const { planToken, planTokenHash } = mintPlanToken();
+  let answer;
   try {
     const input = updateSetInput(
       cfg.billingTable,
       familyId,
       {
-        planTokenHash: hash(planToken),
+        planTokenHash,
         tokenClaimedAt: new Date().toISOString(),
         claimedSubscriptionId: subscriptionId,
       },
-      'attribute_not_exists(tokenClaimedAt) OR #claimedSubscriptionId <> :claimedSubscriptionId'
+      '#stripeSubscriptionId = :claimedSubscriptionId AND ' +
+        '(attribute_not_exists(tokenClaimedAt) OR #claimedSubscriptionId <> :claimedSubscriptionId)'
     );
+    input.ExpressionAttributeNames['#stripeSubscriptionId'] = 'stripeSubscriptionId';
+    input.ReturnValuesOnConditionCheckFailure = 'ALL_OLD';
     await send(new commands.UpdateItemCommand(input));
+    logLine('claim_ok', familyId, { detail: 'token_issued' });
+    answer = { status: 200, body: { planToken } };
   } catch (err) {
-    if (err?.name === 'ConditionalCheckFailedException') {
+    if (err?.name !== 'ConditionalCheckFailedException') throw err;
+    const old = unmarshall(err.Item);
+    if (old?.stripeSubscriptionId !== subscriptionId) {
+      logLine('claim_refused', familyId, {
+        reason: 'not_current',
+        status: old?.status ?? null,
+      });
+    } else {
       logLine('claim_ok', familyId, { detail: 'already_claimed' });
-      return { status: 200, body: {} };
     }
-    throw err;
+    answer = { status: 200, body: {} };
   }
-  logLine('claim_ok', familyId, { detail: 'token_issued' });
-  return { status: 200, body: { planToken } };
+  await reportDuplicateSubscriptions(familyId, subscriptionId, synced, cfg, ddb, answerBy);
+  return answer;
 }
 
 async function handlePortal(body, event, cfg, ddb) {
@@ -668,6 +861,8 @@ async function handlePortal(body, event, cfg, ddb) {
   }
   const sandboxRefusal = sandboxOriginRefusal('portal', familyId, event, cfg);
   if (sandboxRefusal) return sandboxRefusal;
+  const nativeRefusal = nativeOriginRefusal('portal', familyId, event);
+  if (nativeRefusal) return nativeRefusal;
   const billing = await getRow(cfg.billingTable, familyId, ddb);
   const tokenOk =
     typeof billing?.planTokenHash === 'string' && safeEqual(hash(planToken), billing.planTokenHash);
@@ -690,17 +885,232 @@ async function handlePortal(body, event, cfg, ddb) {
   return { status: 200, body: { url: portal.url } };
 }
 
+// ── Refresh ──────────────────────────────────────────────────────────────────
+
+/**
+ * `POST /billing/refresh { familyId, planToken? }`: sync this family from Stripe NOW (a parent who
+ * has just paid on another device, a lost webhook). Never mints a row: no row answers
+ * `{ changed: false, reason: 'no_row' }` with no write (`UpdateItem` upserts, so a write here would
+ * create a row for any UUID; the reconciler's 48-hour pass owns a first purchase with no row).
+ * At most once per family per `REFRESH_THROTTLE_MS` (a conditional write on `refreshedAt`).
+ *
+ * `planToken` (optional) is the app's device copy of the plan token: the answer carries
+ * `tokenOk` (constant-time compare against `planTokenHash`), so a stale copy is never restored
+ * into the family file. The throttle applies BEFORE the compare, so it cannot be used to guess.
+ * With a `planToken`, a failed sync (Stripe or the store) still answers 200
+ * `{ changed: false, tokenOk, syncFailed: true }`; without one it is 502 / 500 as before.
+ */
+async function handleRefresh(body, event, cfg, ddb) {
+  const { familyId, planToken } = body;
+  const tokenGiven = planToken !== undefined;
+  if (
+    !UUID_RE.test(String(familyId)) ||
+    (tokenGiven && (typeof planToken !== 'string' || !PLAN_TOKEN_RE.test(planToken)))
+  ) {
+    return { status: 400, body: { error: 'Invalid request', code: 'invalid_request' } };
+  }
+  const sandboxRefusal = sandboxOriginRefusal('refresh', familyId, event, cfg);
+  if (sandboxRefusal) return sandboxRefusal;
+
+  const failed = (stage, err, fields = {}) => {
+    console.error(`[billing] refresh_failed stage=${stage}\n${REFRESH_REMEDIATION}`, err);
+    logLine('refresh_failed', familyId, { stage, ...fields });
+    return {
+      status: 500,
+      body: { error: 'Could not refresh the plan right now', code: 'refresh_failed' },
+    };
+  };
+
+  let row;
+  try {
+    row = await getRow(cfg.billingTable, familyId, ddb);
+  } catch (err) {
+    return failed('read', err);
+  }
+  if (!row) {
+    logLine('refresh_no_row', familyId);
+    return { status: 200, body: { changed: false, reason: 'no_row' } };
+  }
+
+  const nowMs = Date.now();
+  try {
+    const { send, commands } = await resolveClient(ddb);
+    await send(
+      new commands.UpdateItemCommand({
+        TableName: cfg.billingTable,
+        Key: marshalKey({ familyId }),
+        UpdateExpression: 'SET #refreshedAt = :refreshedAt',
+        ConditionExpression:
+          'attribute_exists(#familyId) AND (attribute_not_exists(#refreshedAt) OR #refreshedAt < :cutoff)',
+        ExpressionAttributeNames: { '#refreshedAt': 'refreshedAt', '#familyId': 'familyId' },
+        ExpressionAttributeValues: {
+          ':refreshedAt': { S: new Date(nowMs).toISOString() },
+          ':cutoff': { S: new Date(nowMs - REFRESH_THROTTLE_MS).toISOString() },
+        },
+      })
+    );
+  } catch (err) {
+    if (err?.name === 'ConditionalCheckFailedException') {
+      logLine('refresh_throttled', familyId);
+      return { status: 200, body: { throttled: true } };
+    }
+    return failed('throttle', err);
+  }
+
+  const tokenOk = tokenGiven
+    ? typeof row.planTokenHash === 'string' && safeEqual(hash(planToken), row.planTokenHash)
+    : undefined;
+  let result;
+  try {
+    result = await syncFamilyFromStripe(familyId, { source: 'refresh' }, { ddb });
+  } catch (err) {
+    const upstream = err instanceof BillingUpstreamError;
+    if (!tokenGiven) {
+      // A Stripe failure is the outer catch's typed 502 `billing_upstream`, as on every route.
+      if (upstream) throw err;
+      return failed('sync', err);
+    }
+    // The device-copy check read only the row, so a failed sync still answers it: the app stops
+    // its recovery on any failed check, and a Stripe outage must not hold back a token recovery
+    // that needs no Stripe. The failure is logged exactly as without a token (the alarmed
+    // upstream line included); the row was not written (the write is the sync's last step).
+    if (upstream) {
+      logUpstream(err, familyId);
+      logLine('refresh_failed', familyId, { stage: 'sync', token_ok: tokenOk });
+    } else {
+      failed('sync', err, { token_ok: tokenOk });
+    }
+    return { status: 200, body: { changed: false, tokenOk, syncFailed: true } };
+  }
+  logLine('refresh_ok', familyId, {
+    changed: result.changed,
+    outcome: result.outcome,
+    ...(tokenGiven ? { token_ok: tokenOk } : {}),
+  });
+  return {
+    status: 200,
+    body: tokenGiven ? { changed: result.changed, tokenOk } : { changed: result.changed },
+  };
+}
+
+// ── Webhook ──────────────────────────────────────────────────────────────────
+
+/**
+ * The family a Charge or a Dispute belongs to, found through its customer's subscriptions (the
+ * object carries no family, and the table has no index by customer). A Dispute carries its
+ * charge's id but no customer, so its charge is read first. NEVER throws: a failed lookup still
+ * notifies, with whatever Stripe ids are known.
+ */
+async function resolveChargeFamily(type, object) {
+  const dispute = type === 'charge.dispute.created';
+  const chargeId = dispute ? idOf(object?.charge) : (object?.id ?? null);
+  let customerId = idOf(object?.customer);
+  try {
+    if (!customerId && dispute && chargeId)
+      customerId = idOf((await retrieveCharge(chargeId))?.customer);
+    if (!customerId) {
+      return { customerId: null, chargeId, familyId: null, resolution: 'family_unresolved' };
+    }
+    const page = await listSubscriptions({ customerId });
+    const familyId =
+      (Array.isArray(page?.data) ? page.data : [])
+        .map((s) => s?.metadata?.familyId)
+        .find((id) => UUID_RE.test(String(id))) ?? null;
+    return {
+      customerId,
+      chargeId,
+      familyId,
+      resolution: familyId ? 'resolved' : 'family_unresolved',
+    };
+  } catch (err) {
+    const upstream = err instanceof BillingUpstreamError;
+    console.warn(
+      `[billing] webhook_notify_lookup_failed kind=${type} action=${upstream ? err.action : 'unknown'}\nThe notice still posts, with the Stripe ids instead of the family.`,
+      err?.message ?? err
+    );
+    logLine('webhook_notify_lookup_failed', null, {
+      kind: type,
+      action: upstream ? err.action : 'unknown',
+      http_status: upstream ? err.httpStatus : null,
+    });
+    return { customerId, chargeId, familyId: null, resolution: 'lookup_failed' };
+  }
+}
+
+/**
+ * A refund or a dispute: no state change, one notice to #beanies-leavers. The notice is this
+ * event's ONLY effect, so an attempted post that fails answers 500 and Stripe redelivers (a
+ * duplicate notice is harmless; a lost refund or dispute notice is not). An unset leavers URL
+ * (the sandbox lane has no Slack by design) is a logged skip and a 200.
+ */
+async function handleNotifyOnly(type, object, cfg, ddb) {
+  const who = await resolveChargeFamily(type, object);
+  const fields = { kind: type, reason: who.resolution };
+  if (!cfg.slackLeaversWebhookUrl) {
+    logLine('slack_post_skipped', who.familyId, {
+      kind: type,
+      channel: 'leavers',
+      reason: 'no_url',
+    });
+    logLine('webhook_notified', who.familyId, { ...fields, posted: false });
+    return { status: 200, body: { ok: true, notified: false } };
+  }
+  let registry = null;
+  if (who.familyId) {
+    try {
+      registry = await registryRowFor(who.familyId, cfg, ddb);
+    } catch (err) {
+      console.warn('[billing] slack_detail_failed what=registry', err?.message ?? err);
+      logLine('slack_detail_failed', who.familyId, {
+        kind: type,
+        detail: 'registry',
+        action: 'ddb_get',
+        http_status: null,
+      });
+    }
+  }
+  const text = formatChargeNotice(type, object, {
+    familyId: who.familyId,
+    familyName: registry?.familyName ?? null,
+    ownerEmail: registry?.ownerEmail ?? null,
+    customerId: who.customerId,
+    chargeId: who.chargeId,
+    resolution: who.resolution,
+  });
+  const r = await postToSlack(cfg.slackLeaversWebhookUrl, text);
+  if (!r.ok) {
+    console.warn(
+      `[billing] slack_post_failed kind=${type} channel=leavers reason=${r.reason} http_status=${r.httpStatus ?? '-'}\n` +
+        `This notice is the event's only effect, so the webhook answers 500 and Stripe redelivers it. Check ${WEBHOOK_VARIABLES.leavers}.`
+    );
+    logLine('slack_post_failed', who.familyId, {
+      kind: type,
+      channel: 'leavers',
+      reason: r.reason,
+      http_status: r.httpStatus ?? null,
+    });
+    return { status: 500, body: { error: 'Could not post the notice', code: 'notify_failed' } };
+  }
+  logLine('slack_posted', who.familyId, { kind: type, channel: 'leavers' });
+  logLine('webhook_notified', who.familyId, { ...fields, posted: true });
+  return { status: 200, body: { ok: true, notified: true } };
+}
+
 async function handleWebhook(event, cfg, ddb) {
   const raw = rawBodyOf(event);
   const header = event?.headers?.['stripe-signature'];
   if (!cfg.webhookSecret) {
     console.error(
-      '[billing] webhook_secret_unset: STRIPE_WEBHOOK_SECRET is empty; set TF_VAR_stripe_webhook_secret from the Dashboard endpoint and re-apply.'
+      `${WEBHOOK_SECRET_UNSET_PREFIX}: STRIPE_WEBHOOK_SECRET is empty; set TF_VAR_stripe_webhook_secret from the Dashboard endpoint and re-apply.`
     );
+    logLine('webhook_secret_unset', null);
     return { status: 500, body: { error: 'Webhook not configured', code: 'webhook_secret_unset' } };
   }
   const verdict = verifyStripeSignature({ header, rawBody: raw, secret: cfg.webhookSecret });
   if (!verdict.ok) {
+    console.warn(
+      `${WEBHOOK_SIGNATURE_FAILED_PREFIX} reason=${verdict.reason}\n${SIGNATURE_REMEDIATION}`
+    );
     logLine('webhook_signature_failed', null, { reason: verdict.reason });
     return { status: 400, body: { error: 'Bad signature', code: 'bad_signature' } };
   }
@@ -708,6 +1118,7 @@ async function handleWebhook(event, cfg, ddb) {
   const type = evt?.type;
   const object = evt?.data?.object;
   logLine('webhook_received', object?.metadata?.familyId, { kind: type ?? 'unknown' });
+  if (NOTIFY_ONLY_EVENTS.has(type)) return handleNotifyOnly(type, object, cfg, ddb);
   if (!WEBHOOK_EVENTS.has(type)) {
     logLine('webhook_ignored', null, { reason: 'unknown_type', kind: type ?? 'unknown' });
     return { status: 200, body: { ignored: 'unknown_type' } };
@@ -717,23 +1128,16 @@ async function handleWebhook(event, cfg, ddb) {
     logLine('webhook_ignored', null, { reason: 'no_family_id', kind: type });
     return { status: 200, body: { ignored: 'no_family_id' } };
   }
-  let attrs;
-  let current;
+  const subscriptionId = typeof object?.id === 'string' ? object.id : undefined;
+  let result;
   try {
-    // "Retrieve-then-upsert converges" holds PER SUBSCRIPTION. A retried event for an OLD
-    // subscription (cancelled, then the family re-subscribed) must not overwrite the current
-    // one's row with `canceled`; it is acknowledged and ignored.
-    current = await getRow(cfg.billingTable, familyId, ddb);
-    if (current?.stripeSubscriptionId && current.stripeSubscriptionId !== object.id) {
-      const old = await retrieveSubscription(object.id);
-      if (TERMINAL_STATUSES.has(old?.status)) {
-        logLine('webhook_ignored', familyId, { reason: 'superseded_subscription', kind: type });
-        return { status: 200, body: { ignored: 'superseded_subscription' } };
-      }
-    }
-    // The event's snapshot is deliberately ignored: applySubscription re-reads the subscription.
-    attrs = await applySubscription(familyId, object.id, ddb);
-    logLine('webhook_applied', familyId, { kind: type, status: attrs.status, plan: attrs.plan });
+    // The event is a HINT that this family's subscriptions changed. Its snapshot is ignored: the
+    // sync lists the customer's subscriptions in Stripe and writes the best one's current state.
+    result = await syncFamilyFromStripe(
+      familyId,
+      { hintSubscriptionId: subscriptionId, source: 'webhook' },
+      { ddb }
+    );
   } catch (err) {
     // 500 so Stripe retries (up to three days live). The alarmed prefix pages once.
     console.error(`${WEBHOOK_APPLY_FAILED_PREFIX} kind=${type}\n${WEBHOOK_APPLY_REMEDIATION}`, err);
@@ -743,24 +1147,85 @@ async function handleWebhook(event, cfg, ddb) {
     });
     return { status: 500, body: { error: 'Could not apply event', code: 'apply_failed' } };
   }
-  // AFTER the apply's try: the row is written, and nothing on the Slack path can turn that into a
-  // 500 (Stripe would retry, and the retry would post again).
-  const slackKind = slackKindFor(type, attrs, current);
-  if (slackKind) await notifySubscriptionSlack(slackKind, familyId, attrs, current, cfg, ddb);
+  // The Slack line speaks for THIS event's subscription, so it posts only when that subscription
+  // is the family's current one (the sync's pick). A `deleted` event for an old subscription
+  // would otherwise post "ended" for a family whose row was just written as active
+  // (`slackKindFor` keys on the type). Whether THIS write won the ordering race does not matter:
+  // a `created` routinely loses it to the claim and the post-claim refresh, which read Stripe
+  // after this sync began and write first, and nothing else announces a new subscriber. A
+  // duplicate delivery of one event posts again, as before the sync existed (`cancel_scheduled`
+  // included: it keys on the event's `previous_attributes`, because refresh and the reconciler
+  // also write `cancelAt`, so the row cannot say whether the cancel was announced).
+  const current = Boolean(subscriptionId) && result.picked?.id === subscriptionId;
+  logLine('webhook_applied', familyId, {
+    kind: type,
+    status: result.attrs?.status ?? null,
+    plan: result.attrs?.plan ?? null,
+    // The write's: `superseded` here is a write that lost the ordering race (not an error).
+    outcome: result.outcome,
+    // The event's: true when it is about a subscription that is not the family's current one.
+    superseded: !current,
+  });
+  if (!current) return { status: 200, body: { ok: true, superseded: true } };
+  // AFTER the sync's try: the row is written (by this sync or a fresher read), and nothing on the
+  // Slack path can turn that into a 500 (Stripe would retry, and the retry would post again).
+  const slackKind = slackKindFor(type, result.attrs, evt.data);
+  if (slackKind) {
+    await notifySubscriptionSlack(slackKind, familyId, result.attrs, result.previous, cfg, ddb);
+  }
   return { status: 200, body: { ok: true } };
+}
+
+// ── Reconcile task ───────────────────────────────────────────────────────────
+
+/**
+ * `{ task: 'reconcile' }` from the EventBridge rule. Behind the same configuration guards as the
+ * HTTP routes (each logs its line and returns); never throws. `context` is read ONLY for the time
+ * budget and is never passed on as a dependency (see `handler`).
+ */
+async function runReconcileTask(cfg, context, ddb) {
+  if (modeMismatch(cfg)) {
+    logModeMismatch(cfg);
+    return { ok: false, code: 'mode_mismatch' };
+  }
+  if (!cfg.billingTable) {
+    logTableUnset();
+    return { ok: false, code: 'table_unset' };
+  }
+  const remaining =
+    typeof context?.getRemainingTimeInMillis === 'function'
+      ? context.getRemainingTimeInMillis()
+      : null;
+  const deadlineAt = Number.isFinite(remaining) ? Date.now() + remaining : Infinity;
+  try {
+    return await reconcileAll({ ddb, deadlineAt });
+  } catch (err) {
+    // `reconcileAll` never throws by contract; this is the belt to its braces.
+    console.error(
+      `${RECONCILE_FAILED_PREFIX} stage=run\nThe sweep threw past its own guards; read the stack below.`,
+      err
+    );
+    logLine('reconcile_failed', null, { stage: 'run' });
+    return { ok: false, code: 'reconcile_failed' };
+  }
 }
 
 // ── Entry ────────────────────────────────────────────────────────────────────
 
 /**
- * @param {object} event  HTTP API v2 proxy event. The SECOND Lambda argument is the runtime
- * `context`, never a dependency: tests inject DynamoDB through `__setDdbClientForTests` only.
- * (An earlier draft took an injected client here, and the runtime's context object was
- * resolved as the client in prod: `commands` undefined on the first real request.)
+ * @param {object} event  HTTP API v2 proxy event, or `{ task: 'reconcile' }` from EventBridge.
+ * @param {object} [context]  The runtime context, used ONLY for `getRemainingTimeInMillis()` on
+ *   the reconcile task. NEVER a dependency: tests inject DynamoDB through
+ *   `__setDdbClientForTests` only. (An earlier draft took an injected client here, and the
+ *   runtime's context object was resolved as the client in prod: `commands` undefined on the
+ *   first real request.)
  */
-export async function handler(event) {
+export async function handler(event, context) {
   const ddb = undefined;
   const cfg = env();
+  // Before the HTTP method check (an EventBridge event has none and would get a 405).
+  if (event?.task === 'reconcile') return runReconcileTask(cfg, context, ddb);
+
   const respond = (status, body) => response(status, body, event, cfg.allowedOrigins);
   const method = event?.requestContext?.http?.method;
   const path = routePathOf(event, cfg.routePrefix);
@@ -770,11 +1235,7 @@ export async function handler(event) {
   if (modeMismatch(cfg)) {
     // Every route, the webhook included: a 500 makes Stripe retry, so no event is lost while the
     // key is put right. Terraform's precondition should make this unreachable through a deploy.
-    console.error(
-      `[billing] mode_mismatch: STRIPE_MODE=${cfg.stripeMode} but STRIPE_SECRET_KEY is a ${cfg.liveKey ? 'live' : 'test'} key.\n` +
-        'STRIPE_MODE must be "live" or "sandbox" and match the key: set modules/billing `stripe_mode` (sandbox lane: the SANDBOX pair; prod: the LIVE pair) and re-apply.'
-    );
-    logLine('mode_mismatch', null, { kind: cfg.stripeMode });
+    logModeMismatch(cfg);
     return respond(500, { error: 'Billing is misconfigured', code: 'mode_mismatch' });
   }
 
@@ -783,13 +1244,11 @@ export async function handler(event) {
     return respond(r.status, r.body);
   }
 
-  // Soft API key on the three client routes, failing closed when unset (ai-extract's shape).
+  // Soft API key on the client routes, failing closed when unset (ai-extract's shape).
   const key = event?.headers?.['x-api-key'];
   if (!cfg.apiKey || key !== cfg.apiKey) return respond(401, { error: 'Unauthorized' });
   if (!cfg.billingTable) {
-    console.error(
-      '[billing] table_unset: BILLING_TABLE_NAME is empty; wire module.billing.table_name into the Lambda env.'
-    );
+    logTableUnset();
     return respond(500, { error: 'Billing not configured', code: 'table_unset' });
   }
 
@@ -799,17 +1258,18 @@ export async function handler(event) {
   try {
     let r;
     if (path === ROUTES.checkout) r = await handleCheckout(body, event, cfg, ddb);
-    else if (path === ROUTES.claim) r = await handleClaim(body, cfg, ddb);
+    else if (path === ROUTES.claim) r = await handleClaim(body, event, cfg, ddb);
     else if (path === ROUTES.portal) r = await handlePortal(body, event, cfg, ddb);
+    else if (path === ROUTES.refresh) r = await handleRefresh(body, event, cfg, ddb);
     else return respond(404, { error: 'Not found' });
     return respond(r.status, r.body);
   } catch (err) {
     if (err instanceof BillingUpstreamError) {
       logUpstream(err, body.familyId);
-      return respond(502, { error: 'Stripe could not be reached', code: 'billing_upstream' });
+      return respond(502, BILLING_UPSTREAM_BODY);
     }
     if (path === ROUTES.claim) {
-      console.error(`[billing] claim_failed\n${CLAIM_REMEDIATION}`, err);
+      console.error(`${CLAIM_FAILED_PREFIX}\n${CLAIM_REMEDIATION}`, err);
       logLine('claim_failed', body.familyId, { action: 'ddb' });
     } else {
       console.error(

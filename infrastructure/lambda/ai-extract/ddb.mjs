@@ -90,6 +90,12 @@ export const usageKey = (familyId, dayIso) => ({
 export const grantKey = (familyId, id) => ({ pk: `c#${hash(familyId)}#${id}` });
 
 /**
+ * Document pass (WP3, `documentPass.mjs`): also in the RATE table, for the same reason as a grant.
+ * `docId` is validated as 64 lowercase hex before it reaches here, so the key is bounded.
+ */
+export const passKey = (familyId, docId) => ({ pk: `pass#${hash(familyId)}#${docId}` });
+
+/**
  * The counters on a usage item.
  *
  * `charged` is what an allowance is spent against. `corrected` is OUR cost, not the family's —
@@ -99,8 +105,22 @@ export const grantKey = (familyId, id) => ({ pk: `c#${hash(familyId)}#${id}` });
  * reading `n` would bill families for our miscategorisations and our free features, which is the
  * opposite of the promise. A further counter is a new attribute here, never a second item shape:
  * the sort key is the day, and a second shape under the same `pk` breaks the metrics scan-and-sum.
+ *
+ * `pass` (WP3) is a statement page read under a document pass (`documentPass.mjs`): the statement's
+ * one bean was already counted on `n` by the read that opened the pass, so these pages are our cost.
+ *
+ * `basic` (WP3, R3.23) is NOT a separate read. It is written BESIDE `n` on every charged read made
+ * while the family is on the basic tier, so basic's monthly count can sum only reads made on basic
+ * (a family that buys basic mid-month starts at "0 of 1 used"). Never add `b` to `n`: it is a
+ * subset of `n`, and summing both would bill a basic read twice.
  */
-export const USAGE_ATTRS = Object.freeze({ charged: 'n', corrected: 'c', freeTask: 'f' });
+export const USAGE_ATTRS = Object.freeze({
+  charged: 'n',
+  corrected: 'c',
+  freeTask: 'f',
+  pass: 'p',
+  basic: 'b',
+});
 
 /**
  * Convenience default for `pull_ai_usage.mjs` ONLY — terraform owns the real name and hands it
@@ -139,7 +159,7 @@ export const marshalKey = (key) =>
  * it, and there is no cheap "only if new" for the sibling attribute. Rewriting the same value is
  * harmless and keeps the reap guaranteed.
  */
-export async function countOne(send, commands, table, key, { max, ttl, attr = 'n' } = {}) {
+export async function countOne(send, commands, table, key, { max, ttl, attr = 'n', also } = {}) {
   const { UpdateItemCommand } = commands;
   // `#n` via ExpressionAttributeNames rather than a bare name. DynamoDB's reserved-word list is
   // long and easy to be wrong about, and being wrong here fails EVERY request with a
@@ -148,16 +168,25 @@ export async function countOne(send, commands, table, key, { max, ttl, attr = 'n
   // question. This matters more now than it did: `c` and `n` are both short and both counters.
   const values = { ':one': { N: '1' }, ':ttl': { N: String(ttl) } };
   if (max !== undefined) values[':max'] = { N: String(max) };
+  // `also` (WP3, R3.23): a second counter incremented in the SAME atomic write, so the basic-tier
+  // attribute can never disagree with `n` by one lost write. Absent, the expression is exactly
+  // what it always was, so the limiter and every existing count are byte-identical.
+  const names = { '#n': attr };
+  let add = '#n :one';
+  if (also) {
+    names['#also'] = also;
+    add += ', #also :one';
+  }
 
   await send(
     new UpdateItemCommand({
       TableName: table,
       Key: marshalKey(key),
-      UpdateExpression: 'ADD #n :one SET expires_at = :ttl',
+      UpdateExpression: `ADD ${add} SET expires_at = :ttl`,
       ...(max !== undefined
         ? { ConditionExpression: 'attribute_not_exists(#n) OR #n < :max' }
         : {}),
-      ExpressionAttributeNames: { '#n': attr },
+      ExpressionAttributeNames: names,
       ExpressionAttributeValues: values,
     })
   );

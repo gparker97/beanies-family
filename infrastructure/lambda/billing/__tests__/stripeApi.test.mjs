@@ -5,6 +5,8 @@ import {
   encodeForm,
   stripeRequest,
   findPriceByLookupKey,
+  listSubscriptions,
+  retrieveCharge,
   BillingUpstreamError,
   STRIPE_API_VERSION,
   __resetPriceCacheForTests,
@@ -165,5 +167,43 @@ describe('stripeRequest', () => {
       'price_1'
     );
     assert.equal(n, 3, 'a hit is cached');
+  });
+});
+
+describe('listSubscriptions and retrieveCharge', () => {
+  beforeEach(() => {
+    process.env.STRIPE_SECRET_KEY = 'sk_test_x';
+  });
+  afterEach(() => {
+    delete process.env.STRIPE_SECRET_KEY;
+  });
+  const recorder = () => {
+    const urls = [];
+    return { urls, fetchImpl: async (url) => (urls.push(url), ok({ data: [], has_more: false })) };
+  };
+
+  it('lists ALL statuses, 100 a page, by customer or by creation, and pages with starting_after', async () => {
+    const r = recorder();
+    await listSubscriptions({ customerId: 'cus_1' }, r);
+    await listSubscriptions({ createdGte: 1_765_000_000, startingAfter: 'sub_9' }, r);
+    const [byCustomer, recent] = r.urls.map((u) => new URL(u));
+    assert.equal(byCustomer.pathname, '/v1/subscriptions');
+    assert.equal(byCustomer.searchParams.get('status'), 'all', 'cancelled ones too');
+    assert.equal(byCustomer.searchParams.get('limit'), '100');
+    assert.equal(byCustomer.searchParams.get('customer'), 'cus_1');
+    assert.equal(byCustomer.searchParams.get('created[gte]'), null);
+    assert.equal(recent.searchParams.get('customer'), null);
+    assert.equal(recent.searchParams.get('created[gte]'), '1765000000');
+    assert.equal(recent.searchParams.get('starting_after'), 'sub_9');
+  });
+
+  it('retrieves a charge by id, and names its action on failure', async () => {
+    const r = recorder();
+    await retrieveCharge('ch_1', r);
+    assert.equal(new URL(r.urls[0]).pathname, '/v1/charges/ch_1');
+    await assert.rejects(
+      retrieveCharge('ch_1', { fetchImpl: async () => fail(404, { message: 'No such charge' }) }),
+      (e) => e instanceof BillingUpstreamError && e.action === 'retrieve_charge'
+    );
   });
 });

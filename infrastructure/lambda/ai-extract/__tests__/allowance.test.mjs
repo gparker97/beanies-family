@@ -16,9 +16,12 @@ import assert from 'node:assert/strict';
 import {
   ALLOWANCE_CONFIG_ERROR_PREFIX,
   ALLOWANCE_STORE_ERROR_PREFIX,
+  ENFORCE_FAMILIES_ENV,
   FULL_PER_DAY_FALLBACK,
   allowanceRefusalBody,
   checkAllowance,
+  enforcedFor,
+  familyIdSet,
   planAllowance,
   publicLimits,
   readAllowance,
@@ -35,6 +38,9 @@ const BILLING = 'beanies-billing-test';
 const USAGE = 'beanies-usage-test';
 /** The Terraform-fed Full allowance the tier tests run under (#120). Not the fallback. */
 const FULL_PER_DAY_ENV = '25';
+/** Canary family ids (R8.43) must be UUIDs, so these cases use real-shaped ones. */
+const CANARY_FAMILY = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const OTHER_FAMILY = '99999999-8888-4777-8666-555555555555';
 
 class GetItemCommand {
   constructor(input) {
@@ -51,9 +57,19 @@ class QueryCommand {
 
 /**
  * A stub over both tables. `billing` is the row (or null), `day` is today's `n`, `month` the
- * per-day `n` values the month Query returns. `calls` is a closure, not `this.calls`: the module
+ * per-day items the month Query returns: a number is that day's `b` (a charged read made on
+ * basic, R3.23); an object `{ n, b }` sets either counter, so a day of trial reads (`n` only) can
+ * be told apart from a day of basic reads. `calls` is a closure, not `this.calls`: the module
  * destructures `{ send }` and calls it detached (see rateLimit.test.mjs).
  */
+const monthItem = (day) => {
+  const { n, b } = typeof day === 'number' ? { b: day } : day;
+  return {
+    ...(n === undefined ? {} : { n: { N: String(n) } }),
+    ...(b === undefined ? {} : { b: { N: String(b) } }),
+  };
+};
+
 function stub({ billing = null, day = 0, month = [], throws = null } = {}) {
   const calls = [];
   return {
@@ -72,7 +88,7 @@ function stub({ billing = null, day = 0, month = [], throws = null } = {}) {
         if (cmd.kind === 'get') {
           return Promise.resolve(day ? { Item: { n: { N: String(day) } } } : {});
         }
-        return Promise.resolve({ Items: month.map((n) => ({ n: { N: String(n) } })) });
+        return Promise.resolve({ Items: month.map(monthItem) });
       },
     },
   };
@@ -91,6 +107,7 @@ describe('allowance', () => {
     process.env.USAGE_TABLE = USAGE;
     process.env.AI_FULL_ALLOWANCE_PER_DAY = FULL_PER_DAY_ENV;
     delete process.env.AI_ALLOWANCE_ENFORCE;
+    delete process.env.AI_ALLOWANCE_ENFORCE_FAMILIES;
     lines = [];
     errors = [];
     console.log = (...a) => lines.push(a.map(String).join(' '));
@@ -104,6 +121,7 @@ describe('allowance', () => {
     delete process.env.USAGE_TABLE;
     delete process.env.AI_FULL_ALLOWANCE_PER_DAY;
     delete process.env.AI_ALLOWANCE_ENFORCE;
+    delete process.env.AI_ALLOWANCE_ENFORCE_FAMILIES;
   });
 
   const json = (msg) => lines.map((l) => JSON.parse(l)).filter((l) => l.msg === msg);
@@ -176,6 +194,36 @@ describe('allowance', () => {
       assert.equal(q.input.ExpressionAttributeValues[':month'].S, 'd#2026-09');
       assert.equal(q.input.ExpressionAttributeValues[':pk'].S, `f#${hash(FAMILY)}`);
       assert.match(q.input.KeyConditionExpression, /begins_with/);
+    });
+
+    it('basic sums `b`, not `n`: trial reads earlier in the month do not count (R3.23)', async () => {
+      // A family that read on the trial on the 3rd and bought basic on the 20th: the 3rd carries
+      // `n` only. Summing `n` showed them "0 of 1 left" for the bean they had just bought.
+      const s = stub({ billing: BASIC_ROW, month: [{ n: 1 }, { n: 1 }] });
+      const v = await checkAllowance({
+        familyId: FAMILY,
+        planToken: TOKEN,
+        now: NOW,
+        ddb: s.ddb,
+        enforce: true,
+      });
+      assert.equal(v.used, 0);
+      assert.equal(v.allowed, true);
+      const q = s.calls.find((c) => c.kind === 'query');
+      assert.equal(q.input.ProjectionExpression, '#b');
+      assert.equal(q.input.ExpressionAttributeNames['#b'], 'b');
+      assert.ok(!('#n' in q.input.ExpressionAttributeNames), 'the month never reads `n`');
+
+      const bought = stub({ billing: BASIC_ROW, month: [{ n: 1 }, { n: 1, b: 1 }] });
+      const after = await checkAllowance({
+        familyId: FAMILY,
+        planToken: TOKEN,
+        now: NOW,
+        ddb: bought.ddb,
+        enforce: true,
+      });
+      assert.equal(after.used, 1, 'the basic read made after buying is the one that counts');
+      assert.equal(after.allowed, false);
     });
 
     it('reads the billing row and today together; queries the month only for basic', async () => {
@@ -272,6 +320,60 @@ describe('allowance', () => {
       assert.equal(json('allowance_denied').length, 1);
     });
 
+    describe('the per-family enforcement canary (R8.43)', () => {
+      const over = (familyId) => checkAllowance({ familyId, now: NOW, ddb: stub({ day: 1 }).ddb });
+
+      it('a listed family is REFUSED over its limit while the fleet stays in dry run', async () => {
+        process.env.AI_ALLOWANCE_ENFORCE_FAMILIES = `${OTHER_FAMILY},${CANARY_FAMILY}`;
+        const v = await over(CANARY_FAMILY);
+        assert.equal(v.allowed, false);
+        assert.equal(v.enforced, true);
+        const [checked] = json('allowance_checked');
+        assert.equal(checked.canary, true);
+        assert.equal(checked.enforced, true);
+        assert.equal(json('allowance_denied').length, 1);
+      });
+
+      it('a family NOT on the list keeps the fleet answer, and logs canary: false', async () => {
+        process.env.AI_ALLOWANCE_ENFORCE_FAMILIES = CANARY_FAMILY;
+        const v = await over(OTHER_FAMILY);
+        assert.equal(v.allowed, true);
+        assert.equal(v.enforced, false);
+        const [checked] = json('allowance_checked');
+        assert.equal(checked.canary, false);
+        assert.equal(json('allowance_would_deny').length, 1);
+      });
+
+      it('matches an upper-case family id in the request against the lowercase list', async () => {
+        process.env.AI_ALLOWANCE_ENFORCE_FAMILIES = CANARY_FAMILY;
+        const v = await over(CANARY_FAMILY.toUpperCase());
+        assert.equal(v.allowed, false);
+      });
+
+      it('the fleet switch still enforces for everyone, listed or not', async () => {
+        process.env.AI_ALLOWANCE_ENFORCE = 'true';
+        process.env.AI_ALLOWANCE_ENFORCE_FAMILIES = CANARY_FAMILY;
+        assert.equal((await over(OTHER_FAMILY)).allowed, false);
+        assert.equal((await over(CANARY_FAMILY)).allowed, false);
+        assert.deepEqual(
+          json('allowance_checked').map((l) => l.canary),
+          [false, true]
+        );
+      });
+
+      it('an explicit `enforce` overrides the canary (the test seam)', async () => {
+        process.env.AI_ALLOWANCE_ENFORCE_FAMILIES = CANARY_FAMILY;
+        const v = await checkAllowance({
+          familyId: CANARY_FAMILY,
+          now: NOW,
+          ddb: stub({ day: 1 }).ddb,
+          enforce: false,
+        });
+        assert.equal(v.allowed, true);
+        assert.equal(json('allowance_checked')[0].canary, true);
+      });
+    });
+
     it('under the limit logs allowance_checked only, never a deny line', async () => {
       await checkAllowance({
         familyId: FAMILY,
@@ -341,10 +443,27 @@ describe('allowance', () => {
           limit: 1,
           used: 4,
           resetsAt: '2026-10-01T00:00:00.000Z',
+          enforced: false,
         },
       });
       assert.equal(json('allowance_read').length, 1);
+      assert.equal(json('allowance_read')[0].enforced, false);
       assert.equal(json('allowance_checked').length, 0, 'a read is not a decision');
+    });
+
+    it('`enforced` is the answer checkAllowance would act on: fleet switch or canary (R3.19)', async () => {
+      const read = async (familyId) =>
+        (await readAllowance({ familyId, now: NOW, ddb: stub({ day: 0 }).ddb })).usage.enforced;
+
+      assert.equal(await read(CANARY_FAMILY), false, 'dry run, not listed');
+      process.env.AI_ALLOWANCE_ENFORCE_FAMILIES = CANARY_FAMILY;
+      assert.equal(await read(CANARY_FAMILY), true, 'listed');
+      assert.equal(await read(OTHER_FAMILY), false, 'a family not on the list');
+      delete process.env.AI_ALLOWANCE_ENFORCE_FAMILIES;
+      process.env.AI_ALLOWANCE_ENFORCE = 'true';
+      assert.equal(await read(OTHER_FAMILY), true, 'the fleet switch');
+      process.env.AI_ALLOWANCE_ENFORCE = 'TRUE';
+      assert.equal(await read(OTHER_FAMILY), false, 'only the exact string');
     });
 
     it('classifies what it cannot answer', async () => {
@@ -383,6 +502,85 @@ describe('allowance', () => {
         tier: 'trial',
       }
     );
+  });
+});
+
+describe('familyIdSet: the canary list parser, the registry table (R8.43)', () => {
+  // ⚠️ The SAME table as `registry/index.test.mjs` "scalarWritesFamily (#124 per-family canary)",
+  // because `familyIdSet` here is a copy of the registry's (separate zips). A divergence between
+  // the two is exactly the drift this table exists to catch.
+  const ENV = ENFORCE_FAMILIES_ENV;
+  const original = { error: console.error, log: console.log };
+  let errors;
+
+  beforeEach(() => {
+    delete process.env[ENV];
+    errors = [];
+    console.error = (...a) => errors.push(a.map(String).join(' '));
+    console.log = () => {};
+  });
+  afterEach(() => {
+    console.error = original.error;
+    console.log = original.log;
+    delete process.env[ENV];
+    delete process.env.AI_ALLOWANCE_ENFORCE;
+  });
+
+  it('names the env var Terraform feeds', () => {
+    assert.equal(ENV, 'AI_ALLOWANCE_ENFORCE_FAMILIES');
+  });
+
+  it('serves true for a listed family and false for any other', () => {
+    process.env[ENV] = `${OTHER_FAMILY},${CANARY_FAMILY}`;
+    assert.deepEqual([...familyIdSet(ENV)], [OTHER_FAMILY, CANARY_FAMILY]);
+    assert.equal(enforcedFor(CANARY_FAMILY), true);
+    process.env[ENV] = OTHER_FAMILY;
+    assert.equal(enforcedFor(CANARY_FAMILY), false);
+  });
+
+  it('matches an upper-case family id in the request against the lowercase list', () => {
+    process.env[ENV] = CANARY_FAMILY;
+    assert.equal(enforcedFor(CANARY_FAMILY.toUpperCase()), true);
+  });
+
+  it('trims, lowercases and keeps valid entries; drops and logs a malformed one', () => {
+    process.env[ENV] = ` not-a-uuid , ${CANARY_FAMILY.toUpperCase()} ,,`;
+    assert.deepEqual([...familyIdSet(ENV)], [CANARY_FAMILY]);
+    const dropped = errors.filter((l) => l.includes(ENV));
+    assert.equal(dropped.length, 1);
+    assert.match(dropped[0], /not-a-uuid/);
+    assert.ok(dropped[0].startsWith('[ai-extract] '));
+  });
+
+  it('a malformed entry matches nothing, even a family whose id it resembles', () => {
+    process.env[ENV] = `${CANARY_FAMILY}x`;
+    assert.equal(enforcedFor(CANARY_FAMILY), false);
+  });
+
+  it('serves false for every family when the env is unset or empty, and logs nothing', () => {
+    assert.equal(enforcedFor(CANARY_FAMILY), false);
+    process.env[ENV] = '';
+    assert.equal(enforcedFor(CANARY_FAMILY), false);
+    assert.equal(errors.length, 0);
+  });
+
+  it('the fleet flag is unaffected by the list, in both directions', () => {
+    process.env[ENV] = OTHER_FAMILY;
+    process.env.AI_ALLOWANCE_ENFORCE = 'true';
+    assert.equal(enforcedFor(CANARY_FAMILY), true);
+    process.env.AI_ALLOWANCE_ENFORCE = 'false';
+    process.env[ENV] = CANARY_FAMILY;
+    assert.equal(enforcedFor(CANARY_FAMILY), true);
+    assert.equal(enforcedFor(OTHER_FAMILY), false);
+  });
+
+  it('parses once per raw value: a dropped entry is logged once, not on every request', () => {
+    process.env[ENV] = 'typo-entry';
+    for (let i = 0; i < 5; i++) enforcedFor(CANARY_FAMILY);
+    assert.equal(errors.length, 1);
+    process.env[ENV] = 'another-typo';
+    enforcedFor(CANARY_FAMILY);
+    assert.equal(errors.length, 2, 'a changed value is re-parsed without a reset hook');
   });
 });
 

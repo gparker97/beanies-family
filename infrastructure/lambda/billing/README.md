@@ -5,13 +5,18 @@ The one place beanies.family talks to Stripe. Zero-dependency Node on `nodejs20.
 | Route (POST)                | Auth              | Does                                                         |
 | --------------------------- | ----------------- | ------------------------------------------------------------ |
 | `/billing/checkout-session` | `x-api-key`       | Picks the Price by `lookup_key` + cohort, creates an Embedded Checkout session |
-| `/billing/claim`            | `x-api-key`       | Verifies the completed session, lands the subscription, mints the plan token ONCE |
+| `/billing/claim`            | `x-api-key`       | Verifies the completed session, syncs the family from Stripe (the session's subscription as the hint), mints the plan token ONCE and only when that subscription is the family's current one; `{}` otherwise (a replayed old checkout, or a second subscription still billing). Any second subscription of the family still billing beside the current one logs the alarmed `[billing] duplicate_subscription` line and posts the ids to #beanies-leavers, after the mint and only while the claim can still answer inside API Gateway's 30 s (`slack_post_skipped` / `slack_post_failed` `reason=claim_deadline` otherwise) |
 | `/billing/portal-session`   | `x-api-key` + plan token in the body | Creates a Customer Portal session |
-| `/billing/webhook`          | `Stripe-Signature` only | Re-reads the subscription and writes its current state |
+| `/billing/webhook`          | `Stripe-Signature` only | Syncs the family from Stripe (lists the customer's subscriptions, picks one) and writes its current state; `charge.refunded` / `charge.dispute.created` only post a #beanies-leavers line |
+| `/billing/refresh`          | `x-api-key`       | Syncs this family from Stripe now (15 s throttle, never creates a row); `{ changed }`, `{ throttled: true }` or `{ changed: false, reason: 'no_row' }`, plus `tokenOk` when a `planToken` is sent; with a `planToken`, a failed sync still answers `{ changed: false, tokenOk, syncFailed: true }` (the token check needs no Stripe) |
 
-Files: `index.mjs` (routing, handlers), `stripeApi.mjs` (REST client, pinned `STRIPE_API_VERSION`), `webhookSignature.mjs` (HMAC + `safeEqual`), `ddb.mjs` (`UpdateItem SET` discipline), `alarms.mjs` (prefixes pinned to the Terraform by test), `slack.mjs` (the subscription Slack lines: `formatSubscriptionMessage`, `postToSlack`).
+A lost plan token has no route: ops runs `scripts/billing-cohort.mjs --issue-token <familyId> --apply`, which mints it exactly as the claim does (`ddb.mjs` `mintPlanToken`, the same three attributes) and prints a link for the paying owner; the app confirms it with `/billing/refresh` (`tokenOk`). Runbook: `docs/runbooks/pricing-launch.md`.
 
-Slack routing is by kind (`index.mjs` `webhookFor`): `created` posts to #beanies-joiners (`SLACK_JOINERS_WEBHOOK_URL`); `cancel_scheduled` and `ended` post to #beanies-leavers (`SLACK_LEAVERS_WEBHOOK_URL`). An unset URL skips that kind's line (`slack_post_skipped reason=no_url`) and never falls back to the other channel; `slack_posted` / `slack_post_failed` / `slack_post_skipped` carry `channel: 'joiners' | 'leavers'`. `slackEscape`, `familyIdentity`, `postToSlack`, `PLAN_LABELS` and `SLACK_TIMEOUT_MS` have a verbatim twin in `../registry/slack.mjs`, pinned by `../registry/slackTwinDrift.test.mjs`; change both together.
+The same Lambda also runs the reconciler when invoked by EventBridge with `{ "task": "reconcile" }`: it syncs every row that has a Stripe customer, then the subscriptions created in the last 48 hours, and ends with the `[billing] reconcile_done` heartbeat.
+
+Files: `index.mjs` (routing, handlers), `subscription.mjs` (the one subscription writer `writeSubscription`, ordered by `syncReadAt`), `reconcile.mjs` (`pickSubscription`, `syncFamilyFromStripe`, `reconcileAll`), `stripeApi.mjs` (REST client, pinned `STRIPE_API_VERSION`), `webhookSignature.mjs` (HMAC + `safeEqual`), `ddb.mjs` (`UpdateItem SET` discipline), `alarms.mjs` (prefixes pinned to the Terraform by test), `slack.mjs` (the subscription Slack lines and the refund/dispute notice: `formatSubscriptionMessage`, `formatChargeNotice`, `postToSlack`).
+
+Slack routing is by kind (`index.mjs` `webhookFor`): `created` posts to #beanies-joiners (`SLACK_JOINERS_WEBHOOK_URL`); `cancel_scheduled`, `ended` and `duplicate_subscription` post to #beanies-leavers (`SLACK_LEAVERS_WEBHOOK_URL`). `cancel_scheduled` is decided from the event's `data.previous_attributes` (the update that scheduled the cancel), not from the row, which refresh and the reconciler also write. An unset URL skips that kind's line (`slack_post_skipped reason=no_url`) and never falls back to the other channel; `slack_posted` / `slack_post_failed` / `slack_post_skipped` carry `channel: 'joiners' | 'leavers'`. `slackEscape`, `familyIdentity`, `postToSlack`, `PLAN_LABELS` and `SLACK_TIMEOUT_MS` have a verbatim twin in `../registry/slack.mjs`, pinned by `../registry/slackTwinDrift.test.mjs`; change both together.
 
 ```bash
 npm run test:lambda      # node:test, mocked fetch + DynamoDB
@@ -22,7 +27,7 @@ npm run test:lambda      # node:test, mocked fetch + DynamoDB
 Prod holds the LIVE key pair and refuses localhost origins (`dev_origin`). Sandbox testing goes to
 a second instance of this Lambda, `module.billing_sandbox` (added 2026-10-20):
 
-- routes `POST /sandbox/billing/{checkout-session,claim,portal-session,webhook}` on the same API
+- routes `POST /sandbox/billing/{checkout-session,claim,portal-session,webhook,refresh}` on the same API
   (`ROUTE_PREFIX=/sandbox`; `routePathOf` strips it, so routing is identical);
 - the SANDBOX key pair only, with `STRIPE_MODE=sandbox`. Terraform's precondition refuses a live key
   for it, and the handler's `mode_mismatch` guard refuses every request if one slips through;

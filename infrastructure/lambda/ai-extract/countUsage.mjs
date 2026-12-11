@@ -38,6 +38,14 @@ const COUNT_FAILED_REMEDIATION =
   'The read succeeded and was NOT counted. Check the USAGE_TABLE table, the Lambda ' +
   'dynamodb:UpdateItem permission, and the USAGE_TABLE env var in modules/ai-extract/main.tf.';
 
+/**
+ * The basic-tier twin of a charged count (R3.23), or none. Only a CHARGED read on basic: a
+ * correction, a free task and a pass-covered page spend no bean on any tier.
+ */
+function basicAlso(attr, tier) {
+  return attr === USAGE_ATTRS.charged && tier === 'basic' ? USAGE_ATTRS.basic : undefined;
+}
+
 /** UTC day. The finest grain the pricing page sells; week and month are range queries. */
 export function dayIso(now = Date.now()) {
   return new Date(now).toISOString().slice(0, 10);
@@ -58,6 +66,12 @@ export function dayIso(now = Date.now()) {
  *                                  (#116). Only `charged` is billed: `corrected` and `freeTask`
  *                                  are recorded for our own cost and never summed into the
  *                                  billed total an allowance is spent against.
+ * @param {string=}  args.tier      The allowance tier the pre-check resolved for this read, when it
+ *                                  ran (WP3, R3.23). A CHARGED read on `basic` also increments
+ *                                  `USAGE_ATTRS.basic` in the same write, so basic's month sums only
+ *                                  reads made on basic. Absent (no pre-check, or the store failed
+ *                                  open) writes `n` alone: that read is missing from basic's month,
+ *                                  which errs toward the family, never toward a double charge.
  * @param {number=}  args.now       Epoch ms. Injectable so tests need no clock control.
  * @param {object=}  args.ddb       `{ send, commands }` stub — same seam as `checkLimits`.
  * @returns {Promise<boolean>} true iff a row was written. The grant writer keys off this: an
@@ -66,6 +80,7 @@ export function dayIso(now = Date.now()) {
 export async function countUsage({
   familyId,
   attr = USAGE_ATTRS.charged,
+  tier,
   now = Date.now(),
   ddb,
 } = {}) {
@@ -94,6 +109,7 @@ export async function countUsage({
     await countOne(send, commands, table, usageKey(familyId, dayIso(now)), {
       ttl: Math.floor(now / 1000) + USAGE_TTL_SECONDS,
       attr,
+      also: basicAlso(attr, tier),
     });
     return true;
   } catch (err) {

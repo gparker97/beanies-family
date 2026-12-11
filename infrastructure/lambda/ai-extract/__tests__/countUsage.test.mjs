@@ -118,6 +118,51 @@ describe('countUsage', () => {
       assert.notEqual(USAGE_ATTRS.corrected, USAGE_ATTRS.charged);
     });
 
+    it('a CHARGED read on basic also increments `b`, in the same atomic write (R3.23)', async () => {
+      process.env.USAGE_TABLE = 'usage-table';
+      const { sent, ddb } = stub();
+
+      await countUsage({ familyId: FAMILY, tier: 'basic', now: NOW, ddb });
+
+      assert.equal(sent.length, 1, 'one write, so `b` can never disagree with `n`');
+      const { input } = sent[0];
+      assert.equal(input.UpdateExpression, 'ADD #n :one, #also :one SET expires_at = :ttl');
+      assert.equal(input.ExpressionAttributeNames['#n'], USAGE_ATTRS.charged);
+      assert.equal(input.ExpressionAttributeNames['#also'], USAGE_ATTRS.basic);
+      assert.equal(USAGE_ATTRS.basic, 'b');
+    });
+
+    it('`b` is written ONLY for a charged read on basic', async () => {
+      process.env.USAGE_TABLE = 'usage-table';
+      for (const [attr, tier] of [
+        [USAGE_ATTRS.charged, 'trial'],
+        [USAGE_ATTRS.charged, 'full'],
+        [USAGE_ATTRS.charged, undefined],
+        [USAGE_ATTRS.corrected, 'basic'],
+        [USAGE_ATTRS.freeTask, 'basic'],
+        [USAGE_ATTRS.pass, 'basic'],
+      ]) {
+        const { sent, ddb } = stub();
+        await countUsage({ familyId: FAMILY, attr, tier, now: NOW, ddb });
+        const { input } = sent[0];
+        assert.equal(
+          input.UpdateExpression,
+          'ADD #n :one SET expires_at = :ttl',
+          `${attr}/${tier}`
+        );
+        assert.deepEqual(input.ExpressionAttributeNames, { '#n': attr }, `${attr}/${tier}`);
+      }
+    });
+
+    it('a pass-covered statement page is counted on `p`', async () => {
+      process.env.USAGE_TABLE = 'usage-table';
+      const { sent, ddb } = stub();
+
+      await countUsage({ familyId: FAMILY, attr: USAGE_ATTRS.pass, now: NOW, ddb });
+
+      assert.equal(sent[0].input.ExpressionAttributeNames['#n'], 'p');
+    });
+
     it('writes a TTL far beyond an hourly window — this is billing evidence', async () => {
       process.env.USAGE_TABLE = 'usage-table';
       const { sent, ddb } = stub();

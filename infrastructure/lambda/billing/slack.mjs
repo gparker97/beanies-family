@@ -2,6 +2,7 @@
  * Slack lines for subscription events (#95): a new subscription (#beanies-joiners, beside the
  * client's "Family pod created!" line), and a cancellation being scheduled or a subscription
  * ending (#beanies-leavers, since 2026-10-23). The routing by kind is `index.mjs` `webhookFor`.
+ * Refunds and disputes (`formatChargeNotice`, since 2026-12-11) also post to #beanies-leavers.
  *
  * ⚠️ `SLACK_TIMEOUT_MS`, `PLAN_LABELS`, `slackEscape`, `familyIdentity` and `postToSlack` have a
  * verbatim TWIN in `../registry/slack.mjs` (every Lambda is its own zip), pinned by
@@ -27,7 +28,12 @@ export const SLACK_SUBSCRIPTION_EXPAND = Object.freeze([
   'discounts.promotion_code',
 ]);
 
-export const SLACK_KINDS = new Set(['created', 'cancel_scheduled', 'ended']);
+export const SLACK_KINDS = new Set([
+  'created',
+  'cancel_scheduled',
+  'ended',
+  'duplicate_subscription',
+]);
 
 export const PLAN_LABELS = { basic: 'beanies basic', full: 'magic beans' };
 const INTERVAL_LABELS = { month: 'monthly', year: 'yearly' };
@@ -133,19 +139,24 @@ function trialLine(attrs, sub, now) {
 /**
  * One Slack mrkdwn message for a subscription event.
  *
- * @param {'created'|'cancel_scheduled'|'ended'} kind
- * @param {object} attrs   `subscriptionAttrs()` of the subscription just applied
- * @param {object} extras  `{ familyId, familyName?, ownerEmail?, cohort?, sub?, now? }`; `sub` is
- *   the subscription retrieved with `SLACK_SUBSCRIPTION_EXPAND`, or null when that read failed.
+ * @param {'created'|'cancel_scheduled'|'ended'|'duplicate_subscription'} kind
+ * @param {object} attrs   `subscriptionAttrs()` of the subscription just applied (for
+ *   `duplicate_subscription`, of the SECOND subscription, the one that is not current)
+ * @param {object} extras  `{ familyId, familyName?, ownerEmail?, cohort?, sub?, now?,
+ *   currentSubscriptionId? }`; `sub` is the subscription retrieved with
+ *   `SLACK_SUBSCRIPTION_EXPAND`, or null when that read failed.
  */
 export function formatSubscriptionMessage(kind, attrs, extras = {}) {
   const { sub = null, cohort = null, now = new Date() } = extras;
+  const duplicate = kind === 'duplicate_subscription';
   const headline =
     kind === 'created'
       ? ':tada: *New subscription*'
       : kind === 'cancel_scheduled'
         ? `:wave: *Subscription cancelled, ends ${isoDay(attrs?.cancelAt) ?? 'unknown'}*`
-        : ':no_entry: *Subscription ended*';
+        : duplicate
+          ? ':warning: *Second subscription still billing this family*'
+          : ':no_entry: *Subscription ended*';
   const plan = PLAN_LABELS[attrs?.plan] ?? 'unknown plan';
   const interval = INTERVAL_LABELS[attrs?.interval] ?? 'unknown interval';
   const periodEnd = isoDay(attrs?.currentPeriodEnd) ?? 'unknown';
@@ -155,7 +166,7 @@ export function formatSubscriptionMessage(kind, attrs, extras = {}) {
     `*Plan:* ${plan} · ${interval}`,
     `*${kind === 'created' ? 'Charged' : 'Last charged'}:* ${chargeLine(sub)}`,
     `*Discount:* ${discountLine(sub)}`,
-    kind === 'created'
+    kind === 'created' || duplicate
       ? `*Renews on:* ${periodEnd}`
       : kind === 'cancel_scheduled'
         ? `*Paid through:* ${periodEnd}`
@@ -163,10 +174,50 @@ export function formatSubscriptionMessage(kind, attrs, extras = {}) {
     `*Cohort:* ${slackEscape(cohort ?? 'list')}`,
     `*Trial:* ${trialLine(attrs, sub, now)}`,
   ];
+  if (duplicate) {
+    lines.push(
+      `*Stripe:* second \`${slackEscape(attrs?.stripeSubscriptionId ?? 'unknown')}\` (${slackEscape(attrs?.status ?? 'unknown')}) · current \`${slackEscape(extras.currentSubscriptionId ?? 'unknown')}\``,
+      '*Next:* two checkouts both paid. Cancel (and refund) the second one in the Stripe Dashboard; the family keeps the current plan.'
+    );
+  }
   // A created subscription that is not yet paying (incomplete, past_due) must not read as money in.
   if (kind === 'created' && attrs?.status && !['active', 'trialing'].includes(attrs.status))
     lines.push(`*Status:* ${slackEscape(attrs.status)}`);
   return lines.join('\n');
+}
+
+/**
+ * One Slack mrkdwn message for a refund (`charge.refunded`, the object is a Charge) or a dispute
+ * (`charge.dispute.created`, the object is a Dispute). Posted to #beanies-leavers so greg can
+ * cancel the subscription: in Stripe, neither ends it. The Stripe ids are always shown (they are
+ * what greg needs in the Dashboard), and they are the only identity when the family is unknown.
+ *
+ * @param {'charge.refunded'|'charge.dispute.created'} type
+ * @param {object} object  the event's `data.object`
+ * @param {object} extras  `{ familyId?, familyName?, ownerEmail?, customerId?, chargeId?,
+ *   resolution: 'resolved'|'family_unresolved'|'lookup_failed' }`
+ */
+export function formatChargeNotice(type, object, extras = {}) {
+  const dispute = type === 'charge.dispute.created';
+  const { familyId = null, customerId = null, chargeId = null, resolution } = extras;
+  const minor = dispute ? object?.amount : object?.amount_refunded;
+  const amount = formatMoney(minor, object?.currency) ?? 'unknown';
+  const family = familyId
+    ? familyIdentity(extras)
+    : resolution === 'lookup_failed'
+      ? 'unknown (the Stripe lookup failed)'
+      : 'unknown (no subscription on this customer names a family)';
+  return [
+    dispute ? ':rotating_light: *Payment disputed*' : ':money_with_wings: *Payment refunded*',
+    `*Family:* ${family}`,
+    dispute
+      ? `*Disputed:* ${amount} · reason ${slackEscape(object?.reason ?? 'unknown')}`
+      : `*Refunded:* ${amount}${object?.refunded === false ? ' (partial)' : ''}`,
+    `*Stripe:* customer \`${slackEscape(customerId ?? 'unknown')}\` · charge \`${slackEscape(chargeId ?? 'unknown')}\``,
+    dispute
+      ? '*Next:* respond in the Stripe Dashboard. A dispute does not end the subscription: cancel it there if the family should lose the plan.'
+      : '*Next:* a refund does not end the subscription. Cancel it in the Stripe Dashboard if the family should lose the plan.',
+  ].join('\n');
 }
 
 /**

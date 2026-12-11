@@ -34,8 +34,14 @@
  * simultaneous reads at `limit - 1` can both pass and overrun by one. Accepted: the hourly rate
  * limiter bounds it, and closing it needs a reservation write per read.
  *
- * Only `n` (USAGE_ATTRS.charged) is summed. `c` (a correction we gave away) and `f` (a free task)
- * are our cost, never the family's; summing the row would bill families for our mistakes.
+ * Only charged reads are summed: `n` (USAGE_ATTRS.charged) for the per-day tiers, and `b`
+ * (USAGE_ATTRS.basic, written beside `n` on a charged read made on basic) for basic's month, so a
+ * family that buys basic mid-month starts at "0 of 1 used" (R3.23). `c` (a correction we gave
+ * away), `f` (a free task) and `p` (a statement page under a document pass) are our cost, never
+ * the family's; summing the row would bill families for our mistakes.
+ *
+ * ⚠️ BASIC'S COUNT RESTARTED AT THE DEPLOY THAT ADDED `b`. Reads earlier that month sit under `n`
+ * only, so a basic family may get one extra bean in the deploy month. Accepted in the plan.
  *
  * ── Contract (the same as `rateLimit.mjs` `checkLimits`) ───────────────────────────────
  *
@@ -47,6 +53,11 @@
  *
  * DRY-RUN BY DEFAULT. `AI_ALLOWANCE_ENFORCE` must be exactly `'true'` to refuse. Otherwise a read
  * over the limit logs `allowance_would_deny` and goes through: that line is the soak signal.
+ *
+ * THE CANARY (R8.43). `AI_ALLOWANCE_ENFORCE_FAMILIES`, a comma-separated list of family ids, forces
+ * enforcement for the listed families only, so one test family can be truly capped on prod while
+ * the fleet stays in dry run. It is permanent (the only way to test enforcement on one family), not
+ * soak scaffolding. See `familyIdSet` below.
  */
 
 import { timingSafeEqual } from 'node:crypto';
@@ -168,6 +179,66 @@ export const SUBSCRIBED_STATUSES = Object.freeze(new Set(['active', 'trialing', 
 
 /** The body discriminator for the usage read on the shared POST route (no new API path). */
 export const ALLOWANCE_PROTOCOL = 'allowance';
+
+/** The canary env var (R8.43). Terraform `ai_allowance_enforce_families` feeds it. */
+export const ENFORCE_FAMILIES_ENV = 'AI_ALLOWANCE_ENFORCE_FAMILIES';
+
+/** The registry's `UUID_RE` (`registry/owner.mjs`), case-insensitive. A Lambda is its own zip. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A comma-separated env var of family ids: each entry trimmed, checked with `UUID_RE` and
+ * lowercased. An entry that is not a UUID is dropped and logged, so a typo can never match a
+ * family; Terraform's validation on the variable is the first layer.
+ *
+ * ⚠️ A COPY of the registry's `familyIdSet` (`registry/index.mjs`), with the same behaviour and the
+ * same test table, because every Lambda is its own zip. Change both or neither. The one difference
+ * is the log prefix (`[ai-extract]`).
+ */
+export function familyIdSet(name) {
+  const ids = new Set();
+  for (const raw of (process.env[name] || '').split(',')) {
+    const id = raw.trim();
+    if (id === '') continue;
+    if (UUID_RE.test(id)) ids.add(id.toLowerCase());
+    else {
+      console.error(
+        `[ai-extract] ${name}: dropped an entry that is not a UUID (${JSON.stringify(id.slice(0, 64))}); no family matches it.`
+      );
+    }
+  }
+  return ids;
+}
+
+/**
+ * The parsed canary list, memoised on the RAW env value. The registry parses once at cold start;
+ * this Lambda reads its env at call time (the `tables()` / `enforce` convention, so `node --test`
+ * can vary it in one process). Memoising on the raw string gives both: a dropped entry logs once
+ * per cold start in production, and a test that changes the env is re-parsed without a reset hook.
+ */
+let canaryRaw = Symbol('not-yet-parsed');
+let canaryIds = new Set();
+function canaryFamilies() {
+  const raw = process.env[ENFORCE_FAMILIES_ENV];
+  if (raw !== canaryRaw) {
+    canaryRaw = raw;
+    canaryIds = familyIdSet(ENFORCE_FAMILIES_ENV);
+  }
+  return canaryIds;
+}
+
+/** Is this family on the enforcement canary list? Case-insensitive, like the registry. */
+function isCanaryFamily(familyId) {
+  return typeof familyId === 'string' && canaryFamilies().has(familyId.toLowerCase());
+}
+
+/**
+ * Is the allowance enforced for this family? The fleet switch (exactly `'true'`) OR the canary.
+ * Read at call time, like `tables()`, so a flip is one apply and no release.
+ */
+export function enforcedFor(familyId) {
+  return process.env.AI_ALLOWANCE_ENFORCE === 'true' || isCanaryFamily(familyId);
+}
 
 /**
  * ⚠️ The exact prefix the CloudWatch metric filter matches (`allowance_store_unavailable` in
@@ -316,6 +387,11 @@ async function computeUsage({ familyId, planToken, now, ddb, table }) {
     // Only the basic tier pays for this Query. A month is at most 31 day items of one counter
     // each, far below a 1 MB page, but the loop costs nothing and means a page boundary can never
     // silently undercount.
+    //
+    // ⚠️ `b`, NOT `n` (R3.23). `b` is written beside `n` only on a charged read made while the
+    // family was on basic (`countUsage`), so trial reads earlier in the month do not count against
+    // the one basic bean the family just bought. Summing `n` here showed "0 of 1 left" to a family
+    // that bought basic after a trial read the same month.
     used = 0;
     let startKey;
     let pages = 0;
@@ -324,18 +400,18 @@ async function computeUsage({ familyId, planToken, now, ddb, table }) {
         new QueryCommand({
           TableName: table.usage,
           KeyConditionExpression: '#pk = :pk AND begins_with(#sk, :month)',
-          ExpressionAttributeNames: { '#pk': 'pk', '#sk': 'sk', '#n': USAGE_ATTRS.charged },
+          ExpressionAttributeNames: { '#pk': 'pk', '#sk': 'sk', '#b': USAGE_ATTRS.basic },
           ExpressionAttributeValues: {
             ':pk': { S: key.pk },
             // `d#YYYY-MM`: the UTC calendar month of today's UTC day.
             ':month': { S: `d#${today.slice(0, 7)}` },
           },
-          ProjectionExpression: '#n',
+          ProjectionExpression: '#b',
           ConsistentRead: true,
           ...(startKey ? { ExclusiveStartKey: startKey } : {}),
         })
       );
-      for (const item of page?.Items ?? []) used += asCount(item?.[USAGE_ATTRS.charged]);
+      for (const item of page?.Items ?? []) used += asCount(item?.[USAGE_ATTRS.basic]);
       startKey = page?.LastEvaluatedKey;
       pages += 1;
     } while (startKey && pages < 10);
@@ -347,9 +423,10 @@ async function computeUsage({ familyId, planToken, now, ddb, table }) {
 /**
  * One structured JSON line, the registry's `entitlement_computed` shape. Hash only, never the id.
  * A family-less line (`familyId` undefined: config, public limits) carries no `family_id_hash`
- * rather than the sha256 of the string "undefined".
+ * rather than the sha256 of the string "undefined". Exported for `documentPass.mjs`, so the pass
+ * lines share this one shape rather than a second spelling of it.
  */
-function logLine(msg, familyId, fields) {
+export function logLine(msg, familyId, fields) {
   const family = familyId === undefined ? {} : { family_id_hash: hash(familyId) };
   // eslint-disable-next-line no-console -- structured success-path decision line, read by CloudWatch
   console.log(JSON.stringify({ msg, ...family, ...fields }));
@@ -402,18 +479,13 @@ function usableFamilyId(familyId) {
  * @param {string=}  args.familyId  Raw id from the request. Hashed before it touches a usage key or
  *                                  a log line; used raw only as the billing table's key.
  * @param {string=}  args.planToken The family's plan token, when the client holds one.
- * @param {boolean=} args.enforce   Refuse over the limit. Defaults to `AI_ALLOWANCE_ENFORCE ===
- *                                  'true'`, read at call time.
+ * @param {boolean=} args.enforce   Refuse over the limit. Defaults to `enforcedFor(familyId)`: the
+ *                                  fleet switch (`AI_ALLOWANCE_ENFORCE === 'true'`) or the canary
+ *                                  list, read at call time. A boolean here overrides both (tests).
  * @param {number=}  args.now       Epoch ms, injectable.
  * @param {object=}  args.ddb       `{ send, commands }` stub, the `checkLimits` seam.
  */
-export async function checkAllowance({
-  familyId,
-  planToken,
-  enforce = process.env.AI_ALLOWANCE_ENFORCE === 'true',
-  now = Date.now(),
-  ddb,
-} = {}) {
+export async function checkAllowance({ familyId, planToken, enforce, now = Date.now(), ddb } = {}) {
   const table = tables();
   if (!table.billing || !table.usage) return { allowed: true };
 
@@ -421,6 +493,9 @@ export async function checkAllowance({
   // it too, and says so loudly under COUNT_SKIPPED_PREFIX, which is the alarm for this case).
   const family = usableFamilyId(familyId);
   if (!family) return { allowed: true };
+
+  const canary = isCanaryFamily(family);
+  const enforced = typeof enforce === 'boolean' ? enforce : enforcedFor(family);
 
   let usage;
   try {
@@ -435,7 +510,7 @@ export async function checkAllowance({
   }
 
   const over = usage.used >= usage.limit;
-  const allowed = !over || !enforce;
+  const allowed = !over || !enforced;
   const numbers = {
     tier: usage.tier,
     period: usage.period,
@@ -443,18 +518,25 @@ export async function checkAllowance({
     limit: usage.limit,
   };
 
-  if (over) logLine(enforce ? 'allowance_denied' : 'allowance_would_deny', family, numbers);
+  if (over) logLine(enforced ? 'allowance_denied' : 'allowance_would_deny', family, numbers);
   // The success-path line, on EVERY decision, so the deny and would-deny RATES are measurable.
-  logLine('allowance_checked', family, { ...numbers, allowed, enforced: enforce });
+  // `canary` (R8.43): whether the family is on the enforcement canary list, so a canary refusal is
+  // told apart from a fleet one in CloudWatch.
+  logLine('allowance_checked', family, { ...numbers, allowed, enforced, canary });
 
-  return { allowed, ...usage, enforced: enforce };
+  return { allowed, ...usage, enforced };
 }
 
 /**
  * The usage read behind `protocol: 'allowance'`. Never refuses anything: it is a read, so the
  * client can show "N of M left". NEVER THROWS; returns a discriminated result.
  *
- * @returns {Promise<{ ok: true, usage: { used, limit, period, resetsAt, tier } }
+ * `enforced` (WP3, R3.19) tells the client's pre-flight whether a refusal would be real: `true`
+ * refuses up front, `false` only logs `preflight_would_refuse`. Canary-aware, the same answer
+ * `checkAllowance` would act on for this family. An older Lambda omits it, and the client reads a
+ * missing field as `false`.
+ *
+ * @returns {Promise<{ ok: true, usage: { used, limit, period, resetsAt, tier, enforced } }
  *   | { ok: false, reason: 'no_family' | 'unconfigured' | 'store_error' }>}
  */
 export async function readAllowance({ familyId, planToken, now = Date.now(), ddb } = {}) {
@@ -464,13 +546,15 @@ export async function readAllowance({ familyId, planToken, now = Date.now(), ddb
   if (!table.billing || !table.usage) return { ok: false, reason: 'unconfigured' };
   try {
     const usage = await computeUsage({ familyId: family, planToken, now, ddb, table });
+    const enforced = enforcedFor(family);
     logLine('allowance_read', family, {
       tier: usage.tier,
       period: usage.period,
       used: usage.used,
       limit: usage.limit,
+      enforced,
     });
-    return { ok: true, usage };
+    return { ok: true, usage: { ...usage, enforced } };
   } catch (err) {
     console.error(
       `${ALLOWANCE_STORE_ERROR_PREFIX}: the usage read failed, so the client was told usage is ` +

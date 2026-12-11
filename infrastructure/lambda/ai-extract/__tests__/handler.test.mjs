@@ -2253,5 +2253,271 @@ describe('ai-extract Lambda handler', () => {
       );
       assert.equal(res.statusCode, 401);
     });
+
+    it('the `allowance` protocol answers `enforced`, canary-aware (R3.19, R8.43)', async () => {
+      const CANARY = '0f8fad5b-d9cb-469f-a165-70867728950e';
+      const ask = async (familyId) =>
+        parseResponse(
+          await handler(
+            makeEvent({ headers: keyHeader, body: { protocol: 'allowance', familyId } })
+          )
+        ).parsedBody.enforced;
+      assert.equal(await ask('fam-allow-01'), true, 'the fleet switch is on in this block');
+      process.env.AI_ALLOWANCE_ENFORCE = 'false';
+      assert.equal(await ask('fam-allow-01'), false);
+      process.env.AI_ALLOWANCE_ENFORCE_FAMILIES = CANARY;
+      try {
+        assert.equal(await ask(CANARY), true, 'a listed family is enforced alone');
+        assert.equal(await ask('fam-allow-01'), false);
+      } finally {
+        delete process.env.AI_ALLOWANCE_ENFORCE_FAMILIES;
+      }
+    });
+  });
+
+  describe('one bean per document (WP3), wired in both arms', () => {
+    // ⚠️ A STATEFUL fake of all three tables, not a recorder: the pass is only meaningful as a
+    // sequence (open on the charged page, spend on the next), so each request here sees what the
+    // previous one wrote. Every other block runs with the pass store unset, so it is a no-op there.
+    const DOC = 'c'.repeat(64);
+    const FAMILY = 'fam-doc-01';
+    const RATE = 'beanies-ai-rate-test';
+    const USAGE = 'beanies-ai-usage-test';
+    const BILLING = 'beanies-billing-test';
+    const SEALED = Buffer.from('pretend-ciphertext').toString('base64');
+    const sealedBody = (over = {}) => ({
+      protocol: 'ehbp-1',
+      familyId: FAMILY,
+      task: 'statement',
+      srcHash: 'a'.repeat(64),
+      sealed: SEALED,
+      doc: { id: DOC },
+      ...over,
+    });
+    const legacyBody = (over = {}) => ({
+      task: 'statement',
+      text: '03 Dec  Grocer  42.10',
+      todayIso: '2026-06-03',
+      familyId: FAMILY,
+      doc: { id: DOC },
+      ...over,
+    });
+    function sealedUpstream() {
+      const all = { 'ehbp-response-nonce': 'n', 'content-type': 'application/octet-stream' };
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (k) => all[String(k).toLowerCase()] ?? null,
+          entries: () => Object.entries(all),
+        },
+        arrayBuffer: async () => new TextEncoder().encode('sealed-reply').buffer,
+      };
+    }
+
+    function worldDdb({ billing = null } = {}) {
+      const sent = [];
+      const passes = new Map();
+      const usage = { n: 0, c: 0, f: 0, p: 0, b: 0 };
+      const cls = (kind) =>
+        class {
+          constructor(input) {
+            this.kind = kind;
+            this.input = input;
+          }
+        };
+      return {
+        sent,
+        passes,
+        usage,
+        ddb: {
+          commands: {
+            UpdateItemCommand: cls('update'),
+            GetItemCommand: cls('get'),
+            QueryCommand: cls('query'),
+          },
+          send: async (cmd) => {
+            const { input } = cmd;
+            sent.push({ kind: cmd.kind, input });
+            if (cmd.kind === 'get' && input.TableName === BILLING) {
+              if (!billing) return {};
+              return {
+                Item: Object.fromEntries(Object.entries(billing).map(([k, v]) => [k, { S: v }])),
+              };
+            }
+            if (cmd.kind === 'get') return usage.n ? { Item: { n: { N: String(usage.n) } } } : {};
+            if (cmd.kind === 'query') return { Items: [{ b: { N: String(usage.b) } }] };
+            if (input.TableName === USAGE) {
+              const names = input.ExpressionAttributeNames;
+              usage[names['#n']] += 1;
+              if (names['#also']) usage[names['#also']] += 1;
+              return {};
+            }
+            const pk = input.Key.pk.S;
+            if (!pk.startsWith('pass#')) return {}; // the limiter's buckets and correction grants
+            const v = input.ExpressionAttributeValues;
+            if (input.UpdateExpression === 'SET #left = :left, #exp = :ttl') {
+              passes.set(pk, { left: Number(v[':left'].N), exp: Number(v[':ttl'].N) });
+              return {};
+            }
+            const row = passes.get(pk);
+            if (!row || !(row.left > 0) || !(row.exp > Number(v[':now'].N))) {
+              const err = new Error('conditional request failed');
+              err.name = 'ConditionalCheckFailedException';
+              throw err;
+            }
+            row.left -= 1;
+            return { Attributes: { left: { N: String(row.left) } } };
+          },
+        },
+      };
+    }
+
+    let world;
+    let upstreamCalls;
+    const useWorld = (opts) => {
+      world = worldDdb(opts);
+      __setDdbClientForTests(world.ddb);
+    };
+    const passTouches = () =>
+      world.sent.filter((c) => String(c.input.Key?.pk?.S).startsWith('pass#')).length;
+    const billingReads = () => world.sent.filter((c) => c.input.TableName === BILLING).length;
+    const limiterWrites = () =>
+      world.sent.filter((c) => /^f#[0-9a-f]{64}#\d+$/.test(String(c.input.Key?.pk?.S))).length;
+
+    beforeEach(() => {
+      process.env.RATE_TABLE = RATE;
+      process.env.USAGE_TABLE = USAGE;
+      process.env.BILLING_TABLE_NAME = BILLING;
+      process.env.AI_ALLOWANCE_ENFORCE = 'true';
+      upstreamCalls = 0;
+      useWorld();
+      globalThis.fetch = async () => {
+        upstreamCalls += 1;
+        return sealedUpstream();
+      };
+    });
+
+    afterEach(() => {
+      delete process.env.RATE_TABLE;
+      delete process.env.USAGE_TABLE;
+      delete process.env.BILLING_TABLE_NAME;
+      delete process.env.AI_ALLOWANCE_ENFORCE;
+      delete process.env.CORRECTION_GRANTS;
+      __setDdbClientForTests(null);
+    });
+
+    const send = async (body) =>
+      parseResponse(await handler(makeEvent({ headers: keyHeader, body })));
+
+    it('sealed arm: a 5-page trial statement is ONE bean, even with the day spent and enforcement on', async () => {
+      const statuses = [];
+      for (let i = 0; i < 5; i++) statuses.push((await send(sealedBody())).statusCode);
+      assert.deepEqual(statuses, [200, 200, 200, 200, 200]);
+      assert.equal(world.usage.n, 1, 'one bean for the document');
+      assert.equal(world.usage.p, 4, 'four pages on the pass, recorded as our cost');
+      assert.equal(billingReads(), 1, 'a pass-covered page never consults the allowance');
+      assert.equal(upstreamCalls, 5);
+      assert.equal(limiterWrites(), 5, 'rate limits still count every pass-covered read');
+    });
+
+    it('sealed arm: once the bean is spent, a read that is not a statement page is still refused', async () => {
+      assert.equal((await send(sealedBody())).statusCode, 200);
+      const share = await send(sealedBody({ task: 'share', doc: undefined }));
+      assert.equal(share.statusCode, 402);
+      assert.equal(share.parsedBody.code, 'allowance_exceeded');
+      const recipe = await send(sealedBody({ task: 'recipe' }));
+      assert.equal(recipe.statusCode, 402, 'only `statement` may spend the pass');
+      const otherDoc = await send(sealedBody({ doc: { id: 'e'.repeat(64) } }));
+      assert.equal(otherDoc.statusCode, 402, 'a pass belongs to one document');
+      const familyHash = createHash('sha256').update(FAMILY).digest('hex');
+      assert.equal(world.passes.get(`pass#${familyHash}#${DOC}`).left, 5, 'nothing was spent');
+    });
+
+    it('sealed arm: a pass-covered page past the pass is charged like any read', async () => {
+      useWorld({
+        billing: {
+          status: 'active',
+          plan: 'full',
+          planTokenHash: createHash('sha256').update('tok').digest('hex'),
+        },
+      });
+      for (let i = 0; i < 14; i++) {
+        assert.equal((await send(sealedBody({ planToken: 'tok' }))).statusCode, 200);
+      }
+      // full opens 12: page 1 charged, pages 2..13 on the pass, page 14 charged and re-opens.
+      assert.equal(world.usage.n, 2);
+      assert.equal(world.usage.p, 12);
+    });
+
+    it('sealed arm: a basic charged read writes `b` beside `n` (R3.23)', async () => {
+      useWorld({ billing: { status: 'active', plan: 'basic' } });
+      assert.equal((await send(sealedBody())).statusCode, 200);
+      assert.equal((await send(sealedBody())).statusCode, 200);
+      assert.deepEqual(
+        { n: world.usage.n, b: world.usage.b, p: world.usage.p },
+        { n: 1, b: 1, p: 1 }
+      );
+      const third = await send(sealedBody({ task: 'share', doc: undefined }));
+      assert.equal(third.statusCode, 402, 'basic month now reads 1 of 1 from `b`');
+      assert.equal(third.parsedBody.period, 'month');
+    });
+
+    it('legacy arm: a statement page with a document id spends the pass too', async () => {
+      globalThis.fetch = async () =>
+        fakeUpstream({ content: JSON.stringify({ isStatement: true, lines: [] }) });
+      for (let i = 0; i < 3; i++) assert.equal((await send(legacyBody())).statusCode, 200);
+      assert.deepEqual({ n: world.usage.n, p: world.usage.p }, { n: 1, p: 2 });
+    });
+
+    for (const arm of ['sealed', 'legacy']) {
+      const body = arm === 'sealed' ? sealedBody : legacyBody;
+
+      it(`${arm} arm: a malformed doc is a 400 invalid_request before the limiter, meter and model`, async () => {
+        for (const doc of [
+          'x',
+          7,
+          [DOC],
+          {},
+          { id: 5 },
+          { id: 'C'.repeat(64) },
+          { id: 'c'.repeat(63) },
+          { id: 'z'.repeat(64) },
+        ]) {
+          const res = await send(body({ doc }));
+          assert.equal(res.statusCode, 400, JSON.stringify(doc));
+          assert.equal(res.parsedBody.code, 'invalid_request');
+          assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://beanies.family');
+        }
+        assert.equal(upstreamCalls, 0);
+        assert.equal(world.sent.length, 0, 'no limiter write, no pass, no count, no billing read');
+      });
+
+      it(`${arm} arm: no doc (or doc: null) behaves exactly as before, page by page`, async () => {
+        if (arm === 'legacy') {
+          globalThis.fetch = async () =>
+            fakeUpstream({ content: JSON.stringify({ isStatement: true, lines: [] }) });
+        }
+        process.env.AI_ALLOWANCE_ENFORCE = 'false';
+        assert.equal((await send(body({ doc: undefined }))).statusCode, 200);
+        assert.equal((await send(body({ doc: null }))).statusCode, 200);
+        assert.equal(world.usage.n, 2, 'an old client is charged per page, as today');
+        assert.equal(passTouches(), 0, 'and the pass store is never touched');
+      });
+    }
+
+    it('sealed arm: a correction never spends or opens a pass', async () => {
+      process.env.CORRECTION_GRANTS = '1';
+      process.env.AI_ALLOWANCE_ENFORCE = 'false';
+      const res = await send(
+        sealedBody({
+          task: 'share',
+          correction: { token: '11111111-2222-3333-4444-555555555555' },
+        })
+      );
+      assert.equal(res.statusCode, 200);
+      assert.equal(world.usage.c, 1, 'the grant paid for it');
+      assert.equal(passTouches(), 0);
+    });
   });
 });
