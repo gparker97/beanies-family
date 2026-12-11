@@ -1,6 +1,6 @@
 /**
  * billingApi (#95 Phase 5): the one `post()` helper's contract: base URL and key, the token in
- * the BODY, and every failure shape mapped to a typed `BillingApiError`.
+ * the BODY, every failure shape mapped to a typed `BillingApiError`, and a deadline on every call.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -12,7 +12,24 @@ vi.hoisted(() => {
   vi.stubEnv('VITE_BILLING_BASE_URL', 'https://api.test');
 });
 
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import * as billingApi from '../billingApi';
 import { createCheckoutSession, claim, createPortalSession, BillingApiError } from '../billingApi';
+
+/** Every shipped source file under `src/` (tests excluded). */
+function shippedSources(dir = resolve(__dirname, '../../..')): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) {
+      if (name !== '__tests__') out.push(...shippedSources(path));
+    } else if (/\.(ts|vue)$/.test(name) && !/\.test\.ts$/.test(name)) {
+      out.push(path);
+    }
+  }
+  return out;
+}
 
 const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as Response;
 const fail = (status: number, body: unknown) =>
@@ -104,6 +121,76 @@ describe('billingApi', () => {
       ).rejects.toMatchObject({ code });
     }
   );
+
+  it('no code path calls a reclaim endpoint: the route is gone, and so is every client of it (#95 WP2)', async () => {
+    // The public `POST /billing/reclaim` was removed (2026-12-11): ops issues a token and emails a
+    // plan link instead. No export reaches it, and no shipped file names it.
+    expect(Object.keys(billingApi)).not.toContain('reclaim');
+    const naming = shippedSources().filter((file) =>
+      /billing\/reclaim|reclaim_closed|reclaim_failed|--open-reclaim/.test(
+        readFileSync(file, 'utf8')
+      )
+    );
+    expect(naming).toEqual([]);
+    // And a Lambda code the server no longer sends maps to `unknown`, not a stale known code.
+    fetchMock.mockResolvedValueOnce(fail(403, { code: 'reclaim_closed' }));
+    await expect(
+      claim({ familyId: 'f', sessionId: 'cs', clientSecret: 's' })
+    ).rejects.toMatchObject({ code: 'unknown', httpStatus: 403 });
+  });
+
+  describe('F5. a call that never answers is a network failure at the deadline', () => {
+    /** A request that hangs until its signal aborts, as a stalled connection does. */
+    const hang = (_url: string, init: RequestInit) =>
+      new Promise((_res, rej) =>
+        init.signal!.addEventListener('abort', () => rej(init.signal!.reason))
+      );
+
+    afterEach(() => vi.useRealTimers());
+
+    it('every call carries a deadline signal', async () => {
+      fetchMock.mockResolvedValue(ok({}));
+      await billingApi.refresh('f');
+      const signal = (fetchMock.mock.calls[0][1] as RequestInit).signal;
+      expect(signal?.aborted).toBe(false);
+    });
+
+    it('a hung call fails as `network` exactly at BILLING_TIMEOUT_MS (the old-WebKit fallback)', async () => {
+      vi.useFakeTimers();
+      // The feature-detect fallback, whose deadline is a plain faked setTimeout.
+      vi.stubGlobal('AbortSignal', class {});
+      fetchMock.mockImplementation(hang);
+      const failed = billingApi.refresh('f', 'tok').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(billingApi.BILLING_TIMEOUT_MS - 1);
+      let settled = false;
+      void failed.then(() => (settled = true));
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const err = (await failed) as BillingApiError;
+      expect(err).toBeInstanceOf(BillingApiError);
+      expect(err.code).toBe('network');
+      expect(err.httpStatus).toBe(0);
+      expect(err.message).toContain('no answer');
+      // The token never reaches the error.
+      expect(err.message).not.toContain('tok');
+    });
+
+    it('a deadline that lands while the body streams is no answer, not an empty one', async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal('AbortSignal', class {});
+      fetchMock.mockImplementation(async (_url: string, init: RequestInit) => ({
+        ok: true,
+        status: 200,
+        json: () => hang('', init),
+      }));
+      const failed = billingApi.claim({ familyId: 'f', sessionId: 'cs', clientSecret: 's' });
+      const caught = failed.catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(billingApi.BILLING_TIMEOUT_MS);
+      // Not `{}`, which the orchestrator would read as "already claimed" and drop the session.
+      await expect(caught).resolves.toMatchObject({ name: 'BillingApiError', code: 'network' });
+    });
+  });
 
   it('strips trailing slashes from the base URL', async () => {
     vi.resetModules();

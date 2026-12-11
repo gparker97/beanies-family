@@ -14,9 +14,17 @@
  * handler photoStore registered via `setFlushHandler`. Entries are removed
  * only on successful handler completion; failures stay queued for the
  * next online event.
+ *
+ * Retry (#95 R5.27): a drain with a failure re-arms ONE timer on a capped backoff, 5 s doubling
+ * to 5 min (`retryBackoff`), never a fixed 5 s forever. A clean drain and the `online` event
+ * reset it. While the family is read-only nothing drains at all (`skipWhileReadOnly`) and no
+ * timer is armed: every upload would be refused, so retrying would only re-upload to Drive.
+ * `photoStore` drains again when the family becomes writable.
  */
 
 import { logEvent } from '@/services/telemetry';
+import { ReadOnlyError, skipWhileReadOnly } from '@/services/automerge/worker/writeGate';
+import { failureBackoff } from '@/utils/backoff';
 
 const DB_PREFIX = 'beanies-photo-queue-';
 const STORE_NAME = 'uploads';
@@ -54,6 +62,15 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 let flushHandler: FlushHandler | null = null;
 let isListening = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+/** The drain retry ladder: 5 s doubling to 5 min. Reset by a clean drain and by `online`. */
+const retryBackoff = failureBackoff({ baseMs: 5_000, maxMs: 300_000 });
+/** Failed drains in a row, for the retry event's attempt number. Reset with `retryBackoff`. */
+let failedDrains = 0;
+
+function resetRetryBackoff(): void {
+  retryBackoff.succeed();
+  failedDrains = 0;
+}
 
 /**
  * Bind the queue to a family. Opens the IDB database and attaches the
@@ -237,9 +254,15 @@ async function drainOnce(familyId: string, dbHandle: Promise<IDBDatabase>): Prom
     clearTimeout(retryTimer);
     retryTimer = null;
   }
+  // Read-only: every upload would be refused, so nothing drains and no timer is armed (R5.27).
+  // `photoStore` drains again when the family becomes writable.
+  if (skipWhileReadOnly('photo-upload-flush')) return;
   const db = await dbHandle;
   const entries = await withStore<QueuedPhotoUpload[]>(db, 'readonly', (store) => store.getAll());
-  if (entries.length === 0) return;
+  if (entries.length === 0) {
+    resetRetryBackoff();
+    return;
+  }
 
   logEvent({
     level: 'info',
@@ -274,6 +297,18 @@ async function drainOnce(familyId: string, dbHandle: Promise<IDBDatabase>): Prom
       await handler(entry, familyId);
       await withStore(db, 'readwrite', (store) => store.delete(entry.id));
     } catch (e) {
+      if (e instanceof ReadOnlyError) {
+        // The family turned read-only mid-drain (the refusal is already logged). Stop: every
+        // later entry would be refused too. Not a failure, so no retry is armed; `photoStore`
+        // drains again when the family is writable.
+        logEvent({
+          level: 'info',
+          surface: 'photo-upload-flush',
+          message: 'drain stopped: the family turned read-only',
+          context: { action: 'drain-stopped-read-only' },
+        });
+        return;
+      }
       console.warn('[photoUploadQueue] Flush failed for entry', entry.id, e);
       anyFailed = true;
       // Previously console-only — a genuine silent-failure gap. Surface to the
@@ -288,13 +323,33 @@ async function drainOnce(familyId: string, dbHandle: Promise<IDBDatabase>): Prom
     }
   }
 
-  // If anything failed (typically because we're offline again), schedule a
-  // short retry so we don't sit idle until the next online event.
-  if (anyFailed && currentFamilyId === familyId) {
+  if (!anyFailed) {
+    resetRetryBackoff();
+    return;
+  }
+  // Something failed (typically because we're offline again): retry on the capped backoff so we
+  // don't sit idle until the next online event, and never hammer Drive every 5 s forever.
+  if (currentFamilyId === familyId) {
+    // One clock read for both, so the delay armed (and logged) is exactly the ladder's step.
+    const now = performance.now();
+    const startsEpisode = retryBackoff.fail(now);
+    failedDrains += 1;
+    const delay = retryBackoff.delayMs(now);
+    // The first failure of an episode is the warning; the later retries are counted, not raised.
+    logEvent({
+      level: startsEpisode ? 'warn' : 'info',
+      surface: 'photo-upload-flush',
+      message: 'photo queue retry scheduled',
+      context: {
+        action: 'retry-scheduled',
+        consecutive_failures: failedDrains,
+        detail: `next_delay_ms=${delay}`,
+      },
+    });
     retryTimer = setTimeout(() => {
       retryTimer = null;
       if (navigator.onLine) flushInBackground();
-    }, 5000);
+    }, delay);
   }
 }
 
@@ -397,6 +452,8 @@ function withStore<T = void>(
 }
 
 function handleOnline(): void {
+  // Back online is a fresh start: the next failure begins a new episode at 5 s.
+  resetRetryBackoff();
   flushInBackground();
 }
 
@@ -449,5 +506,6 @@ export const __internals = {
     currentFamilyId = null;
     flushHandler = null;
     inFlightFlush.clear();
+    resetRetryBackoff();
   },
 };

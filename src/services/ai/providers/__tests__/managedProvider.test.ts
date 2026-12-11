@@ -794,6 +794,79 @@ describe('managedProvider: the magic-beans allowance (#95)', () => {
   });
 });
 
+describe('managedProvider: one bean per document (#95 WP3)', () => {
+  const DOC = { id: 'b'.repeat(64) };
+  const sealedBodiesOf = (fetchMock: ReturnType<typeof routed>) =>
+    fetchMock.mock.calls
+      .map((c) => JSON.parse(c[1].body as string) as Record<string, unknown>)
+      .filter((b) => b.protocol === 'ehbp-1');
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('sends the document id CLEARTEXT in the outer envelope, and never with a correction', async () => {
+    const fetchMock = routed(() => respond(200, OK_SEALED));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await managedProvider.run('share', { ...request, familyId: 'fam-1', doc: DOC });
+    await managedProvider
+      .run('share', {
+        ...request,
+        familyId: 'fam-1',
+        doc: DOC,
+        correction: { token: '11111111-2222-3333-4444-555555555555', to: 'travel' as const },
+      })
+      .catch(() => undefined);
+    const [first, corrected] = sealedBodiesOf(fetchMock);
+    expect(first!.doc).toEqual(DOC);
+    expect('doc' in corrected!).toBe(false);
+    // Outside the ciphertext: the sealed payload never carries it.
+    expect(JSON.stringify(sealForEnclave.mock.calls[0]![1])).not.toContain(DOC.id);
+  });
+
+  it('bumps the allowance epoch after a charged read and after a 402, not per statement page or for a free correction', async () => {
+    const mod = await import('../managedProvider');
+    globalThis.fetch = routed(() => respond(200, OK_SEALED)) as unknown as typeof fetch;
+    const start = mod.allowanceEpoch.value;
+    await managedProvider.run('share', { ...request, familyId: 'fam-1' });
+    expect(mod.allowanceEpoch.value).toBe(start + 1);
+    // A statement page that names its document: the statement reader bumps once at its end.
+    await managedProvider
+      .run('statement', { ...request, familyId: 'fam-1', doc: DOC })
+      .catch(() => undefined);
+    // A free correction.
+    await managedProvider
+      .run('share', {
+        ...request,
+        familyId: 'fam-1',
+        correction: { token: '11111111-2222-3333-4444-555555555555', to: 'travel' as const },
+      })
+      .catch(() => undefined);
+    expect(mod.allowanceEpoch.value).toBe(start + 1);
+
+    globalThis.fetch = routed(() =>
+      respond(402, { code: 'allowance_exceeded' })
+    ) as unknown as typeof fetch;
+    await managedProvider.run('share', request).catch(() => undefined);
+    expect(mod.allowanceEpoch.value).toBe(start + 2);
+    mod.takeAllowanceRefusal();
+  });
+
+  it('the usage read keeps whether the proxy enforces, and leaves it out when the proxy does not say', async () => {
+    const usage = { used: 1, limit: 5, period: 'day', resetsAt: '2026-10-01T00:00:00.000Z' };
+    const { fetchAllowance } = await import('../managedProvider');
+    globalThis.fetch = vi.fn(async () =>
+      respond(200, { ...usage, enforced: false })
+    ) as unknown as typeof fetch;
+    await expect(fetchAllowance({ familyId: 'fam-1' })).resolves.toEqual({
+      ...usage,
+      enforced: false,
+    });
+    globalThis.fetch = vi.fn(async () => respond(200, usage)) as unknown as typeof fetch;
+    await expect(fetchAllowance({ familyId: 'fam-1' })).resolves.toEqual(usage);
+  });
+});
+
 describe('managedProvider: fetchPlanLimits (#120)', () => {
   const BODY = {
     trial: { period: 'day', limit: 1 },

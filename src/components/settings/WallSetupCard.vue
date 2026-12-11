@@ -135,6 +135,7 @@ const settingsOpen = ref(false);
     <BeanieFormModal
       :open="pinModalOpen"
       :title="t('wall.setup.needsPin.title')"
+      works-when-read-only
       :save-label="t('action.close')"
       @close="pinModalOpen = false"
       @save="pinModalOpen = false"

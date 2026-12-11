@@ -187,6 +187,7 @@ async function updateAskBeforePhotos(ask: boolean) {
     :title="t('settings.card.ai')"
     icon="✨"
     icon-bg="var(--tint-orange-8)"
+    works-when-read-only
     :save-label="t('action.close')"
     @close="emit('close')"
     @save="emit('close')"

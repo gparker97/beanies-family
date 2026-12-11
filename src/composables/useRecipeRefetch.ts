@@ -168,6 +168,13 @@ export function useRecipeRefetch() {
       return;
     }
 
+    // ⚠️ NO read pre-flight (#95 WP3), on purpose: a refetch is a LINK read, exempt for the
+    // reason the share path's links are (`preflightsAsRead`). A page that declares its recipe
+    // (JSON-LD) or a title-only video is answered with no model call, and whether this link is
+    // one is only known once it resolves, inside `processUrl`. A pre-flight here refused those
+    // free reads to a family with no beans left. A link that does need the model meets the
+    // proxy's 402, which `processUrl` reports as the one "Out of Magic Beans" prompt.
+
     // ADR-030: `processUrl` requires a branded `ConsentGrant`, so skipping this gate is a
     // compile error rather than a review question. Stated anyway, because a new mount point
     // inheriting a capture WITHOUT its gate has happened before (RecipeFormModal.vue:286).

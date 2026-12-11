@@ -64,7 +64,7 @@ import {
   findLoanDetails,
   type LoanDetails,
 } from '@/utils/loanPayment';
-import type { Asset, Account, Goal, GoalManualContribution } from '@/types/models';
+import type { Asset, Account, Goal, GoalManualContribution, Settings } from '@/types/models';
 import type { BeanpodFileV4 } from '@/types/syncFileV4';
 import type {
   MutationOp,
@@ -1027,10 +1027,58 @@ const reverseLoanPaymentOp: NamedOpHandler = (draft, args, { writerId }) => {
   };
 };
 
-/** Replace the settings singleton (`doc.settings` is `Settings | null`, not a
- * collection map — so `set`/`patch` don't fit). Emits a `settings` delta. */
+/**
+ * Settings keys the APP writes as a record of something that happened (a paid claim, a one-time
+ * migration, a kit or consent confirmation, a dismissal), never as a preference that a caller of
+ * `setSettings` means to set. None has a default, and losing one has a consequence the family
+ * cannot undo from Settings (the plan token needs an ops reclaim; a lost back-fill stamp lets a
+ * device re-run the #55 migration over a later deliberate "None").
+ *
+ * A whole-object `setSettings` whose object LACKS one of these keeps the stored value. Clearing
+ * one is `patchSettings` with `deleteKeys`, never an omission. Add a key here when a new
+ * machine-written settings field ships.
+ *
+ * S1 (2026-12-11): a paying family's `planToken` vanished after a device on a July build wrote
+ * the whole settings object from a view that did not contain the token. That write was authored
+ * on the old device and merged here as an Automerge change, so this guard cannot undo it; it
+ * keeps a current build's own whole-object write from doing the same.
+ */
+export const SET_SETTINGS_KEPT_KEYS = [
+  'planToken',
+  'activityReminderBackfilledAt',
+  'recoveryKitConfirmedAt',
+  'recoveryKitConfirmedVia',
+  'aiStatementConsentAcknowledgedAt',
+  'aiIngredientsConsentAcknowledgedAt',
+  'feedbackLastPromptedAt',
+  'dismissedHintKeys',
+  'recentStartTimes',
+] as const satisfies readonly (keyof Settings)[];
+
+/**
+ * Replace the settings singleton (`doc.settings` is `Settings | null`, not a collection map, so
+ * `set`/`patch` don't fit). Emits a `settings` delta.
+ *
+ * Whole-object REPLACE semantics for everything except `SET_SETTINGS_KEPT_KEYS`, which the
+ * incoming object can set but never drop by omission. A non-object (`null`) is an explicit clear
+ * of the singleton and is written as given.
+ *
+ * ⚠️ Still a whole-map assignment: a field a peer writes CONCURRENTLY into the old map is
+ * orphaned by the merge whatever this op keeps. Production writes go through `patchSettings`;
+ * the only caller left is `seedDocument` (demo and E2E seeding).
+ */
 const setSettingsOp: NamedOpHandler = (draft, args) => {
-  (draft as unknown as AnyRecord).settings = docValue('settings', args.settings);
+  const d = draft as unknown as AnyRecord;
+  let next: unknown = args.settings;
+  if (isMapValue(next) && isMapValue(d.settings)) {
+    const prior = toPlain(d.settings);
+    const kept: AnyRecord = {};
+    for (const k of SET_SETTINGS_KEPT_KEYS) {
+      if (next[k] === undefined && prior[k] !== undefined) kept[k] = prior[k];
+    }
+    if (Object.keys(kept).length > 0) next = { ...next, ...kept };
+  }
+  d.settings = docValue('settings', next);
   const settings = toPlain(draft.settings ?? null);
   return { result: settings, deltas: [{ kind: 'settings', settings }] };
 };

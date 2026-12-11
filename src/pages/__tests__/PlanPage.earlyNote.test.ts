@@ -21,6 +21,8 @@ const store = reactive({
   trialDay: 3 as number | null,
   cancelAt: null as string | null,
   refresh: vi.fn(async () => {}),
+  // Every visit re-runs the plan token recovery (#95 WP2); nothing to land here.
+  recoverPlanToken: vi.fn(async () => ({ outcome: 'nothing' })),
 });
 vi.mock('@/stores/entitlementStore', () => ({ useEntitlementStore: () => store }));
 vi.mock('@/stores/settingsStore', () => ({

@@ -204,6 +204,7 @@ const scheduleMeta = computed(() => {
     size="narrow"
     :title="medication?.name ?? ''"
     icon="💊"
+    works-when-read-only
     :save-label="t('action.close')"
     @close="emit('close')"
     @save="emit('close')"

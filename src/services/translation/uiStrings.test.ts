@@ -113,6 +113,8 @@ describe('uiStrings', () => {
       'ai.consent.',
       'ai.correct.refused.',
       'ai.correct.disagreed.',
+      // The pre-flight's too-long refusal (#95 WP3): what was not sent, and why, in real nouns.
+      'ai.statementTooLong.',
       // The two hinted outcomes of the sheet's optional pick (#108): what beanies read, and
       // what to do about it, must survive beanie mode intact.
       'ai.capture.pick.none.',

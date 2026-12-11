@@ -17,16 +17,26 @@
  * button that goes nowhere) and never while STALE: that family may well be paying and only
  * offline, so offering checkout would invite a second subscription. The same rule as `PlanCard`.
  *
+ * "CHECK AGAIN" (R4.26), web AND native: for the parent who has just paid on another device.
+ * `entitlementStore.recheck()` asks billing to sync from Stripe, then forces a registry ask; the
+ * band then disappears, or says it is still read-only, or (when the registry could not be
+ * reached, so nothing was confirmed) that it could not check. Not a purchase verb, so it is
+ * allowed on native. Adults only, like every plan action: a child's paragraphs end by asking a
+ * grown-up and the child gets no button.
+ *
  * Not dismissible: the state it describes is the state every write is refused in, so hiding it
  * would leave the refusals unexplained.
  */
+import { ref, watch } from 'vue';
 import ErrorBanner from '@/components/common/ErrorBanner.vue';
 import BannerActionButton from '@/components/common/BannerActionButton.vue';
 import { useTranslation } from '@/composables/useTranslation';
 import { useReadOnlyCopy } from '@/composables/useReadOnlyCopy';
 import { usePodExport } from '@/composables/usePodExport';
+import { usePermissions } from '@/composables/usePermissions';
 import { useEntitlementStore } from '@/stores/entitlementStore';
 import { useAuthStore } from '@/stores/authStore';
+import { reportError } from '@/utils/errorReporter';
 
 const { t } = useTranslation();
 const entitlementStore = useEntitlementStore();
@@ -34,6 +44,44 @@ const authStore = useAuthStore();
 // The copy and the "See plans" rule are shared with PlanCard, so the two never disagree.
 const { paragraphs, showSeePlans, seePlans } = useReadOnlyCopy();
 const { isExporting, exportEncryptedPod } = usePodExport();
+// `isAdult` is false while the member is unknown, so the button never flashes for a child.
+const { isAdult } = usePermissions();
+
+/** "Check Again": in flight, and what the last check found while the band stayed up. */
+const checking = ref(false);
+const checkResult = ref<'still' | 'failed' | null>(null);
+
+async function checkAgain(): Promise<void> {
+  if (checking.value) return;
+  checking.value = true;
+  checkResult.value = null;
+  try {
+    const outcome = await entitlementStore.recheck();
+    // Never "still read-only" when nothing was confirmed: that would be a false statement.
+    if (outcome === 'failed') checkResult.value = 'failed';
+    else if (entitlementStore.isReadOnly) checkResult.value = 'still';
+  } catch (err) {
+    // `recheck` handles its own failures; this is the floor, so the button never sticks busy.
+    checkResult.value = 'failed';
+    reportError({
+      surface: 'plan',
+      message: 'read-only band: Check Again threw',
+      error: err,
+      severity: 'warning',
+      context: { action: 'recheck', detail: 'threw' },
+    });
+  } finally {
+    checking.value = false;
+  }
+}
+
+// A line from an earlier check must not greet a later read-only spell.
+watch(
+  () => entitlementStore.isReadOnly,
+  () => {
+    checkResult.value = null;
+  }
+);
 
 function exportData(): void {
   // `exportEncryptedPod` toasts its own failures and returns false for a cancelled share, which
@@ -62,10 +110,27 @@ function exportData(): void {
       >
         {{ line }}
       </span>
+      <!-- Inside the band's own live region (role=status), so it is announced without one. -->
+      <span v-if="checkResult" class="mt-1 block" data-testid="read-only-check-result">
+        {{
+          checkResult === 'failed'
+            ? t('readOnly.checkAgain.failed')
+            : t('readOnly.checkAgain.still')
+        }}
+      </span>
     </template>
     <template #actions>
       <BannerActionButton v-if="showSeePlans" data-testid="read-only-see-plans" @click="seePlans">
         {{ t('plan.action.seePlans') }}
+      </BannerActionButton>
+      <BannerActionButton
+        v-if="isAdult"
+        subtle
+        :busy="checking"
+        data-testid="read-only-check-again"
+        @click="checkAgain"
+      >
+        {{ t('readOnly.checkAgain') }}
       </BannerActionButton>
       <BannerActionButton
         :subtle="showSeePlans"

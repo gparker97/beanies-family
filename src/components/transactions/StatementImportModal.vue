@@ -341,7 +341,7 @@ async function onCommit(): Promise<void> {
         >
           {{
             fillTemplate(t('statementImport.notice.beyondCap'), {
-              count: String(STATEMENT_MAX_UNITS),
+              count: String(store.read.unitCap ?? STATEMENT_MAX_UNITS),
             })
           }}
         </p>

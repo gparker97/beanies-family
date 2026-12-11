@@ -3734,9 +3734,9 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'plan.trial.meterLabel': '试用进度',
   'plan.trial.day': '第{day}天，共{total}天。',
   'plan.trial.endsNative':
-    '{date}前可使用全部功能，之后 beanies.family 会变为只读，直到选择套餐为止。',
+    '{dateTime}前可使用全部功能，之后 beanies.family 会变为只读，直到选择套餐为止。',
   'plan.trial.endsWeb':
-    '{date}前可使用全部功能。现在开通套餐，今天就开始计费；如果再等等，第{day}天之前不会收取任何费用。',
+    '{dateTime}前可使用全部功能。之后 beanies.family 会变为只读，直到选择套餐为止。除非你开通套餐，否则不会收取任何费用。',
   'plan.name.basic': 'beanies 基础版',
   'plan.name.full': '魔法豆',
   'plan.active.renews': '{date}自动续费。',
@@ -3745,16 +3745,19 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'plan.active.ends': '已取消。{date}前仍可使用全部功能，之后 beanies.family 会变为只读。',
   'plan.active.pastDue':
     '你上次的付款没有成功。请更新银行卡，以继续使用全部功能；Stripe 会在接下来一段时间内继续尝试扣款。',
+  'plan.active.pastDueNative': '你上次的付款没有成功。目前仍可使用全部功能。',
+  'plan.active.native': '你的套餐已包含全部功能。',
   'plan.active.restart': '重新开通',
   'plan.active.updateCard': '更新银行卡',
   'plan.cohort.preV1': '在 v1 之前加入，终身半价。',
   'plan.cohort.firstTen': '你是首批十个家庭之一：创始价格终身有效。',
   'plan.unknown': '这台设备与 beanies.family 完成核验后，你的套餐详情就会显示在这里。',
   'plan.action.seePlans': '查看套餐',
-  'plan.page.subtitle.trial': '{total}天试用期的第{day}天。选择套餐之前不会收取任何费用。',
+  'plan.page.subtitle.trial':
+    '{total}天试用期的第{day}天。{dateTime}前可使用全部功能，之后为只读，直到你选择套餐。除非你开通套餐，否则不会收取任何费用。',
   'plan.page.subtitle.beta':
     '你正在使用测试版，目前一切免费。选择一个套餐来支持 beanies.family，今天开始计费。',
-  'plan.page.subtitle.readOnly': '你的试用期已结束。选择一个套餐，继续为家庭添加新内容。',
+  'plan.page.subtitle.readOnly': '选择一个套餐，继续为家庭添加新内容。',
   'plan.page.subtitle.active':
     '一切就绪，套餐详情见下方。非常感谢你支持 beanies！好人一定有好报，今生来世都是。',
   'plan.page.subtitle.ending':
@@ -3796,12 +3799,14 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'plan.claim.done.message': '谢谢！从现在起，你可以使用全部功能。',
   'plan.claim.failed.title': '付款已成功，但套餐还没开通完成',
   'plan.claim.failed.message':
-    '无需再付款。点“再试一次”，或在“设置”中给我们发送反馈，我们会帮你处理好。',
+    '无需再付款。点“重试”，或在“设置”中给我们发送反馈，我们会帮你处理好。',
   'plan.claim.retry': '重试',
   'plan.claim.dismiss': '以后再说',
   'plan.claim.permanent.title': '这笔付款无法与这个家庭匹配',
   'plan.claim.permanent.message':
     '如果你已被扣款，请在“设置”中给我们发送反馈并注明日期，我们会帮你处理。',
+  'plan.reconnect.line':
+    '你的套餐仍然有效，但需要重新关联到这个家庭。请在“设置”中给我们发送反馈，或发送邮件至 support@beanies.family，我们会为你重新关联。',
   'plan.active.manage': '管理套餐',
   'plan.active.receipts': '收据',
   'plan.active.finePrint':
@@ -3810,9 +3815,18 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'plan.error.portalUnavailable.message': '请稍后再试。',
   'plan.error.portalUnavailable.badToken':
     '这台设备上的套餐信息有点对不上。我们已经收到通知，会尽快处理好，你什么都不用做。',
+  'plan.link.accepted.title': '套餐已重新关联',
+  'plan.link.accepted.message': '你的套餐已重新关联到这个家庭，“管理套餐”可以照常使用。',
+  'plan.link.invalid.title': '这个套餐链接已失效',
+  'plan.link.invalid.message':
+    '没有做任何更改。如果你的套餐仍需重新关联，请发送邮件至 support@beanies.family 获取新链接。',
+  'plan.link.wrongFamily.title': '这个套餐链接属于另一个家庭',
+  'plan.link.wrongFamily.message': '没有做任何更改。请切换到那个家庭，然后再次打开这个链接。',
+  'plan.link.unchecked.title': '暂时无法验证你的套餐链接',
+  'plan.link.unchecked.message': '目前还没有做任何更改。请稍后再试。',
   'plan.action.details': '套餐详情',
   'plan.backToSettings': '返回设置',
-  'plan.allowance.meterLabel': '剩余魔法豆',
+  'plan.allowance.meterLabel': '已用魔法豆',
   'header.plan': '你的 beanies 套餐',
   'readOnly.native.trialEnded':
     '你的试用期已结束，beanies.family 现在为只读。所有数据仍然属于你，随时都能导出。',
@@ -3820,6 +3834,7 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'readOnly.native.plansElsewhere': '这里无法选择套餐，请前往 beanies.family 网站管理。',
   'readOnly.web.trialEnded':
     '你的试用期已结束，选择套餐之前无法添加新内容。所有数据仍然属于你，随时都能导出。',
+  'readOnly.child.ask': '请家里的大人帮忙选择套餐。',
   'readOnly.lapsed':
     '你的套餐已结束，beanies.family 现在为只读。所有数据仍然属于你，随时都能导出。',
   'readOnly.stale':
@@ -3828,6 +3843,10 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'readOnly.toast.message': 'beanies.family 目前为只读，这次修改没有保存。所有数据仍然属于你。',
   'readOnly.band.title': '暂时只读',
   'readOnly.band.export': '导出我的数据',
+  'readOnly.checkAgain': '再查一次',
+  'readOnly.checkAgain.still': '仍为只读。如果你刚刚付款，请稍等一分钟。',
+  'readOnly.checkAgain.failed': '暂时无法查询，请过一分钟再试。',
+  'readOnly.form.caption': 'beanies.family 目前为只读，这里的修改无法保存。',
   'celebration.listComplete': '整份清单都完成啦！beanies 在为你欢呼！',
   'celebration.firstSave': '你的数据已加密，安全无忧',
   'celebration.debtFree': '无债一身轻！快来庆祝吧！',
@@ -5079,6 +5098,7 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'reminders.liveChecks.alertsHint':
     '新的时间、航站楼或取消，会在这里和本设备上提示。在手机上，即使应用已关闭，也会通知你。',
   'flightChecks.settings.lockedTrial': '实时航班查询是免费试用的一部分。魔法豆包含此功能。',
+  'flightChecks.settings.lockedTrialNative': '实时航班查询是免费试用的一部分。',
   'flightChecks.settings.privacy':
     '查询航班时，beanies 只发送航班号和日期。为了在应用关闭时提醒你，beanies 的服务器还会保存该航班号和日期，以及这部手机的推送地址，直到航班降落。你的行程、姓名和预订信息都留在家庭文件里。',
   'reminders.listBody': '今天截止，还剩 {n} 项',
@@ -5657,10 +5677,13 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
     '本月的 {limit} 颗魔法豆已全部用完。{date} {time} 会补充新的魔法豆；使用你自己的 AI 密钥读取则始终不限次数。',
   'ai.allowance.generic': '你的魔法豆暂时用完了。使用你自己的 AI 密钥读取则始终不限次数。',
   'ai.allowance.action': 'AI 设置',
-  'plan.allowance.day': '今天还剩 {left}/{limit} 颗魔法豆，将于 {date} {time} 重置。',
-  'plan.allowance.month': '本月还剩 {left}/{limit} 颗魔法豆，将于 {date} {time} 重置。',
-  'plan.allowance.briefDay': '今天还剩 {left}/{limit} 颗魔法豆',
-  'plan.allowance.briefMonth': '本月还剩 {left}/{limit} 颗魔法豆',
+  'ai.statementTooLong.title': '这份对账单太长了',
+  'ai.statementTooLong.message':
+    '这份对账单有 {pages} 页。试用期间，每份对账单最多 {limit} 页。没有发送任何内容，也没有用掉魔法豆。',
+  'plan.allowance.day': '今天已用 {used}/{limit} 颗魔法豆，将于 {dateTime} 重置。',
+  'plan.allowance.month': '本月已用 {used}/{limit} 颗魔法豆，将于 {dateTime} 重置。',
+  'plan.allowance.briefDay': '今天已用 {used}/{limit} 颗魔法豆',
+  'plan.allowance.briefMonth': '本月已用 {used}/{limit} 颗魔法豆',
   'plan.allowance.unavailable': '暂时无法查看魔法豆用量。',
   'ai.picker.title': '你想怎么添加？',
   'ai.picker.orFrom': '或从这里读取',
@@ -5754,8 +5777,8 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'ai.consent.statement.whatValue':
     '这份对账单的各页内容，以及你的家庭以前记过的商家和收款人名称、各自归入的分类，好让建议贴合你的习惯。绝不包括金额、日期、账户或人员信息。',
   'ai.consent.statement.readsLabel': '费用',
-  'ai.consent.statement.reads.one': '读取 1 页，消耗 1 颗豆子。',
-  'ai.consent.statement.reads.other': '读取 {count} 页，每页 1 颗豆子。',
+  'ai.consent.statement.reads.one': '1 页，消耗 1 颗豆子。',
+  'ai.consent.statement.reads.other': '{count} 页，共消耗 1 颗豆子。',
   'ai.consent.statement.afterValue':
     '在你确认清单之前，什么都不会保存。对账单本身不会被保留，AI 服务和 beanies 都不会留存。',
   'ai.consent.statement.confirm': '读取我的对账单',

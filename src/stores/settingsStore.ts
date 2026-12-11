@@ -18,6 +18,8 @@ import {
   type ResolvedHomeTimeZone,
 } from '@/utils/timeZone';
 import { reportError } from '@/utils/errorReporter';
+import { getActiveFamilyId } from '@/services/indexeddb/database';
+import { useFamilyContextStore } from '@/stores/familyContextStore';
 import { logEvent } from '@/services/telemetry/logEvent';
 import { isWallClockTime, toISODateString } from '@/utils/date';
 import * as globalSettingsRepo from '@/services/indexeddb/repositories/globalSettingsRepository';
@@ -1070,14 +1072,29 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   /**
-   * Store the family's plan token (#95 Phase 5): handed out once by the billing claim after a
-   * paid checkout (the claim is the ONLY writer; there is no paste or reissue). A named
-   * settings write, so the read-only gate lets it through (a just-paid read-only family must
-   * be able to land it). THROWS on failure: the caller (the Plan page) must tell the user the
-   * token was not saved, because the only other copy is the one on their screen.
+   * Store `familyId`'s plan token (#95), BOUND TO THAT FAMILY: the only writer of
+   * `settings.planToken`, called only by `planTokenRecovery` (a claim after a paid checkout, a
+   * kept token, this device's verified copy, or a verified plan link). This store writes whichever
+   * family's file is open and the network calls before a write can outlast a family switch, so it
+   * refuses (`'family_not_active'`, nothing written) unless `familyId` is the active family on
+   * both the family context and the data layer (`activateFamily` moves the data layer first). The
+   * caller keeps the token for that family. Nothing a person types ever reaches it. A named
+   * settings write, so the read-only gate lets it through (a just-paid read-only family must be
+   * able to land it). THROWS on a failed write: the caller keeps the token and retries, because
+   * the billing Lambda hands it out once.
    */
-  async function setPlanToken(planToken: string): Promise<void> {
-    settings.value = await settingsRepo.saveSettings({ planToken });
+  async function setPlanTokenFor(
+    familyId: string,
+    planToken: string
+  ): Promise<'written' | 'family_not_active'> {
+    const isActive = () =>
+      useFamilyContextStore().activeFamilyId === familyId && getActiveFamilyId() === familyId;
+    if (!isActive()) return 'family_not_active';
+    const saved = await settingsRepo.saveSettings({ planToken });
+    // A switch during the write: the next family's settings load replaces these anyway, but they
+    // must never be shown as the new family's in the meantime.
+    if (isActive()) settings.value = saved;
+    return 'written';
   }
 
   async function setOnboardingCompleted(completed: boolean): Promise<void> {
@@ -1531,7 +1548,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setTravelReminderLead,
     setPreferredCurrencies,
     setOnboardingCompleted,
-    setPlanToken,
+    setPlanTokenFor,
     markRecoveryKitConfirmed,
     setWeekStartDay,
     setCountry,

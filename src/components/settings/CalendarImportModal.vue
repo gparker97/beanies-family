@@ -172,6 +172,7 @@ async function onCommit(): Promise<void> {
     variant="drawer"
     :title="t('calendarImport.start')"
     icon="📅"
+    works-when-read-only
     :save-label="t('action.close')"
     @close="close"
     @save="close"

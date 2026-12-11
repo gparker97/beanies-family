@@ -43,6 +43,7 @@ import {
   type DocWorkerLike,
 } from '../docClient';
 import { ReadOnlyError as LeafReadOnlyError } from '../writeGate';
+import { refuseIfReadOnly } from '../readOnlyRefusal';
 import type { MutationOp } from '../protocol';
 
 /** A worker that answers every mutate with success and records what reached it. */
@@ -183,6 +184,23 @@ describe('docClient write gate (#95)', () => {
       expect(mutatesPosted()).toBe(2);
     });
 
+    it('passes driveConnections writes (device credential plumbing, R5.30), with no toast', async () => {
+      await mutate({ op: 'delete', collection: 'driveConnections', id: 'kid@example.com' });
+      expect(mutatesPosted()).toBe(1);
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it("a store's own refusal is the same toast and the same `blocked` event", () => {
+      expect(refuseIfReadOnly('photo-upload')).toBe(true);
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(gateEvents('blocked')[0]![0]).toMatchObject({
+        context: { action: 'blocked', kind: 'photo-upload' },
+      });
+      expect(refuseIfReadOnly('photo-upload', { quiet: true })).toBe(true);
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(gateEvents('blocked')).toHaveLength(2);
+    });
+
     it('passes a batch made only of system writes, nested batches included', async () => {
       await mutate({
         op: 'batch',
@@ -224,6 +242,14 @@ describe('docClient write gate (#95)', () => {
       const events = gateEvents('would_block').map(([e]) => (e.context as { kind: string }).kind);
       expect(events).toEqual(['todos', 'accounts']);
       expect(gateEvents('blocked')).toHaveLength(0);
+    });
+
+    it("a store's own check goes ahead and shares the once-per-kind would_block log", async () => {
+      expect(refuseIfReadOnly('todos')).toBe(false);
+      await mutate(todo);
+      expect(mutatesPosted()).toBe(1);
+      expect(gateEvents('would_block')).toHaveLength(1);
+      expect(showToast).not.toHaveBeenCalled();
     });
 
     it('does not log system writes as would_block', async () => {

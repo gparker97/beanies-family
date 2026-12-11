@@ -94,6 +94,8 @@ export function useAiCapability() {
     familyId: string;
     signal?: AbortSignal;
     context?: ExtractionContext;
+    /** One bean per document (#95 WP3): the document's fingerprint (`documentId`). */
+    doc?: { id: string };
   }): ExtractOptions {
     return {
       tier: tier.value,
@@ -105,6 +107,7 @@ export function useAiCapability() {
       ...(planToken.value ? { planToken: planToken.value } : {}),
       ...(args.signal ? { signal: args.signal } : {}),
       ...(args.context ? { context: args.context } : {}),
+      ...(args.doc ? { doc: args.doc } : {}),
     };
   }
 

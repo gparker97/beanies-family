@@ -419,6 +419,8 @@ function handleDelete() {
     :icon="modalIcon"
     icon-bg="var(--tint-orange-8)"
     size="narrow"
+    :works-when-read-only="readOnly"
+    delete-works-when-read-only
     :save-label="readOnly ? t('action.close') : saveLabel"
     :save-ready="readOnly || v.canSave.value"
     :is-submitting="isSubmitting"

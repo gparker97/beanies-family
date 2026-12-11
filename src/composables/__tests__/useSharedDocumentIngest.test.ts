@@ -25,6 +25,21 @@ vi.mock('../useExtractionErrorToast', () => ({
   useExtractionErrorToast: () => ({ reportExtractionFailure }),
 }));
 
+// The read pre-flight (#95 WP3) is its own unit (`useReadPreflight.test.ts`); here it is a seam
+// that says "go ahead" unless a case says otherwise, so the spine's own assertions are unchanged.
+const preflight = vi.fn();
+const preflightStatement = vi.fn();
+vi.mock('../useReadPreflight', () => ({
+  useReadPreflight: () => ({
+    preflight: (r: unknown) => preflight(r),
+    preflightStatement: (r: unknown) => preflightStatement(r),
+  }),
+}));
+// The document fingerprint (#95 WP3): null by default, so the byte-identical option assertions
+// below still see exactly what they did; the WP3 cases set an id.
+const documentId = vi.fn();
+vi.mock('@/services/ai/documentId', () => ({ documentId: (i: unknown) => documentId(i) }));
+
 let online = true;
 vi.mock('../useOnline', () => ({ useOnline: () => ({ isOnline: { value: online } }) }));
 
@@ -39,13 +54,19 @@ vi.mock('../useAiCapability', () => ({
     isConfigured: { value: aiConfigured },
     // The ONE options assembly (#107). Mirrors the real shape closely enough that the
     // byte-identical assertions below still see exactly what `read()` sends.
-    extractOptions: (a: { grant: unknown; familyId: string; context?: unknown }) => ({
+    extractOptions: (a: {
+      grant: unknown;
+      familyId: string;
+      context?: unknown;
+      doc?: { id: string };
+    }) => ({
       tier: aiTier,
       todayIso: '2026-06-03',
       byok: undefined,
       grant: a.grant,
       familyId: a.familyId,
       ...(a.context ? { context: a.context } : {}),
+      ...(a.doc ? { doc: a.doc } : {}),
     }),
   }),
 }));
@@ -126,7 +147,11 @@ vi.mock('../useDocumentConsent', () => ({
 // what budget it spends, and what it dispatches.
 const prepareStatementUnits = vi.fn();
 const readStatement = vi.fn();
-vi.mock('@/services/ai/statementExtraction', () => ({
+vi.mock('@/services/ai/statementExtraction', async (importOriginal) => ({
+  // The pass cap (#95 WP3) is pure and pinned in `statementExtraction.test.ts`: the real one, so
+  // these cases see exactly what the reader would be handed.
+  capStatementUnits: (await importOriginal<typeof import('@/services/ai/statementExtraction')>())
+    .capStatementUnits,
   prepareStatementUnits: (i: unknown) => prepareStatementUnits(i),
   readStatement: (p: unknown, o: unknown, cb: unknown) => readStatement(p, o, cb),
   looksLikeCsv: () => false,
@@ -230,6 +255,9 @@ beforeEach(() => {
   readerEnabled = true;
   consentOpen.value = false;
   requestConsent.mockReset().mockResolvedValue({});
+  preflight.mockReset().mockResolvedValue(true);
+  preflightStatement.mockReset().mockResolvedValue({ ok: true });
+  documentId.mockReset().mockResolvedValue(null);
   extractShareFromDocuments.mockResolvedValue(EVENT_RESULT);
   extractShareFromText.mockResolvedValue(EVENT_RESULT);
   // Default: the link resolves to page text. Individual tests override for jsonld/refusal.
@@ -2429,5 +2457,293 @@ describe('the statement branch (#107)', () => {
       DEFERRED as never
     );
     expect(prepareStatementUnits).toHaveBeenCalledWith({ kind: 'pdf', file: original });
+  });
+});
+
+describe('one bean per document and the read pre-flight (#95 WP3)', () => {
+  const DOC = 'a'.repeat(64);
+  const STATEMENT_DETECTED = {
+    ...EVENT_RESULT,
+    data: { kind: 'transactions', transactions: { account: {}, period: {} } },
+  };
+  const PDF_UNITS = {
+    units: [{ source: { kind: 'images', imageDataUrls: ['p1'] }, page: 1 }],
+    droppedPages: [],
+    unitsBeyondCap: 0,
+    pageCount: 7,
+    textUnits: 0,
+    source: 'pdf',
+  };
+  const pdf = () => new File(['%PDF-1.4'], 'statement.pdf', { type: 'application/pdf' });
+
+  beforeEach(() => {
+    prepareStatementUnits.mockReset().mockResolvedValue(PDF_UNITS);
+    readStatement.mockReset().mockResolvedValue({ ok: false, errorCode: 'provider_error' });
+  });
+
+  it('the share path runs the pre-flight BEFORE consent; a refusal asks nothing and reads nothing', async () => {
+    preflight.mockResolvedValueOnce(false);
+    await ingestSharedContent({ files: [img()] }, meta);
+    expect(preflight).toHaveBeenCalledWith({ kind: 'read' });
+    expect(requestConsent).not.toHaveBeenCalled();
+    expect(extractShareFromDocuments).not.toHaveBeenCalled();
+  });
+
+  it('in-app, a refusal reads nothing (consent was the door, before its picker)', async () => {
+    preflight.mockResolvedValueOnce(false);
+    await ingestInAppSource(
+      { kind: 'paste', text: 'Sports day Tuesday at 9am at the gate' },
+      doorGrant
+    );
+    expect(extractShareFromText).not.toHaveBeenCalled();
+    expect(dispatchSharePayload).not.toHaveBeenCalled();
+  });
+
+  it('a link is never pre-flighted (a page that declares its recipe is read free)', async () => {
+    await ingestSharedContent({ files: [], text: 'https://example.com/cake' }, meta);
+    expect(preflight).not.toHaveBeenCalled();
+  });
+
+  it('an unhinted document read names the document; the envelope carries the id', async () => {
+    documentId.mockResolvedValue(DOC);
+    await ingestInAppSource({ kind: 'file', file: img() }, doorGrant);
+    expect(extractShareFromDocuments.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ doc: { id: DOC } })
+    );
+    expect(dispatchSharePayload.mock.calls[0][0].env.docId).toBe(DOC);
+  });
+
+  it('a stated (hinted) read names nothing', async () => {
+    documentId.mockResolvedValue(DOC);
+    await ingestInAppSource({ kind: 'file', file: img(), hint: 'event' }, doorGrant);
+    expect(extractShareFromDocuments.mock.calls[0][1]).not.toHaveProperty('doc');
+    expect(documentId).not.toHaveBeenCalled();
+  });
+
+  it('a statement found by an unhinted read: whole page count, the pass open, the same id on every page', async () => {
+    documentId.mockResolvedValue(DOC);
+    extractShareFromDocuments.mockResolvedValueOnce(STATEMENT_DETECTED);
+    await ingestInAppSource({ kind: 'file', file: pdf() }, doorGrant);
+    expect(preflightStatement).toHaveBeenCalledWith({
+      kind: 'statement',
+      pages: 7,
+      passOpen: true,
+      sent: true,
+    });
+    // The pre-flight comes before the statement consent.
+    expect(preflightStatement.mock.invocationCallOrder[0]!).toBeLessThan(
+      requestConsent.mock.invocationCallOrder[0]!
+    );
+    expect(readStatement.mock.calls[0][1]).toEqual(expect.objectContaining({ doc: { id: DOC } }));
+    // The classify read's id is used as is: the document is hashed once, not twice.
+    expect(documentId).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stated statement is pre-flighted once, with its page count and no pass', async () => {
+    documentId.mockResolvedValue(DOC);
+    await ingestInAppSource({ kind: 'file', file: pdf(), hint: 'transactions' }, DEFERRED as never);
+    expect(preflight).not.toHaveBeenCalled();
+    expect(preflightStatement).toHaveBeenCalledTimes(1);
+    expect(preflightStatement).toHaveBeenCalledWith({
+      kind: 'statement',
+      pages: 7,
+      passOpen: false,
+      sent: false,
+    });
+  });
+
+  it('a statement the pre-flight refuses asks no consent and reads no page', async () => {
+    preflightStatement.mockResolvedValueOnce({ ok: false });
+    await ingestInAppSource({ kind: 'file', file: pdf(), hint: 'transactions' }, DEFERRED as never);
+    expect(requestConsent).not.toHaveBeenCalled();
+    expect(readStatement).not.toHaveBeenCalled();
+  });
+
+  // ── review fixes: one bean per document, end to end ──
+
+  const PDF_PAGES = (n: number) => ({
+    ...PDF_UNITS,
+    units: Array.from({ length: n }, (_, i) => ({
+      source: { kind: 'images', imageDataUrls: [`p${i + 1}`] },
+      page: i + 1,
+    })),
+    pageCount: n,
+  });
+
+  it('a long trial statement found by a charged read is read to the pass, never refused after the bean', async () => {
+    // The classify read spent the bean and opened a 5-page pass; the pre-flight says read 5.
+    documentId.mockResolvedValue(DOC);
+    extractShareFromDocuments.mockResolvedValueOnce(STATEMENT_DETECTED);
+    prepareStatementUnits.mockResolvedValueOnce(PDF_PAGES(7));
+    preflightStatement.mockResolvedValueOnce({ ok: true, pageCap: 5 });
+    await ingestInAppSource({ kind: 'file', file: pdf() }, doorGrant);
+
+    // The consent states the pages that will be read, and only those are sent.
+    expect(requestConsent).toHaveBeenCalledWith({ kind: 'transactions', reads: 5 });
+    const sent = readStatement.mock.calls[0][0] as {
+      units: { page: number }[];
+      unitsBeyondCap: number;
+      unitCap?: number;
+    };
+    expect(sent.units.map((u) => u.page)).toEqual([1, 2, 3, 4, 5]);
+    // The review's beyond-cap notice says the rest were not read, naming 5, not 12.
+    expect(sent).toMatchObject({ unitsBeyondCap: 2, unitCap: 5 });
+    const capped = logEvent.mock.calls.find((c) => c[0].context?.action === 'pass_capped');
+    expect(capped?.[0].context).toMatchObject({ count: 5 });
+  });
+
+  it('a statement that fits the pass is read whole, with nothing logged as capped', async () => {
+    documentId.mockResolvedValue(DOC);
+    extractShareFromDocuments.mockResolvedValueOnce(STATEMENT_DETECTED);
+    prepareStatementUnits.mockResolvedValueOnce(PDF_PAGES(4));
+    preflightStatement.mockResolvedValueOnce({ ok: true, pageCap: 5 });
+    await ingestInAppSource({ kind: 'file', file: pdf() }, doorGrant);
+    expect(requestConsent).toHaveBeenCalledWith({ kind: 'transactions', reads: 4 });
+    expect(actions()).not.toContain('pass_capped');
+  });
+
+  it('a long stated TEXT statement is held to what one bean covers: consent and reads say 5, not 9', async () => {
+    // A 500-line CSV under the Transactions tile: 9 chunks, no page count, no pass yet. Unheld,
+    // chunk 1 spends the trial's bean, 2 to 6 ride its pass and chunk 7 meets a 402.
+    documentId.mockResolvedValue(DOC);
+    prepareStatementUnits.mockResolvedValueOnce({
+      units: Array.from({ length: 9 }, (_, i) => ({
+        source: { kind: 'text', text: `chunk ${i}` },
+      })),
+      droppedPages: [],
+      unitsBeyondCap: 0,
+      textUnits: 9,
+      source: 'csv',
+    });
+    preflightStatement.mockResolvedValueOnce({ ok: true, pageCap: 5 });
+    await ingestInAppSource(
+      {
+        kind: 'paste',
+        text: 'date,description,amount\n2026-08-01,COLD STORAGE,12.50',
+        hint: 'transactions',
+      },
+      DEFERRED as never
+    );
+
+    expect(preflightStatement).toHaveBeenCalledWith({
+      kind: 'statement',
+      pages: undefined,
+      passOpen: false,
+      sent: false,
+    });
+    expect(requestConsent).toHaveBeenCalledWith({ kind: 'transactions', reads: 5 });
+    const sent = readStatement.mock.calls[0][0] as {
+      units: { source: { text: string } }[];
+      unitsBeyondCap: number;
+      unitCap?: number;
+      textUnits: number;
+    };
+    expect(sent.units.map((u) => u.source.text)).toEqual([0, 1, 2, 3, 4].map((i) => `chunk ${i}`));
+    // The review's "only the first 5" notice, and only 5 text-budget slots spent.
+    expect(sent).toMatchObject({ unitsBeyondCap: 4, unitCap: 5, textUnits: 5 });
+    expect(readStatement.mock.calls[0][1]).toEqual(expect.objectContaining({ doc: { id: DOC } }));
+    const capped = logEvent.mock.calls.find((c) => c[0].context?.action === 'pass_capped');
+    expect(capped?.[0].context.detail).toContain('entry:hinted');
+  });
+
+  it('"not right? → Transactions" rides the pass the first read opened: pre-flighted as pass open', async () => {
+    const prepared = { kind: 'images', imageDataUrls: ['data:image/jpeg;base64,AAAA'] };
+    await ingestInAppSource(
+      {
+        kind: 'correction',
+        env: { sourceFile: null, docId: DOC, correction: { source: prepared as never } },
+        from: 'event',
+        to: 'transactions',
+      },
+      DEFERRED as never
+    );
+    expect(preflightStatement).toHaveBeenCalledWith({
+      kind: 'statement',
+      pages: undefined,
+      passOpen: true,
+      sent: false,
+    });
+    // The page reads carry the id and no `correction`, so the proxy spends the pass on them.
+    const opts = readStatement.mock.calls[0][1] as Record<string, unknown>;
+    expect(opts).toEqual(expect.objectContaining({ doc: { id: DOC } }));
+    expect(opts).not.toHaveProperty('correction');
+  });
+
+  it('a correction whose first read named nothing has no pass to ride', async () => {
+    const prepared = { kind: 'images', imageDataUrls: ['data:image/jpeg;base64,AAAA'] };
+    await ingestInAppSource(
+      {
+        kind: 'correction',
+        env: { sourceFile: null, correction: { source: prepared as never } },
+        from: 'event',
+        to: 'transactions',
+      },
+      DEFERRED as never
+    );
+    expect(preflightStatement).toHaveBeenCalledWith(
+      expect.objectContaining({ passOpen: false, sent: false })
+    );
+  });
+
+  it('an unhinted TEXT read names the text, so a statement in it rides the same pass', async () => {
+    documentId.mockResolvedValue(DOC);
+    extractShareFromText.mockResolvedValueOnce(STATEMENT_DETECTED);
+    prepareStatementUnits.mockResolvedValueOnce({
+      units: [{ source: { kind: 'text', text: 'chunk' } }],
+      droppedPages: [],
+      unitsBeyondCap: 0,
+      textUnits: 1,
+      source: 'text',
+    });
+    await ingestInAppSource(
+      { kind: 'paste', text: 'Sports day Tuesday at 9am at the gate' },
+      doorGrant
+    );
+    expect(extractShareFromText.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ doc: { id: DOC } })
+    );
+    expect(preflightStatement).toHaveBeenCalledWith({
+      kind: 'statement',
+      pages: undefined,
+      passOpen: true,
+      sent: true,
+    });
+    expect(readStatement.mock.calls[0][1]).toEqual(expect.objectContaining({ doc: { id: DOC } }));
+  });
+
+  it('an unhinted text result carries the id, for a later "not right? → Transactions"', async () => {
+    documentId.mockResolvedValue(DOC);
+    await ingestInAppSource(
+      { kind: 'paste', text: 'Sports day Tuesday at 9am at the gate' },
+      doorGrant
+    );
+    expect(dispatchSharePayload.mock.calls[0][0].env.docId).toBe(DOC);
+  });
+
+  it('a stated text read and a link page name nothing', async () => {
+    documentId.mockResolvedValue(DOC);
+    await ingestInAppSource(
+      { kind: 'paste', text: 'Sports day Tuesday at 9am at the gate', hint: 'event' },
+      doorGrant
+    );
+    await ingestSharedContent({ files: [], text: 'https://example.com/cake' }, meta);
+    expect(extractShareFromText).toHaveBeenCalledTimes(2);
+    for (const call of extractShareFromText.mock.calls) expect(call[1]).not.toHaveProperty('doc');
+    expect(documentId).not.toHaveBeenCalled();
+  });
+
+  it("a correction to Transactions reads under the first read's id, never a new one", async () => {
+    const prepared = { kind: 'images', imageDataUrls: ['data:image/jpeg;base64,AAAA'] };
+    await ingestInAppSource(
+      {
+        kind: 'correction',
+        env: { sourceFile: null, docId: DOC, correction: { source: prepared as never } },
+        from: 'event',
+        to: 'transactions',
+      },
+      DEFERRED as never
+    );
+    expect(documentId).not.toHaveBeenCalled();
+    expect(readStatement.mock.calls[0][1]).toEqual(expect.objectContaining({ doc: { id: DOC } }));
   });
 });

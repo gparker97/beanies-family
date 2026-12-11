@@ -25,6 +25,7 @@ import { trackFeature } from '@/services/analytics/plausible';
 import { logEvent } from '@/services/telemetry/logEvent';
 import { reportError } from '@/utils/errorReporter';
 import { attachmentKind, type AttachmentKind } from '@/utils/attachmentKind';
+import { ReadOnlyError } from '@/services/automerge/worker/writeGate';
 import {
   AttachmentRejectedError,
   classifyAttachmentFile,
@@ -183,8 +184,13 @@ export function usePhotos(options: UsePhotosOptions): UsePhotosReturn {
     // awaits so the UI spinner tiles render immediately. Decrement
     // happens per file in the loop below regardless of success.
     uploading.value += accepted.length;
+    // Read-only: the first refusal has already toasted and logged; the rest of the batch is not
+    // attempted (one message, never one per file). `continue` inside the `try` still runs the
+    // `finally`, so the spinner count unwinds.
+    let refusedReadOnly = false;
     for (const { file, kind } of accepted) {
       try {
+        if (refusedReadOnly) continue;
         const result = await store.addPhoto(file, options.collection, entityId, createdBy);
         if (result.status === 'completed') {
           completedIds.push(result.photoId);
@@ -192,6 +198,11 @@ export function usePhotos(options: UsePhotosOptions): UsePhotosReturn {
           queuedIds.push(result.photoId);
         }
       } catch (e) {
+        if (e instanceof ReadOnlyError) {
+          // The gate spoke (one info toast, one `read-only-gate blocked` event). Nothing more.
+          refusedReadOnly = true;
+          continue;
+        }
         if (e instanceof AttachmentRejectedError) {
           // The store refused it after our own check passed (the write gate closed between
           // the two reads). It already logged `rejected`; only tell the person.

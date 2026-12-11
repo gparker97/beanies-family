@@ -94,6 +94,10 @@ vi.mock('@/stores/syncStore', () => ({
 vi.mock('@/stores/familyContextStore', () => ({
   useFamilyContextStore: () => ({ activeFamilyId: 'fam-usephotos-test' }),
 }));
+// `photoStore.activate` watches the family turning writable again (#95 R5.27).
+vi.mock('@/stores/entitlementStore', () => ({
+  useEntitlementStore: () => ({ isReadOnly: false }),
+}));
 
 // useToast / useTranslation return trivial stubs so we can count calls.
 const toastCalls: Array<{
@@ -101,21 +105,22 @@ const toastCalls: Array<{
   title: string;
   options?: { surface?: string; context?: Record<string, unknown>; error?: unknown };
 }> = [];
-vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({
-    showToast: (
-      type: string,
-      title: string,
-      _message?: string,
-      options?: { surface?: string; context?: Record<string, unknown>; error?: unknown }
-    ) => toastCalls.push({ type, title, options }),
-  }),
-}));
+vi.mock('@/composables/useToast', () => {
+  const showToast = (
+    type: string,
+    title: string,
+    _message?: string,
+    options?: { surface?: string; context?: Record<string, unknown>; error?: unknown }
+  ) => toastCalls.push({ type, title, options });
+  // `showToast` itself too: the read-only gate's one toast is the module export.
+  return { useToast: () => ({ showToast }), showToast };
+});
 vi.mock('@/composables/useTranslation', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 import { usePhotos, MAX_PHOTOS_PER_SET } from '../usePhotos';
+import { setWriteGate } from '@/services/automerge/worker/writeGate';
 import { logEvent } from '@/services/telemetry/logEvent';
 import { reportError } from '@/utils/errorReporter';
 import { ATTACHMENT_MAX_BYTES } from '@/utils/attachmentFilePolicy';
@@ -195,6 +200,30 @@ describe('usePhotos', () => {
     expect(Object.keys(actual)).toHaveLength(2);
     expect(photoIds.value).toEqual(ids);
     expect(photos.value).toHaveLength(2);
+  });
+
+  it('read-only: the gate speaks once; usePhotos adds no toast and skips the rest of the batch', async () => {
+    const photoIds = ref<string[]>([]);
+    const updatePhotoIds = vi.fn();
+    const { add, uploading } = usePhotos({
+      collection: 'activities',
+      entityId: ref('act-1'),
+      photoIds,
+      updatePhotoIds,
+    });
+    const addPhoto = vi.spyOn(usePhotoStore(), 'addPhoto');
+    setWriteGate(() => ({ block: true, wouldBlock: true }));
+
+    const ids = await add([makeFile('a.jpg'), makeFile('b.jpg')]);
+
+    expect(ids).toEqual([]);
+    expect(addPhoto).toHaveBeenCalledTimes(1);
+    expect(driveMocks.createFile).not.toHaveBeenCalled();
+    expect(updatePhotoIds).not.toHaveBeenCalled();
+    // The only toast is the gate's own (one, info), never usePhotos' "upload failed".
+    expect(toastCalls.map((c) => c.type)).toEqual(['info']);
+    expect(reportError).not.toHaveBeenCalled();
+    expect(uploading.value).toBe(0);
   });
 
   it('enforces the 4-photo cap', async () => {

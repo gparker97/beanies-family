@@ -26,18 +26,18 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/composables/useTranslation', () => ({
   useTranslation: () => ({ t: (k: string) => k }),
 }));
-vi.mock('@/composables/useSounds', () => ({
-  useSounds: () => ({ playWhoosh: vi.fn(), playPop: vi.fn() }),
-}));
+const sounds = vi.hoisted(() => ({ playWhoosh: vi.fn(), playPop: vi.fn() }));
+vi.mock('@/composables/useSounds', () => ({ useSounds: () => sounds }));
 vi.mock('@/composables/useConfirm', () => ({ confirm: vi.fn() }));
 
 const store = vi.hoisted(() => ({
   todos: [] as unknown[],
-  toggleComplete: vi.fn(),
+  // A real save answers the saved item; a refused one (read-only, a failure) answers null.
+  toggleComplete: vi.fn(async () => ({ id: 't-1' }) as unknown),
   skipOccurrence: vi.fn(),
   setRepeat: vi.fn(),
   setNotifyParents: vi.fn(),
-  updateTodo: vi.fn(),
+  updateTodo: vi.fn(async () => ({ id: 't-1' }) as unknown),
   setSomeday: vi.fn(),
   discardTodo: vi.fn(),
   acknowledgeHint: vi.fn(),
@@ -109,6 +109,33 @@ describe('TodoViewEditModal (#123)', () => {
 
     await w.get('[data-testid="todo-complete-checkbox"]').trigger('click');
     expect(store.toggleComplete).toHaveBeenCalledWith('t-1', expect.any(String));
+  });
+
+  it('a refused tick (read-only, or a failure) plays no sound and keeps the drawer open', async () => {
+    vi.useFakeTimers();
+    store.toggleComplete.mockResolvedValueOnce(null);
+    const w = mountDrawer(todo());
+    await w.get('[data-testid="todo-complete-checkbox"]').trigger('click');
+    await flushPromises();
+    vi.advanceTimersByTime(1000);
+    expect(sounds.playPop).not.toHaveBeenCalled();
+    expect(w.emitted('close')).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  it('a refused field save keeps the field open with what was typed', async () => {
+    store.updateTodo.mockResolvedValueOnce(null);
+    const w = mountDrawer(todo({ dueDate: '2026-10-14' }));
+    const dateField = w
+      .findAllComponents({ name: 'FormFieldGroup' })
+      .find((f) => f.props('label') === 'todo.dueDate')!;
+    await dateField.getComponent(InlineEditField).trigger('click');
+    dateField.getComponent(BeanieDatePicker).vm.$emit('update:modelValue', '2026-10-20');
+    await flushPromises();
+    expect(store.updateTodo).toHaveBeenCalledWith('t-1', { dueDate: '2026-10-20' });
+    const picker = dateField.findComponent(BeanieDatePicker);
+    expect(picker.exists()).toBe(true);
+    expect(picker.props('modelValue')).toBe('2026-10-20');
   });
 
   it('a plain to-do keeps Track as, Delete, and offers the repeat', () => {

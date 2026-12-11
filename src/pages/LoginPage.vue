@@ -40,6 +40,7 @@ import { reportError } from '@/utils/errorReporter';
 import { endCreateAttempt } from '@/services/telemetry/onboardingAttempt';
 import type { SignInVia } from '@/utils/podSetupPending';
 import { hasPendingKeptRecipe, KEPT_RECIPE_DESTINATION } from '@/utils/recipeKeepStash';
+import { afterSignInPath } from '@/services/billing/planLink';
 import { setPreAuthIdle } from '@/utils/appUpdateSignals';
 import LoginSlowNotice from '@/components/login/LoginSlowNotice.vue';
 
@@ -862,7 +863,8 @@ function handleSignedIn(destination: string, via?: SignInVia) {
   // where it will be waiting for review (#92). One line here rather than a global watcher
   // on auth/pod transitions: this function is the single canonical arrival point for EVERY
   // entry path, so it already covers every journey a watcher would have had to guess at.
-  router.replace(hasPendingKeptRecipe() ? KEPT_RECIPE_DESTINATION : destination);
+  // A plan link opened while signed out (#95 WP2) is held for this tab: back to the Plan page.
+  router.replace(hasPendingKeptRecipe() ? KEPT_RECIPE_DESTINATION : afterSignInPath(destination));
 }
 
 /** "Start over instead" from the resume-setup screen — abandon the half-finished onboarding. */

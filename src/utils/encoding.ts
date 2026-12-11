@@ -161,6 +161,15 @@ export async function sha256Hex(input: string): Promise<string> {
   return toHex(new Uint8Array(hash));
 }
 
+/**
+ * SHA-256 of raw bytes (a file's contents), lowercase hex. The document fingerprint
+ * (`services/ai/documentId`) hashes a whole PDF or photo with it: `crypto.subtle` digests the
+ * buffer natively, with no string copy of the document.
+ */
+export async function sha256HexOfBytes(bytes: ArrayBuffer | Uint8Array): Promise<string> {
+  return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource)));
+}
+
 function toHex(bytes: Uint8Array): string {
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))

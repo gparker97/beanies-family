@@ -22,6 +22,7 @@ import { EXTRACT_LONG_EDGE } from '@/utils/pdfExtractionImages';
 import { MAX_SHARE_TEXT_CHARS } from '@/services/share/types';
 import { STATEMENT_MAX_PAGES, readStatementPdf } from '@/utils/statement/statementPages';
 import { MODEL_LIST_MAX } from './extractionPrompt';
+import { bumpAllowanceEpoch } from './providers/managedProvider';
 import {
   extractStatementFromSource,
   prepareImageSource,
@@ -88,6 +89,8 @@ export interface PreparedStatement {
   /** How many units are TEXT, for the caller's text budget. */
   textUnits: number;
   source: StatementReadResult['source'];
+  /** Set by `capStatementUnits`: the cap this read is held to, below `STATEMENT_MAX_UNITS`. */
+  unitCap?: number;
 }
 
 /** A read that produced at least one unit, or the code of the failure that ended it. */
@@ -296,12 +299,52 @@ export async function prepareStatementUnits(input: StatementInput): Promise<Prep
 }
 
 /**
+ * Hold a prepared statement to its first `cap` pages (#95 WP3): the units one bean's document pass
+ * covers on the trial (a pass already open, or a text statement whose first chunk opens it), so no
+ * unit is charged past that bean. Pure, with
+ * NO network and no second render. The cut is said, never silent: the pages past it count as
+ * beyond the cap (the review's "only the first {count} pages were read" notice), exactly as the
+ * reader's own 12-page cap does.
+ *
+ *   - a PDF keeps its pages up to `cap`, read and set aside alike; if the classifier kept none of
+ *     them, those pages are read anyway (as `prepareStatementUnits` does when it keeps none);
+ *   - photos and text chunks keep the first `cap`.
+ *
+ * Returns the SAME object when the statement already fits, so a caller can tell nothing changed.
+ */
+export function capStatementUnits(prepared: PreparedStatement, cap: number): PreparedStatement {
+  const { pageCount } = prepared;
+  if (prepared.source === 'pdf' && pageCount !== undefined) {
+    if (pageCount <= cap) return prepared;
+    let units = prepared.units.filter((u) => u.page !== undefined && u.page <= cap);
+    let droppedPages = prepared.droppedPages.filter((d) => d.page <= cap);
+    if (units.length === 0) {
+      units = droppedPages.map((d) => ({ source: d.source, page: d.page }));
+      droppedPages = [];
+    }
+    return { ...prepared, units, droppedPages, unitsBeyondCap: pageCount - cap, unitCap: cap };
+  }
+  if (prepared.units.length <= cap) return prepared;
+  const units = prepared.units.slice(0, cap);
+  return {
+    ...prepared,
+    units,
+    unitsBeyondCap: prepared.unitsBeyondCap + prepared.units.length - cap,
+    textUnits: prepared.textUnits > 0 ? units.length : 0,
+    unitCap: cap,
+  };
+}
+
+/**
  * Send every prepared unit, one call each, and merge what came back.
  *
  * A single unit's failure does not end the run (one unreadable page must not cost the family the
  * other four); a TERMINAL code does, and the units after it are recorded as failed with that
  * code rather than attempted. If NO unit was read, the caller gets the last code to report once
  * through the shared toast mapping.
+ *
+ * `opts.doc` (the statement's `documentId`) rides on EVERY unit, so the managed proxy charges the
+ * first page read and lets the rest through on the pass it opens: one bean per document.
  */
 export async function readStatement(
   prepared: PreparedStatement,
@@ -343,6 +386,12 @@ export async function readStatement(
     if (lastCode && TERMINAL_CODES.has(lastCode)) stoppedBy = lastCode;
   }
   onProgress({ done: total, total });
+  // One meter refresh for the whole statement (#95 WP3): the provider does not bump per page of a
+  // document (`opts.doc`), because a pass covers those pages and twelve usage reads would count
+  // against the family's rate limit for one bean.
+  if (opts.tier === 'managed' && opts.doc && units.some((u) => u.status !== 'failed')) {
+    bumpAllowanceEpoch();
+  }
 
   const failed = units.filter((u) => u.status === 'failed').length;
   const capped = units.filter((u) => u.status === 'capped').length;
@@ -369,6 +418,7 @@ export async function readStatement(
       units,
       droppedPages: prepared.droppedPages,
       unitsBeyondCap: prepared.unitsBeyondCap,
+      ...(prepared.unitCap !== undefined ? { unitCap: prepared.unitCap } : {}),
       ...(prepared.pageCount !== undefined ? { pageCount: prepared.pageCount } : {}),
       source: prepared.source,
     },

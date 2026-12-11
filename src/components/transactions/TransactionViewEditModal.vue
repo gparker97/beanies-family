@@ -322,6 +322,7 @@ async function handleDelete() {
     :icon="categoryEmoji || '💰'"
     icon-bg="var(--tint-slate-5)"
     size="narrow"
+    works-when-read-only
     :save-label="t('action.close')"
     save-gradient="orange"
     :show-delete="isEditable"

@@ -97,6 +97,8 @@ import { sameOffsetNow, knownDeviceTimeZone, type HomeTimeZoneSource } from '@/u
 import { useFamilyStore } from '@/stores/familyStore';
 import { logEvent } from '@/services/telemetry';
 import { createChangeGate, type ChangeGate } from '@/services/telemetry/emitPolicy';
+import { ReadOnlyError, skipWhileReadOnly } from '@/services/automerge/worker/writeGate';
+import { refuseIfReadOnly } from '@/services/automerge/worker/readOnlyRefusal';
 import type {
   CalendarConnection,
   CalendarEventLink,
@@ -1397,16 +1399,80 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     return { outcome: 'ok', wrote };
   }
 
+  /**
+   * Reconcile every connection, then sweep any connection stuck mid-disconnect.
+   *
+   * Each connection is ISOLATED (#95 R5.28): one connection's throw (a lock, a doc read, a write
+   * the gate refused) is classified, logged once for this pass, and the next connection still
+   * runs, as does the disconnect sweep. Only when EVERY connection in the pass failed is it
+   * reported (one `reportError`), since that is the family's whole calendar not syncing.
+   */
   async function reconcileAll(opts: { verifyExisting: boolean; force?: boolean }): Promise<void> {
     if (!isFlagEnabled(FLAG)) return;
     const list = connections.value.filter((c) => c.status !== 'disconnecting');
+    let failed = 0;
+    let firstError: unknown = null;
     for (const c of list) {
-      await reconcileConnection(c.id, opts);
+      try {
+        await reconcileConnection(c.id, opts);
+      } catch (e) {
+        failed += 1;
+        firstError ??= e;
+        logEvent({
+          level: 'warn',
+          surface: 'calendar-sync',
+          message: '[calendarSync] one connection failed to reconcile; the others still ran',
+          // No allowlisted key exists for a connection id: a short tail rides `detail`, the
+          // same device-local, non-identifying form the member removal events use.
+          context: {
+            action: 'reconcile-connection-failed',
+            error_code: classifyReconcileThrow(e),
+            detail: `conn=${c.id.slice(-6)}`,
+          },
+          error: e,
+        });
+      }
     }
-    // Always sweep any connection stuck mid-disconnect.
+    if (list.length > 0 && failed === list.length) {
+      reportError({
+        surface: 'calendar-sync',
+        message: '[calendarSync] every calendar connection failed to reconcile in this pass',
+        error: firstError,
+        severity: 'error',
+        context: {
+          action: 'reconcile-all-failed',
+          count: failed,
+          error_code: classifyReconcileThrow(firstError),
+        },
+      });
+    }
+    // Always sweep any connection stuck mid-disconnect, whatever the pass above did. Each
+    // teardown reports its own outcome; a throw here is isolated the same way.
     for (const c of connections.value.filter((c) => c.status === 'disconnecting')) {
-      await finishDisconnect(c.id);
+      try {
+        await finishDisconnect(c.id);
+      } catch (e) {
+        logEvent({
+          level: 'warn',
+          surface: 'calendar-sync',
+          message: '[calendarSync] a disconnect teardown threw; it retries on the next pass',
+          context: {
+            action: 'disconnect-teardown-threw',
+            error_code: classifyReconcileThrow(e),
+            detail: `conn=${c.id.slice(-6)}`,
+          },
+          error: e,
+        });
+      }
     }
+  }
+
+  /** A closed vocabulary for a throw out of one connection's reconcile. */
+  function classifyReconcileThrow(e: unknown): string {
+    if (e instanceof CalendarApiError) return e.kind;
+    if (e instanceof ReadOnlyError) return 'read_only';
+    if (e instanceof Error) return e.name || 'Error';
+    return 'unknown';
   }
 
   // ── Public actions ──────────────────────────────────────────────────────────
@@ -2130,8 +2196,14 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     return match.summary;
   }
 
-  /** Manual "Sync now" — full verify reconcile, bypassing the freshness skip. */
-  async function syncNow(connectionId?: string): Promise<SyncOutcome | void> {
+  /**
+   * Manual "Sync now" — full verify reconcile, bypassing the freshness skip.
+   *
+   * Read-only (#95 R5.28): refused up front with the one read-only toast, before any provider
+   * call, and answered `'read_only'` so the caller adds no second message.
+   */
+  async function syncNow(connectionId?: string): Promise<SyncOutcome | 'read_only' | void> {
+    if (refuseIfReadOnly('calendar-sync')) return 'read_only';
     if (connectionId) {
       return reconcileConnection(connectionId, { verifyExisting: true, force: true });
     }
@@ -2140,11 +2212,14 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
 
   // ── Triggers (registered only when the flag is on) ──────────────────────────
 
-  /** The AUTOMATIC reconcile entry (poll, wake, activity edits): never while the stores hold a
-   *  projection snapshot, whose connection rows it would write back. `syncNow` (a person's
-   *  tap) is not gated. */
+  /** The AUTOMATIC reconcile entry (poll, wake, and the edit-debounced push): never while the
+   *  stores hold a projection snapshot, whose connection rows it would write back, and never
+   *  while the family is read-only (#95 R5.28): every connection write would be refused, so the
+   *  pass would push to the provider and then toast every five minutes. It resumes on its own
+   *  at the next poll once the family is writable. `syncNow` (a person's tap) refuses itself. */
   function autoReconcile(opts: { verifyExisting: boolean }): Promise<void> {
     if (!storesAuthoritative.value) return Promise.resolve();
+    if (skipWhileReadOnly('calendar-sync')) return Promise.resolve();
     return reconcileAll(opts);
   }
 
@@ -2177,6 +2252,7 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
       () => {
         if (editDebounce) clearTimeout(editDebounce);
         editDebounce = setTimeout(() => {
+          // Through `autoReconcile`, which skips while read-only (R5.28).
           if (isVisible.value) void autoReconcile({ verifyExisting: false });
         }, EDIT_DEBOUNCE_MS);
       }

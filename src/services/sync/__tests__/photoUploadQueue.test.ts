@@ -18,6 +18,8 @@ import {
   type QueuedPhotoUpload,
 } from '../photoUploadQueue';
 
+import { setWriteGate, __resetWriteGateForTesting } from '@/services/automerge/worker/writeGate';
+
 function makeEntry(overrides: Partial<Omit<QueuedPhotoUpload, 'id' | 'createdAt'>> = {}) {
   return {
     photoId: overrides.photoId ?? crypto.randomUUID(),
@@ -143,6 +145,70 @@ describe('photoUploadQueue', () => {
     const remaining = await getPending();
     expect(remaining).toHaveLength(1);
     expect(remaining[0]!.photoId).toBe('p-fail');
+  });
+
+  describe('retry and read-only (#95 R5.27)', () => {
+    afterEach(() => __resetWriteGateForTesting());
+
+    /** The `retry-scheduled` events, in order. */
+    const retries = () =>
+      logEvent.mock.calls
+        .map((c) => c[0] as { level: string; context?: Record<string, unknown> })
+        .filter((e) => e.context?.action === 'retry-scheduled');
+
+    it('while read-only nothing drains and no retry is armed; it drains once writable', async () => {
+      logEvent.mockClear();
+      const handler = vi.fn().mockResolvedValue(undefined);
+      setFlushHandler(handler);
+      await enqueueUpload(makeEntry({ photoId: 'p1' }));
+      let readOnly = true;
+      setWriteGate(() => ({ block: readOnly, wouldBlock: readOnly }));
+
+      await flushQueue();
+      expect(handler).not.toHaveBeenCalled();
+      expect(await getPending()).toHaveLength(1);
+      expect(retries()).toHaveLength(0);
+      expect(actions()).toContain('skipped_read_only');
+
+      readOnly = false;
+      await flushQueue();
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(await getPending()).toHaveLength(0);
+    });
+
+    it('a failing drain backs off 5 s, 10 s, ... (warned once), and a clean drain resets it', async () => {
+      logEvent.mockClear();
+      let failing = true;
+      const handler = vi.fn(async () => {
+        if (failing) throw new Error('network');
+      });
+      setFlushHandler(handler);
+      await enqueueUpload(makeEntry({ photoId: 'p1' }));
+
+      await flushQueue();
+      await flushQueue();
+      await flushQueue();
+      expect(
+        retries().map((e) => [e.level, e.context?.consecutive_failures, e.context?.detail])
+      ).toEqual([
+        ['warn', 1, 'next_delay_ms=5000'],
+        ['info', 2, 'next_delay_ms=10000'],
+        ['info', 3, 'next_delay_ms=20000'],
+      ]);
+
+      failing = false;
+      await flushQueue();
+      expect(await getPending()).toHaveLength(0);
+
+      // A later failure is a new episode, back at the bottom of the ladder.
+      failing = true;
+      await enqueueUpload(makeEntry({ photoId: 'p2' }));
+      await flushQueue();
+      expect(retries().at(-1)).toMatchObject({
+        level: 'warn',
+        context: { consecutive_failures: 1, detail: 'next_delay_ms=5000' },
+      });
+    });
   });
 
   it('removeFromQueue removes a specific entry', async () => {

@@ -40,6 +40,8 @@ export interface FailureBackoff {
   /** Record a failure; true when it starts a new episode (report it). */
   fail(now?: number): boolean;
   succeed(): void;
+  /** How long until a new attempt may start (0 when `ready`): for a caller that arms a timer. */
+  delayMs(now?: number): number;
 }
 
 /** Static assets and code chunks: a short ladder, 15 s doubling to 5 min. */
@@ -62,5 +64,6 @@ export function failureBackoff(
       failures = 0;
       retryAt = Number.NEGATIVE_INFINITY;
     },
+    delayMs: (now = clock()) => Math.max(0, retryAt - now),
   };
 }

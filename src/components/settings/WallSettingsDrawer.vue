@@ -167,6 +167,7 @@ function updateSpeed(value: string) {
     :title="t('wall.settings.title')"
     icon="🧱"
     icon-bg="var(--tint-orange-8)"
+    works-when-read-only
     :save-label="t('action.close')"
     @close="$emit('close')"
     @save="$emit('close')"

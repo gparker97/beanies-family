@@ -75,6 +75,14 @@ vi.mock('@/composables/useMagicBeanScope', () => ({
 const updateRecipe = vi.fn();
 vi.mock('@/stores/recipesStore', () => ({ useRecipesStore: () => ({ updateRecipe }) }));
 
+// The read pre-flight (#95 WP3) is NOT run by a refetch: it is a link read, and a page that
+// declares its recipe is answered with no model call. Mocked to say "no beans left" only so a
+// change that adds it back fails here, by refusing a read that would have cost nothing.
+const preflight = vi.fn(async (_request: unknown) => false);
+vi.mock('@/composables/useReadPreflight', () => ({
+  useReadPreflight: () => ({ preflight: (r: unknown) => preflight(r) }),
+}));
+
 function recipe(over: Partial<Recipe> = {}): Recipe {
   return {
     id: 'r-1',
@@ -173,6 +181,16 @@ describe('the three gates, in order', () => {
     expect(processUrl).not.toHaveBeenCalled();
     expect(requestConsent).not.toHaveBeenCalled();
     expect(peekAttempt('recipe-refetch:r-1', { max: 1, windowMs: 600_000 }).ok).toBe(true);
+  });
+
+  it('is never pre-flighted: a family with no beans left can still refetch a page that reads free (#95 WP3)', async () => {
+    const r = useRecipeRefetch();
+    await r.start(recipe());
+    // Whether the page needs the model is only known inside `processUrl`; a link that does meets
+    // the proxy's 402 there, reported once by the shared mapping.
+    expect(preflight).not.toHaveBeenCalled();
+    expect(requestConsent).toHaveBeenCalledOnce();
+    expect(processUrl).toHaveBeenCalledWith('https://example.com/cake', GRANT);
   });
 
   it('does nothing at all for a recipe with no source', async () => {

@@ -71,6 +71,7 @@ const whenLabel = computed(() => {
     :icon="cycle.emoji"
     icon-bg="var(--tint-slate-10)"
     size="narrow"
+    works-when-read-only
     :save-label="t('action.close')"
     :show-delete="false"
     @close="emit('close')"

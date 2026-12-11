@@ -35,7 +35,16 @@ import {
   SUBSCRIBED_STATUSES as ALLOWANCE_SUBSCRIBED_STATUSES,
   // @ts-expect-error: as above.
 } from '../../../../infrastructure/lambda/ai-extract/allowance.mjs';
-import { MAGIC_BEANS, TRIAL_DAYS } from '@beanies/brand/pricing';
+import {
+  STATEMENT_PAGES as SERVER_STATEMENT_PAGES,
+  PASS_OPENING_TASKS,
+  PASS_SPENDING_TASK,
+  DOC_ID_RE,
+  parseDoc,
+  // @ts-expect-error: as above.
+} from '../../../../infrastructure/lambda/ai-extract/documentPass.mjs';
+import { MAGIC_BEANS, STATEMENT_PAGES, TRIAL_DAYS } from '@beanies/brand/pricing';
+import { documentId } from '../documentId';
 import { ENTITLEMENT_REASONS, ENTITLEMENT_STATES } from '@/types/models';
 
 import { EXTRACTION_TASKS } from '../extractionPrompt';
@@ -250,5 +259,29 @@ describe('client / Lambda contract parity', () => {
     expect([...(ALLOWANCE_SUBSCRIBED_STATUSES as Set<string>)].sort()).toEqual(
       [...(ENTITLEMENT_SUBSCRIBED_STATUSES as Set<string>)].sort()
     );
+  });
+
+  describe('one bean per document (#95 WP3)', () => {
+    it('opens a statement pass for the pages the pricing page sells', () => {
+      // The trial's pre-flight refuses past `STATEMENT_PAGES.trial`; the reader renders at most
+      // `STATEMENT_PAGES.full`. The pass the Lambda opens must cover exactly those numbers.
+      expect({ ...SERVER_STATEMENT_PAGES }).toEqual({ ...STATEMENT_PAGES });
+    });
+
+    it('spends a pass only on statement pages, and opens one on a charged statement or share read', () => {
+      // The client sends `doc` on both (the classify read of a PDF and every statement page), so
+      // these two sets are what makes a statement shared from another app cost one bean.
+      expect(PASS_SPENDING_TASK).toBe('statement');
+      expect([...(PASS_OPENING_TASKS as readonly string[])]).toEqual(['statement', 'share']);
+    });
+
+    it("sends a document id the Lambda accepts (64 lowercase hex), from the client's own helper", async () => {
+      const id = await documentId({ kind: 'text', text: 'a statement', source: 'text' });
+      expect(id).toMatch(DOC_ID_RE as RegExp);
+      expect(parseDoc({ id })).toEqual({ docId: id, fault: false });
+      // The same document always names the same pass; a different one never does.
+      expect(await documentId({ kind: 'text', text: 'a statement', source: 'csv' })).toBe(id);
+      expect(await documentId({ kind: 'text', text: 'another', source: 'text' })).not.toBe(id);
+    });
   });
 });

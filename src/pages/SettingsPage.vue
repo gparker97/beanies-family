@@ -90,6 +90,7 @@ import {
 } from '@/services/google/googleAuth';
 import { getDeploymentBadge } from '@/config/features';
 import { isPricingAvailable } from '@/services/billing/pricingGate';
+import { usePermissions } from '@/composables/usePermissions';
 import { useFamilyContextStore } from '@/stores/familyContextStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useFamilyStore } from '@/stores/familyStore';
@@ -137,7 +138,9 @@ const { canManagePod, isOwner, familyDataReachable } = useFamilyDataAccess();
 const showWallCard = computed(() => isFlagEnabled('beanieWall'));
 // #95: the plan card (trial, active, read-only). Flag-gated like the wall card; the
 // entitlement store behind it is NOT (App.vue instantiates it for everyone).
-const showPlanCard = computed(() => isPricingAvailable());
+// Adults only: a child sees no plan card (the plan is a grown-up's to choose and manage).
+const { isAdult } = usePermissions();
+const showPlanCard = computed(() => isPricingAvailable() && isAdult.value);
 
 const DevFlagsCard = import.meta.env.DEV
   ? defineAsyncComponent(() => import('@/components/settings/DevFeatureFlagsCard.vue'))
@@ -2307,6 +2310,7 @@ async function handleDeleteFamilyClick() {
       :title="t('settings.card.appearance')"
       icon="🎨"
       icon-bg="var(--tint-slate-05)"
+      works-when-read-only
       :save-label="t('action.close')"
       @close="showAppearance = false"
       @save="showAppearance = false"
@@ -2359,6 +2363,7 @@ async function handleDeleteFamilyClick() {
       icon="💱"
       icon-bg="var(--tint-silk-20)"
       size="wide"
+      works-when-read-only
       :save-label="t('action.close')"
       @close="showCurrency = false"
       @save="showCurrency = false"
@@ -2486,6 +2491,7 @@ async function handleDeleteFamilyClick() {
       icon="👤"
       icon-bg="var(--tint-orange-8)"
       size="wide"
+      works-when-read-only
       :save-label="t('action.close')"
       @close="showAccount = false"
       @save="showAccount = false"
@@ -2509,6 +2515,7 @@ async function handleDeleteFamilyClick() {
       icon="🔒"
       icon-bg="var(--tint-orange-8)"
       size="wide"
+      works-when-read-only
       :save-label="t('action.close')"
       @close="showSecurity = false"
       @save="showSecurity = false"
@@ -2545,6 +2552,7 @@ async function handleDeleteFamilyClick() {
       icon="💾"
       icon-bg="var(--tint-silk-20)"
       size="wide"
+      works-when-read-only
       :save-label="t('action.close')"
       @close="closeFamilyData"
       @save="closeFamilyData"
@@ -3124,6 +3132,7 @@ async function handleDeleteFamilyClick() {
       :title="t('settings.dataManagement')"
       icon="📤"
       icon-bg="var(--tint-slate-05)"
+      works-when-read-only
       :save-label="t('action.close')"
       @close="showDataManagement = false"
       @save="showDataManagement = false"
@@ -3217,6 +3226,7 @@ async function handleDeleteFamilyClick() {
       :title="t('settings.deleteFamily')"
       icon="⚠️"
       icon-bg="var(--color-heritage-orange)"
+      works-when-read-only
       :save-label="t('action.close')"
       @close="handleDeleteFamilyConfirmClose"
       @save="handleDeleteFamilyConfirmClose"

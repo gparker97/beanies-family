@@ -14,14 +14,25 @@
  */
 import { showToast } from '@/composables/useToast';
 import { useTranslationStore } from '@/stores/translationStore';
+import { readWriteGate } from '@/services/automerge/worker/writeGate';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 import type { WallJobSource } from '@/types/wall';
+
+/**
+ * True while the family is read-only: the write gate refused the write and has already shown
+ * its one message and logged `read-only-gate blocked`, so a "couldn't save" toast on top would
+ * be a second, contradicting message (#95 R5.29).
+ */
+function gateAlreadySpoke(): boolean {
+  return readWriteGate()?.block === true;
+}
 
 /**
  * A recurring-ACTIVITY session action the store refused (materialize / split /
  * cancel-one returned null, or a vacation-linked delete was refused).
  */
 export function reportSessionActionFailed(): void {
+  if (gateAlreadySpoke()) return;
   const { t } = useTranslationStore();
   showToast(
     'error',
@@ -39,6 +50,7 @@ export function reportSessionActionFailed(): void {
  * session", which is wrong for a bill the user just tried to cancel.
  */
 export function reportRecurringItemActionFailed(): void {
+  if (gateAlreadySpoke()) return;
   const { t } = useTranslationStore();
   showToast('error', t('error.saveFailed'), t('error.generic'), {
     surface: 'recurring-item-scope',

@@ -81,6 +81,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 import type { ChoreCelebrationAnchor } from '@/utils/choreCelebration';
 import { firstName } from '@/utils/assignees';
+import { skipWhileReadOnly } from '@/services/automerge/worker/writeGate';
 import type { Chore, ChoreBlock, ChoreBlockStarts, ChoreMark } from '@/types/models';
 
 const SURFACE = 'choreboard';
@@ -1173,6 +1174,9 @@ export const useChoreStore = defineStore('chores', () => {
    */
   async function sweepExpiredMarks(): Promise<void> {
     if (!CHORE_MARK_SWEEP_ENABLED) return;
+    // Read-only (#95 R5.28): the deletes would be refused. Skipped before the clock cursor moves,
+    // so the next writable run sweeps the same day's expired marks.
+    if (skipWhileReadOnly(SURFACE)) return;
     if (!isDocLoaded() || !isLoaded.value) {
       logSweepSkip('not-loaded');
       return;

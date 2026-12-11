@@ -11,13 +11,23 @@
  *     (radio group), the interval toggle on the full plan, and the embedded checkout below;
  *   * claiming: right after `onComplete`, while the plan token is fetched and stored;
  *   * active: the plan, renewal date, magic-beans line, Manage plan / Receipts (the Customer
- *     Portal, via `usePlanPortal`), and the paste field for a reissued plan token when the doc
- *     has none (`plan_token_missing`).
+ *     Portal, via `usePlanPortal`), or the reconnect line when the family's plan token is lost
+ *     and nothing on this device can restore it (`PlanPortalActions`).
  *
  * The claim is the one step money depends on: `claim` returns the token ONCE, and the only
- * other copy is the hash in the billing row. So a claim that fails after a completed payment
- * is `severity: 'critical'` (Slack), keeps the session so the user can retry, and names
- * `--reissue-token` in the console line.
+ * other copy is the hash in the billing row. The page carries NO claim logic: it saves the
+ * completed checkout session on this device (`pendingClaim`) and asks the one orchestrator,
+ * `entitlementStore.recoverPlanToken('plan_page')` (`planTokenRecovery`), to land it, then
+ * renders from the outcome. The orchestrator claims, keeps the token before writing it, writes it
+ * only into its own family's file, and reports a failed claim (`claim_failed`, critical when it
+ * cannot recover).
+ *
+ * THE PLAN LINK. A token lost for good is replaced by ops, who email the paying owner a link to
+ * this page (`node scripts/billing-cohort.mjs --issue-token <familyId> --apply`). `planLink`
+ * takes it off the address bar (before the router starts, and on any later navigation) and holds
+ * it for this tab, through a sign-in too; the orchestrator reads it on every run, checks the
+ * family and the token, and the store says what happened. This page lands again whenever a link
+ * arrives, so one opened in a tab already showing it is checked at once.
  */
 import { computed, onMounted, ref, watch } from 'vue';
 import {
@@ -41,17 +51,18 @@ import { useAppBack } from '@/composables/useAppBack';
 import { usePlanLimits } from '@/composables/usePlanLimits';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 import { usePlanSummary } from '@/composables/usePlanSummary';
-import { useReadOnlyCopy } from '@/composables/useReadOnlyCopy';
-import { formatDate } from '@/utils/date';
-import { claim, BillingApiError, type CheckoutSession } from '@/services/billing/billingApi';
+import { formatUiDateTime, formatUiInstantDate } from '@/utils/uiLocale';
+import type { CheckoutSession } from '@/services/billing/billingApi';
+import { hasSavedClaim, saveCheckoutSession } from '@/services/billing/pendingClaim';
+import { planLinksReceived } from '@/services/billing/planLink';
+import type { RecoveryOutcome } from '@/services/billing/planTokenRecovery';
 import { logEvent } from '@/services/telemetry';
-import { reportError } from '@/utils/errorReporter';
 import { showToast } from '@/composables/useToast';
 import { fillTemplate } from '@/utils/fillTemplate';
 import BaseButton from '@/components/ui/BaseButton.vue';
 import StripeCheckoutFrame from '@/components/billing/StripeCheckoutFrame.vue';
 
-const { t } = useTranslation();
+const { t, currentLanguage } = useTranslation();
 const entitlementStore = useEntitlementStore();
 const settingsStore = useSettingsStore();
 const familyContextStore = useFamilyContextStore();
@@ -101,22 +112,26 @@ function chooseCycle(next: PlanInterval): void {
   interval.value = next;
 }
 
-const { paragraphs: readOnlyParagraphs } = useReadOnlyCopy();
 const subtitle = computed(() => {
   switch (entitlementStore.state) {
     case 'trial':
       return fillTemplate(t('plan.page.subtitle.trial'), {
         day: entitlementStore.trialDay ?? 1,
         total: TRIAL_DAYS,
+        dateTime: entitlementStore.trialEndsAt
+          ? (formatUiDateTime(entitlementStore.trialEndsAt, currentLanguage.value) ??
+            entitlementStore.trialEndsAt)
+          : '',
       });
     case 'read_only':
-      // Trial ended, lapsed or stale: the same sentence the card and the band use.
-      return readOnlyParagraphs.value[0] ?? t('plan.page.subtitle.readOnly');
+      // The read-only band above already says WHY (trial ended, lapsed or stale), so this adds only
+      // the way forward, and nothing at all for a stale family (no checkout is offered to it).
+      return entitlementStore.isStale ? '' : t('plan.page.subtitle.readOnly');
     case 'active':
       if (planSummary.phase.value === 'pastDue') return t('plan.page.subtitle.pastDue');
       if (planSummary.phase.value === 'ending' && entitlementStore.cancelAt) {
         return fillTemplate(t('plan.page.subtitle.ending'), {
-          date: formatDate(entitlementStore.cancelAt),
+          date: formatUiInstantDate(entitlementStore.cancelAt, currentLanguage.value) ?? '',
         });
       }
       return t('plan.page.subtitle.active');
@@ -148,134 +163,130 @@ const cohortLine = computed<{ lead: string; bold: string; tail: string } | null>
 });
 
 // ── Claiming ────────────────────────────────────────────────────────────────
-type ClaimState = 'idle' | 'working' | 'failed';
-const claimState = ref<ClaimState>('idle');
-let pendingSession: CheckoutSession | null = null;
 /**
- * The token the claim returned but the doc has not stored yet. The Lambda hands it out ONCE
- * (a second claim answers `{}`), so if `setPlanToken` fails the token must be kept here and the
- * retry must store THIS, not claim again; claiming again would "succeed" with no token.
+ * The landing view, KEYED BY FAMILY: it shows only while its family is the active one, so a
+ * family switch shows the new family's page at once, and `show` (the only writer) ignores an
+ * answer for a family that is no longer active. `show` clears or replaces it on every path.
  */
-let unstoredToken: string | null = null;
-/** The unstored token survives a navigation or reload: sessionStorage, per family, until stored. */
-const pendingTokenKey = (id: string) => `beanies:planToken:pending:${id}`;
-function rememberPending(id: string, token: string | null): void {
-  try {
-    if (token) sessionStorage.setItem(pendingTokenKey(id), token);
-    else sessionStorage.removeItem(pendingTokenKey(id));
-  } catch (err) {
-    // Private mode / blocked storage: the in-memory copy still covers a retry on this page.
-    logEvent({
-      level: 'warn',
-      surface: BILLING_UI_SURFACE,
-      message: 'pending plan token could not be remembered',
-      context: { action: 'token_remember_failed' },
-      error: err,
-    });
-  }
-}
-function readPending(id: string): string | null {
-  try {
-    return sessionStorage.getItem(pendingTokenKey(id));
-  } catch (err) {
-    logEvent({
-      level: 'warn',
-      surface: BILLING_UI_SURFACE,
-      message: 'pending plan token could not be read back',
-      context: { action: 'token_recall_failed' },
-      error: err,
-    });
-    return null;
-  }
-}
-/** Claim codes a retry can never fix: drop to idle with the failure copy instead of a retry loop. */
-const PERMANENT_CLAIM_CODES = new Set([
-  'mismatch',
-  'no_subscription',
-  'unknown_family',
-  'invalid_request',
-]);
-let claimFailures = 0;
+const landing = ref<{ familyId: string; state: 'working' | 'failed' } | null>(null);
+const claimState = computed<'idle' | 'working' | 'failed'>(() =>
+  landing.value && landing.value.familyId === familyId.value ? landing.value.state : 'idle'
+);
+/** The latest `show` call: an earlier call's answer never overwrites a later call's view. */
+let latestLand = 0;
 
 async function onCheckoutComplete(session: CheckoutSession): Promise<void> {
-  pendingSession = session;
-  await runClaim();
+  // Kept on this device BEFORE the claim (R2.12): a reload, a closed tab or a dismissed failure
+  // must not lose the proof of payment.
+  const id = familyId.value;
+  if (!id) return;
+  saveCheckoutSession(id, session);
+  await land();
 }
 
-async function runClaim(): Promise<void> {
-  const session = pendingSession;
+/**
+ * Run the recovery order for the active family and render its outcome: on a visit (the family
+ * watcher below), when a plan link arrives, after a completed checkout, and on the retry. A plan
+ * link this tab holds is read by the orchestrator; what happened to it is told by the store's
+ * toast, so the page never waits on it.
+ */
+async function land(): Promise<void> {
   const id = familyId.value;
-  if (!session || !id || claimState.value === 'working') return;
-  claimState.value = 'working';
+  if (!id) return;
+  await show(id, hasSavedClaim(id), () => entitlementStore.recoverPlanToken('plan_page'));
+}
+
+/**
+ * THE ONE RENDERER of a landing: this page's own run (`land`), or the outcome of a run it did not
+ * start that reaches the failed view (the store's `lastRecovery` watcher below). While a checkout
+ * THIS device completed is being landed (`saved`) the page shows the claiming view, so no
+ * checkout is offered to a family that has just paid.
+ */
+async function show(
+  id: string,
+  saved: boolean,
+  outcomeOf: () => Promise<RecoveryOutcome>
+): Promise<void> {
+  const run = ++latestLand;
+  const current = () => run === latestLand && familyId.value === id;
+  landing.value = saved ? { familyId: id, state: 'working' } : null;
+  let next: 'failed' | null = null;
   try {
-    let planToken = unstoredToken ?? readPending(id);
-    if (!planToken) {
-      const answer = await claim({
-        familyId: id,
-        sessionId: session.sessionId,
-        clientSecret: session.clientSecret,
-      });
-      planToken = answer.planToken ?? null;
-      unstoredToken = planToken;
-      rememberPending(id, planToken);
-    }
-    if (planToken) {
-      await settingsStore.setPlanToken(planToken);
-      unstoredToken = null;
-      rememberPending(id, null);
-    }
-    claimFailures = 0;
-    logEvent({
-      level: 'info',
-      surface: BILLING_UI_SURFACE,
-      message: 'plan claimed',
-      context: {
-        action: 'claim_ok',
-        plan: plan.value,
-        detail: planToken ? 'token_stored' : 'already_claimed',
-      },
-    });
-    await entitlementStore.refresh({ force: true });
-    pendingSession = null;
-    claimState.value = 'idle';
-    showToast('success', t('plan.claim.done.title'), t('plan.claim.done.message'));
+    const outcome = await outcomeOf();
+    // Another family's page, or a later call, owns the view now.
+    if (!saved || !current()) return;
+    next = await render(id, outcome, current);
   } catch (err) {
-    const code = err instanceof BillingApiError ? err.code : 'unknown';
-    const httpStatus = err instanceof BillingApiError ? err.httpStatus : 0;
-    const permanent = PERMANENT_CLAIM_CODES.has(code);
-    claimFailures += 1;
-    // A retry can fix a dropped connection or a throttle; it cannot fix a mismatch. Permanent
-    // codes drop straight back to the page (the paste field is reachable there) with the copy.
-    claimState.value = permanent ? 'idle' : 'failed';
-    if (permanent) {
-      pendingSession = null;
-      showToast('error', t('plan.claim.permanent.title'), t('plan.claim.permanent.message'));
-    }
-    // Money was taken and the plan is not applied: this is the one critical billing event.
-    console.error(
-      `[billing] payment completed but the plan token was not issued or stored for family ${id} (${code}). ` +
-        'If the claim keeps failing, run scripts/billing-cohort.mjs --reissue-token <familyId> --apply and paste the token on the Plan page; check the billing Lambda logs for claim_refused.'
-    );
-    // Critical (Slack) only once a retry has failed too, or for a code no retry can fix: a single
-    // dropped connection or 429 between payment and claim is not "money taken, plan lost".
-    reportError({
+    // The orchestrator never throws, so this is a bug; whatever is saved stays for the retry.
+    logEvent({
+      level: 'error',
       surface: BILLING_UI_SURFACE,
-      message: `[billing] claim failed after a completed checkout (${code})`,
+      message: 'plan landing threw; the retry is offered',
+      context: { action: 'plan_landing_threw' },
       error: err,
-      severity: permanent || claimFailures > 1 ? 'critical' : 'error',
-      context: {
-        action: 'claim_failed',
-        error_code: code,
-        http_status: httpStatus,
-        plan: plan.value,
-      },
     });
+    next = hasSavedClaim(id) ? 'failed' : null;
+  } finally {
+    // Every path ends the working state: a later call has set its own.
+    if (run === latestLand) {
+      landing.value = next && familyId.value === id ? { familyId: id, state: next } : null;
+    }
   }
 }
 
-/** Leave the failed view; the unstored token (if any) stays remembered for the next visit. */
+/** What the page shows for a landing's outcome: `'failed'` (the retry view) or nothing. */
+async function render(
+  id: string,
+  outcome: RecoveryOutcome,
+  current: () => boolean
+): Promise<'failed' | null> {
+  // A token a plan link landed is not a checkout landing: the store has said so already.
+  const landedCheckout = outcome.outcome === 'recovered' && outcome.source !== 'link';
+  if (landedCheckout || outcome.claim === 'already_claimed') {
+    await recheckAfterClaim();
+    if (current()) showToast('success', t('plan.claim.done.title'), t('plan.claim.done.message'));
+    return null;
+  }
+  if (outcome.claim === 'refused') {
+    showToast('error', t('plan.claim.permanent.title'), t('plan.claim.permanent.message'));
+    return null;
+  }
+  // Still something to land (a failure the orchestrator has reported, or the file was not ready):
+  // offer the retry rather than a checkout. Otherwise the saved claim is spent and the page is
+  // the page.
+  return hasSavedClaim(id) ? 'failed' : null;
+}
+
+/**
+ * After a claim lands: `recheck`, not a bare refresh, so billing syncs the row from Stripe first
+ * and a webhook that was lost or is still in flight cannot leave this page on the old state
+ * (R4.26). The claiming view stays up meanwhile. A failed re-check is not a failed claim (the
+ * token is stored), but it is never silent: the page may show the old plan until the next ask.
+ */
+async function recheckAfterClaim(): Promise<void> {
+  let result: 'checked' | 'failed';
+  let error: unknown;
+  try {
+    result = await entitlementStore.recheck();
+  } catch (err) {
+    result = 'failed';
+    error = err;
+  }
+  if (result === 'checked') return;
+  logEvent({
+    level: 'warn',
+    surface: BILLING_UI_SURFACE,
+    message:
+      'plan token stored but the plan could not be re-checked; the page may show the old plan',
+    context: { action: 'claim_refresh_failed' },
+    ...(error ? { error } : {}),
+  });
+}
+
+/** Leave the failed view; the saved session and any unstored token stay for the next visit. */
 function dismissClaim(): void {
-  claimState.value = 'idle';
+  latestLand += 1;
+  landing.value = null;
 }
 
 // ── Active ──────────────────────────────────────────────────────────────────
@@ -287,43 +298,23 @@ const cohortShort = computed(() =>
       : null
 );
 
-// A token minted on an earlier visit but never stored (the page was left mid-failure) is
-// stored the moment the page is back, before any button is needed.
+// Every visit, every family the page comes to show, and every plan link that arrives (one opened
+// in a tab already on this page changes only the fragment, so the route does not change) runs the
+// recovery order again (R2.12): a token an earlier claim returned that the file never got, then
+// the checkout this device completed whose claim failed, was dismissed or was cut off by a reload
+// (both kept on this device), then, for a paid family, a plan link or this device's copy.
+watch([familyId, planLinksReceived], () => void land(), { immediate: true });
+
+// The failed view offers to retry something a run this page did not start can settle: the one
+// delayed re-run after a check that could not be made, or the automatic run. Its outcome is
+// rendered through `show`, so a token stored 16 seconds later ends "Try Again" with the same
+// recheck and toast as a retry. Only from the failed view: a landing in progress renders its own.
 watch(
-  familyId,
-  (id) => {
-    if (!id || claimState.value === 'working') return;
-    const pending = readPending(id);
-    // A lapsed-then-resubscribed family still holds the OLD token in its doc: having a token is not
-    // "the right token", so the pending one is compared to what the doc has.
-    if (!pending || pending === settingsStore.settings.planToken) return;
-    unstoredToken = pending;
-    claimState.value = 'working';
-    void settingsStore
-      .setPlanToken(pending)
-      .then(() => {
-        unstoredToken = null;
-        rememberPending(id, null);
-        claimState.value = 'idle';
-        logEvent({
-          level: 'info',
-          surface: BILLING_UI_SURFACE,
-          message: 'pending plan token stored',
-          context: { action: 'token_recovered' },
-        });
-      })
-      .catch((err) => {
-        claimState.value = 'failed';
-        reportError({
-          surface: BILLING_UI_SURFACE,
-          message: '[billing] a pending plan token could not be stored on return to the Plan page',
-          error: err,
-          severity: 'error',
-          context: { action: 'token_recover_failed' },
-        });
-      });
-  },
-  { immediate: true }
+  () => entitlementStore.lastRecovery,
+  (latest) => {
+    if (!latest || claimState.value !== 'failed' || latest.familyId !== familyId.value) return;
+    void show(latest.familyId, true, async () => latest.outcome);
+  }
 );
 
 // A visit to this page is a deliberate "show me my plan": ask the registry now rather than show
@@ -341,17 +332,11 @@ const view = computed<'loading' | 'stale' | 'choosing' | 'claiming' | 'active'>(
   // An unverified cached answer (offline too long): that family may be paying too, so no
   // checkout is offered, exactly as "See plans" hides for it.
   if (entitlementStore.isStale) return 'stale';
+  // A family that becomes active while choosing (a webhook landed first, another device paid)
+  // moves off the checkout here, so it cannot pay twice. A saved checkout session is NOT dropped
+  // then: it is how this device still claims the token (`planTokenRecovery`).
   return entitlementStore.state === 'active' ? 'active' : 'choosing';
 });
-
-// A family that becomes active while choosing (a webhook landed first, another device paid)
-// is moved off the checkout so it cannot pay twice.
-watch(
-  () => entitlementStore.state,
-  (s) => {
-    if (s === 'active' && claimState.value === 'idle') pendingSession = null;
-  }
-);
 </script>
 
 <template>
@@ -377,7 +362,11 @@ watch(
           >
             {{ t('plan.title') }}
           </h1>
-          <p class="text-secondary-400 dark:text-ink-soft mt-1 text-sm" data-testid="plan-subtitle">
+          <p
+            v-if="subtitle"
+            class="text-secondary-400 dark:text-ink-soft mt-1 text-sm"
+            data-testid="plan-subtitle"
+          >
             {{ subtitle }}
           </p>
         </div>
@@ -461,7 +450,7 @@ watch(
           {{ t('plan.claim.failed.message') }}
         </p>
         <div class="mt-4 flex flex-wrap justify-center gap-2">
-          <BaseButton data-testid="plan-claim-retry" @click="runClaim">{{
+          <BaseButton data-testid="plan-claim-retry" @click="land">{{
             t('plan.claim.retry')
           }}</BaseButton>
           <BaseButton variant="ghost" data-testid="plan-claim-dismiss" @click="dismissClaim">{{
@@ -472,13 +461,7 @@ watch(
     </section>
 
     <!-- ── Not yet known / unverified: nothing to buy here ─────────────────── -->
-    <p
-      v-else-if="view === 'loading' || view === 'stale'"
-      data-testid="plan-waiting"
-      class="text-secondary-400 dark:text-ink-soft text-sm"
-    >
-      {{ view === 'loading' ? t('plan.page.loading') : readOnlyParagraphs[0] }}
-    </p>
+    <template v-else-if="view === 'loading' || view === 'stale'" />
 
     <!-- ── Choosing ───────────────────────────────────────────────────────── -->
     <template v-else>

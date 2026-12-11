@@ -29,16 +29,24 @@
  * 2026-10-05 only the sign-in trigger existed, so a returning device read its plan from cache
  * until the hourly poll (`docs/plans/2026-10-05-boot-registry-check.md`).
  *
- * This store starts its own lookups in exactly ONE place, `ask(reason)`, and for four reasons:
+ * This store starts its own lookups in exactly ONE place, `ask(reason)`, and for these reasons:
  *   - `activation`: a family became active and this device has NO usable cache for it;
  *   - `poll`: the hourly tick while the tab is visible (no immediate fire: at boot that would
  *     double `checkCanonicalPod`'s GET for every family with a cache);
+ *   - `visible`: the app became visible again or was resumed (`useToday().lastVisibleAt`, the
+ *     app's single visibility sink, which also hears Capacitor's `resume` on native), so the
+ *     second parent's device shows a plan bought on the first within a minute of coming back
+ *     (R4.24). Its own 60-second floor, not the 5-minute one;
  *   - `online`: the device came back online, so a stale read-only family recovers at once, as
  *     its copy promises;
- *   - `force` (and `manual`): the public `refresh()`, forced by Phase 5 right after a claim.
+ *   - `force` (and `manual`): the public `refresh()`, forced by Phase 5 right after a claim,
+ *     and by `recheck()` ("Check Again") after it has asked billing to sync from Stripe.
  * The gate reads the active family and connectivity at call time, shares an in-flight ask,
- * keeps a 5-minute floor between asks for every reason but `force`, and logs each ask it
- * actually starts.
+ * keeps a 5-minute floor between asks for every reason but `force` and `visible`, and logs each
+ * ask it actually starts.
+ *
+ * THE CLOCK TICKS EVERY MINUTE WHILE VISIBLE (R4.25), with no request, so a trial that ends
+ * while the app is open turns read-only within a minute of its end, not at the next hourly ask.
  *
  * ALWAYS INSTANTIATED (App.vue), NEVER FLAG-GATED
  * The flag gates surfaces and action, not observation: `wouldBeReadOnly` must be computed in
@@ -48,7 +56,7 @@
  * `enforced`, and an effective state of `read_only`.
  */
 import { defineStore } from 'pinia';
-import { computed, ref, watch, onScopeDispose } from 'vue';
+import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue';
 import { TRIAL_DAYS } from '@beanies/brand/pricing';
 import type { Entitlement, EntitlementState, RegistryEntry } from '@/types/models';
 import { addRegistryEntryObserver, lookupFamilyResult } from '@/services/registry/registryService';
@@ -58,10 +66,23 @@ import { setWriteGate } from '@/services/automerge/worker/writeGate';
 import { getSettings as projectionGetSettings } from '@/services/automerge/projection';
 import { logEvent } from '@/services/telemetry';
 import { isPricingAvailable } from '@/services/billing/pricingGate';
+import { refresh as billingRefresh, BillingApiError } from '@/services/billing/billingApi';
+import { noteTokenInFamilyFile } from '@/services/billing/pendingClaim';
+import {
+  recoverPlanToken as runPlanTokenRecovery,
+  hasRecoveryCandidate,
+  type LinkNote,
+  type RecoveryOutcome,
+} from '@/services/billing/planTokenRecovery';
+import type { UIStringKey } from '@/services/translation/uiStrings';
+import { showToast, type ToastType } from '@/composables/useToast';
+import { storesAuthoritative } from '@/services/automerge/loadMaintenance';
 import { useOnline } from '@/composables/useOnline';
 import { usePollWhileVisible } from '@/composables/usePollWhileVisible';
+import { useToday } from '@/composables/useToday';
 import { OFFLINE_GRACE_DAYS } from '@/constants/entitlement';
 import { useFamilyContextStore } from './familyContextStore';
+import { useTranslationStore } from './translationStore';
 
 const SURFACE = 'entitlement';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -72,6 +93,41 @@ export const REFRESH_MIN_INTERVAL_MS = 5 * 60 * 1000;
 /** 60 min, not 15: a 14-day rule and a 90-day clock do not care about minutes, and the
  *  registry GET route has no throttle of its own. */
 export const ENTITLEMENT_POLL_MS = 60 * 60 * 1000;
+/** The floor between two `visible` asks: coming back to the app re-asks at most once a minute. */
+export const VISIBLE_MIN_INTERVAL_MS = 60 * 1000;
+/** How often the offline rules' clock ticks while visible (no request). */
+export const ENTITLEMENT_TICK_MS = 60 * 1000;
+/** The surface of "Check Again" and the post-checkout recheck (`recheck`). */
+const PLAN_SURFACE = 'plan';
+
+/**
+ * What the person is told about a plan link (#95 WP2), whichever run decided it: a Plan page
+ * visit, the automatic run once the file loaded, or the one delayed re-run. Never red: nothing
+ * here is destructive or a form error.
+ */
+const LINK_TOASTS: Record<LinkNote, { type: ToastType; title: UIStringKey; message: UIStringKey }> =
+  {
+    accepted: {
+      type: 'success',
+      title: 'plan.link.accepted.title',
+      message: 'plan.link.accepted.message',
+    },
+    invalid: {
+      type: 'warning',
+      title: 'plan.link.invalid.title',
+      message: 'plan.link.invalid.message',
+    },
+    unchecked: {
+      type: 'warning',
+      title: 'plan.link.unchecked.title',
+      message: 'plan.link.unchecked.message',
+    },
+    wrong_family: {
+      type: 'warning',
+      title: 'plan.link.wrongFamily.title',
+      message: 'plan.link.wrongFamily.message',
+    },
+  };
 
 /** The live store's registry observer remover (module scope: survives store re-creation). */
 let removeEntryObserver: (() => void) | null = null;
@@ -88,9 +144,9 @@ export const useEntitlementStore = defineStore('entitlement', () => {
   const clockOffsetMs = ref(0);
   /**
    * The clock the two offline rules read. A ref, not `Date.now()` inside a computed (which
-   * would cache forever): bumped on every `ask()` (hourly, on activation, on coming back
-   * online, on a refresh) and on every answer, which is far finer than a 14-day or 90-day
-   * boundary needs, offline included (the gate bumps it before deciding not to ask).
+   * would cache forever): bumped every minute while visible (`ENTITLEMENT_TICK_MS`), on every
+   * `ask()` (hourly, on becoming visible, on activation, on coming back online, on a refresh)
+   * and on every answer, offline included (the gate bumps it before deciding not to ask).
    */
   const now = ref(Date.now());
   /** The device clock corrected to the server's, as of the last answer. Rule 2 and
@@ -182,10 +238,10 @@ export const useEntitlementStore = defineStore('entitlement', () => {
   }
 
   /**
-   * A paid family whose doc has lost its plan token (#95 Important Notes: a concurrent
+   * A paid family whose doc has lost its plan token (#95 Important Notes: an old build's
    * whole-object `setSettings` from another device can drop it). Portal and the `full` AI
-   * allowance quietly behave as basic until greg re-issues, so make it loud, once per family
-   * per session, with the fix in the console line.
+   * allowance quietly behave as basic until it is restored, so make it loud, once per family
+   * per session, with the fix in the console line; then try to restore it (WP2, R2.11).
    */
   const planTokenMissingLogged = new Set<string>();
   const docPlanToken = computed<string | null | undefined>(() => {
@@ -204,7 +260,9 @@ export const useEntitlementStore = defineStore('entitlement', () => {
       console.error(
         `[entitlement] family ${familyId} has a paid plan but no plan token in its family data; ` +
           'the Customer Portal and the full AI allowance behave as basic until it is restored. ' +
-          'Recovery is the one path that mints tokens: refund the current period in the Stripe Dashboard and ask the family to choose the plan again; the claim writes a fresh token. There is deliberately no token paste or reissue.'
+          'The app restores it by itself from what a device kept (planTokenRecovery). If it cannot, ' +
+          'issue a new token and email the paying owner the link it prints: ' +
+          `node scripts/billing-cohort.mjs --issue-token ${familyId} --apply`
       );
       logEvent({
         level: 'warn',
@@ -216,8 +274,131 @@ export const useEntitlementStore = defineStore('entitlement', () => {
     { immediate: true }
   );
 
+  // ── Plan token recovery (WP2, R2.11-R2.13) ───────────────────────────────────
+  // The decisions (what may be written, what is checked first, the plan link's rules, the latch)
+  // all live in `planTokenRecovery`; this store supplies what it reads and the family-bound
+  // write, and tells the person what a run decided about a plan link.
+
+  /** Paid, as the recovery gate reads it: the stores are authoritative, active, plan known. */
+  const paidAndAuthoritative = computed(
+    () => storesAuthoritative.value && state.value === 'active' && plan.value !== null
+  );
+
+  /**
+   * The file token the portal refused in THIS session (`bad_token`), so the plan card stops
+   * offering the button that just failed. Memory only: the next session asks again, and a newer
+   * token arriving in the file (by sync) is not this one, so the refusal stops applying by itself.
+   */
+  const refusedFileToken = ref<{ familyId: string; token: string } | null>(null);
+
+  /**
+   * A definite server refusal of the file's `token` for `familyId`; never a network failure.
+   * Logged either way. Only the portal's changes the plan card: Check Again's (`refresh`) is not
+   * something the person tried and saw fail, and this device's file may only be behind.
+   */
+  function markPlanTokenRefused(familyId: string, token: string, via: 'portal' | 'refresh'): void {
+    if (!token) return;
+    if (via === 'portal') refusedFileToken.value = { familyId, token };
+    logEvent({
+      level: 'warn',
+      surface: SURFACE,
+      message: "the billing server refused the family file's plan token",
+      context: { action: 'plan_token_refused', detail: via },
+    });
+  }
+
+  /**
+   * The latest recovery outcome and its family, set after EVERY run (a delayed re-run's
+   * included), each time as a new object. What this device holds for a recovery (`pendingClaim`,
+   * a plan link) is not reactive and only a run changes it, so the reconnect line reads this; and
+   * the Plan page re-renders its failed view from it when a run it did not start settles it.
+   */
+  const lastRecovery = shallowRef<{ familyId: string; outcome: RecoveryOutcome } | null>(null);
+
+  /**
+   * The plan card's reconnect line, in place of Manage Plan (R2.13): a paid family (stores
+   * authoritative) whose file has no usable token (none, or one refused this session) and for
+   * which this device holds nothing a recovery could still land. It clears itself the moment a
+   * token arrives, by sync from another device included.
+   */
+  const needsReconnect = computed(() => {
+    void lastRecovery.value;
+    const familyId = familyContextStore.activeFamilyId;
+    const token = docPlanToken.value;
+    if (!familyId || token === undefined || !paidAndAuthoritative.value) return false;
+    const refused = refusedFileToken.value;
+    const usable = token !== null && !(refused?.familyId === familyId && refused.token === token);
+    return !usable && !hasRecoveryCandidate(familyId, token);
+  });
+
+  /** The one place a run's outcome is told: published for the page and the line, a link toasted. */
+  function applyRecoveryOutcome(familyId: string, outcome: RecoveryOutcome): void {
+    lastRecovery.value = { familyId, outcome };
+    if (!outcome.link) return;
+    const toast = LINK_TOASTS[outcome.link];
+    const { t } = useTranslationStore();
+    showToast(toast.type, t(toast.title), t(toast.message));
+  }
+
+  /**
+   * Run the recovery order for the active family: `auto` (the watcher below, once per family per
+   * session) or `plan_page` (a Plan page visit, a completed checkout, the page's retry). A plan
+   * link this tab holds is read by the orchestrator itself. Never throws.
+   */
+  async function recoverPlanToken(trigger: 'auto' | 'plan_page'): Promise<RecoveryOutcome> {
+    const familyId = familyContextStore.activeFamilyId;
+    if (!familyId) return { outcome: 'nothing' };
+    const active = () => familyContextStore.activeFamilyId === familyId;
+    const outcome = await runPlanTokenRecovery({
+      familyId,
+      trigger,
+      docToken: () => (active() ? docPlanToken.value : undefined),
+      paid: () => active() && paidAndAuthoritative.value,
+      setPlanTokenFor: async (id, token) => {
+        // Lazy: the settings store pulls the whole repository graph, which this store does not need.
+        const { useSettingsStore } = await import('@/stores/settingsStore');
+        return useSettingsStore().setPlanTokenFor(id, token);
+      },
+      // The last source: the token's past values in the family file's history, read in the
+      // worker. Lazy like the write; quiet, because the orchestrator classifies a failure.
+      pastPlanTokens: async (id) => {
+        const { findPastPlanTokens } = await import('@/services/automerge/worker/docClient');
+        return findPastPlanTokens(id, { quiet: true });
+      },
+      // A check that could not be made is re-run once, later: its answer is told the same way.
+      onLateOutcome: (late) => applyRecoveryOutcome(familyId, late),
+    });
+    applyRecoveryOutcome(familyId, outcome);
+    return outcome;
+  }
+
+  // Every change of the paid state, the file's token or the family offers the automatic run once
+  // the family's file is loaded; its own gate (read before its latch) decides whether there is
+  // anything to do (a paid family's empty file, or a plan link this tab holds).
+  watch(
+    [paidAndAuthoritative, docPlanToken, () => familyContextStore.activeFamilyId],
+    ([, token, familyId]) => {
+      if (familyId && token !== undefined) void recoverPlanToken('auto');
+    },
+    { immediate: true }
+  );
+
+  // Whenever this device sees a token in the family file it keeps a copy (WP2's device backup),
+  // so an old build that wipes the token from the file cannot take it from this device too.
+  watch(
+    [docPlanToken, () => familyContextStore.activeFamilyId],
+    ([token, familyId]) => {
+      if (typeof token === 'string' && token && familyId) noteTokenInFamilyFile(familyId, token);
+    },
+    { immediate: true }
+  );
+
   // ── Apply ──────────────────────────────────────────────────────────────────
+  /** Bumped by every answer applied, so `recheck` can tell "the registry answered" from not. */
+  let answersApplied = 0;
+
   function applyFromServer(familyId: string, e: Entitlement): void {
+    answersApplied += 1;
     const at = Date.now();
     const serverMs = Date.parse(e.serverTime);
     // An unparseable serverTime leaves the device clock as the only clock: offset 0.
@@ -305,7 +486,7 @@ export const useEntitlementStore = defineStore('entitlement', () => {
   }
 
   // ── The one place a lookup starts ──────────────────────────────────────────
-  type AskReason = 'activation' | 'poll' | 'online' | 'manual' | 'force';
+  type AskReason = 'activation' | 'poll' | 'visible' | 'online' | 'manual' | 'force';
 
   /** When `ask()` last started a lookup, device clock; reset per family by `loadCache`. */
   let lastAskedAt: number | null = null;
@@ -323,8 +504,9 @@ export const useEntitlementStore = defineStore('entitlement', () => {
    *       by a lookup that STARTED after it was requested (Phase 5's claim), so it queues one
    *       follow-up behind the in-flight ask, and any further force shares that follow-up.
    *   (c) At most one ask per `REFRESH_MIN_INTERVAL_MS` for every reason but `force`, counting
-   *       an answer the observer applied from someone else's GET. A clock corrected backwards
-   *       (now before the last ask) reads as "long ago", so it can never suppress asks.
+   *       an answer the observer applied from someone else's GET; `visible` has its own, shorter
+   *       `VISIBLE_MIN_INTERVAL_MS`. A clock corrected backwards (now before the last ask) reads
+   *       as "long ago", so it can never suppress asks.
    *   (d) Each lookup it starts is logged once with its reason.
    */
   function ask(reason: AskReason): Promise<void> {
@@ -349,7 +531,8 @@ export const useEntitlementStore = defineStore('entitlement', () => {
     const last = Math.max(lastAskedAt ?? -Infinity, fetchedAt.value ?? -Infinity);
     if (last !== -Infinity) {
       const elapsed = now.value < last ? Infinity : now.value - last;
-      if (elapsed < REFRESH_MIN_INTERVAL_MS) return Promise.resolve();
+      const floor = reason === 'visible' ? VISIBLE_MIN_INTERVAL_MS : REFRESH_MIN_INTERVAL_MS;
+      if (elapsed < floor) return Promise.resolve();
     }
     return startLookup(familyId, reason);
   }
@@ -391,6 +574,85 @@ export const useEntitlementStore = defineStore('entitlement', () => {
     return ask(opts.force ? 'force' : 'manual');
   }
 
+  /**
+   * Public: "Check Again" (R4.26), and the Plan page's and the portal return's re-checks. First
+   * asks billing to sync this family's row from Stripe (`POST /billing/refresh`), which repairs
+   * a lost webhook, then makes a FORCED registry ask, so the answer reflects that sync. It sends
+   * the file's plan token too, and logs a `tokenOk: false` (`markPlanTokenRefused`, `refresh`):
+   * the server's own `token_ok` line and this one say a family's file holds a stale token. It
+   * never runs recovery and never shows the reconnect line.
+   *
+   * The billing call is best effort: its failure is logged (`recheck_refresh_failed`, plus a
+   * console line naming the route and the server log to read) and the registry ask runs anyway.
+   * `throttled` (refreshed in the last 15 seconds) and `no_row` (no billing row, so nothing to
+   * sync) are success: there was nothing more the server could do.
+   *
+   * Resolves `'checked'` when the registry answered for this family during the ask, otherwise
+   * `'failed'` (offline, the registry down, no active family). A caller must never say "still
+   * read-only" on `'failed'`: nothing was confirmed.
+   */
+  async function recheck(): Promise<'checked' | 'failed'> {
+    const familyId = familyContextStore.activeFamilyId;
+    if (!familyId) return 'failed';
+    let detail: 'changed' | 'unchanged' | 'throttled' | 'no_row' | 'sync_failed' | 'refresh_failed';
+    // The file's own token rides along, so its `tokenOk` can reveal a stale token in the file
+    // (a claim whose answer was lost leaves the old one).
+    const fileToken = docPlanToken.value;
+    const sentToken = typeof fileToken === 'string' && fileToken ? fileToken : null;
+    try {
+      const answer = sentToken
+        ? await billingRefresh(familyId, sentToken)
+        : await billingRefresh(familyId);
+      // `syncFailed` (HTTP 200) still carries a definite `tokenOk`.
+      if (sentToken && answer.tokenOk === false) {
+        markPlanTokenRefused(familyId, sentToken, 'refresh');
+      } else if (
+        sentToken &&
+        answer.tokenOk === true &&
+        refusedFileToken.value?.familyId === familyId &&
+        refusedFileToken.value.token === sentToken
+      ) {
+        refusedFileToken.value = null;
+      }
+      detail = answer.throttled
+        ? 'throttled'
+        : answer.reason === 'no_row'
+          ? 'no_row'
+          : answer.syncFailed
+            ? 'sync_failed'
+            : answer.changed
+              ? 'changed'
+              : 'unchanged';
+    } catch (err) {
+      detail = 'refresh_failed';
+      const code = err instanceof BillingApiError ? err.code : 'unknown';
+      const httpStatus = err instanceof BillingApiError ? err.httpStatus : 0;
+      console.warn(
+        `[entitlement] recheck: POST /billing/refresh failed for family ${familyId} (${code}, HTTP ${httpStatus}); ` +
+          "asking the registry anyway. If this repeats, read the billing Lambda's refresh_failed log for this family."
+      );
+      logEvent({
+        level: 'warn',
+        surface: PLAN_SURFACE,
+        message: 'recheck: billing refresh failed; asking the registry anyway',
+        context: { action: 'recheck_refresh_failed', error_code: code, http_status: httpStatus },
+        error: err,
+      });
+    }
+    const before = answersApplied;
+    await ask('force');
+    const answered = answersApplied > before;
+    logEvent({
+      level: answered ? 'info' : 'warn',
+      surface: PLAN_SURFACE,
+      message: answered ? 'recheck' : 'recheck: the registry did not answer',
+      // `detail` is the billing sync's outcome (`changed` is the R4.26 signal); `kind` says
+      // whether the registry answered, i.e. whether the screen now reflects a fresh answer.
+      context: { action: 'recheck', detail, kind: answered ? 'answered' : 'unanswered' },
+    });
+    return answered ? 'checked' : 'failed';
+  }
+
   // ── Wiring ─────────────────────────────────────────────────────────────────
   // ONE observer per app: a re-created store (each Pinia in tests) replaces its predecessor's
   // rather than stacking another beside it (review round 1).
@@ -426,14 +688,22 @@ export const useEntitlementStore = defineStore('entitlement', () => {
   // No `fireImmediatelyOnVisible`: see "HOW THE ANSWER ARRIVES".
   usePollWhileVisible(() => ask('poll'), ENTITLEMENT_POLL_MS, { surface: SURFACE });
 
-  // A tab shown again after hours hidden re-evaluates the rules straight away, with no
-  // request: a trial that ended while the tab was hidden shows on return, not at the next
-  // hourly tick. The store lives for the app's lifetime, so the listener is never removed.
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') now.value = Date.now();
-    });
-  }
+  // The minute tick (R4.25): re-evaluates the rules with no request, so a trial that ends while
+  // the app is open turns read-only within a minute rather than at the next hourly ask.
+  usePollWhileVisible(
+    () => {
+      now.value = Date.now();
+    },
+    ENTITLEMENT_TICK_MS,
+    { surface: SURFACE }
+  );
+
+  // Back in the foreground (a tab shown again, a PWA woken, a native app resumed): `ask` bumps
+  // the clock first, so a trial that ended while hidden shows at once even when the 60-second
+  // floor or the connection stops the request itself (R4.24). `useToday` is the app's single
+  // visibility sink; the store registers no listener of its own.
+  const { lastVisibleAt } = useToday();
+  watch(lastVisibleAt, () => void ask('visible'));
 
   return {
     entitlement,
@@ -455,5 +725,10 @@ export const useEntitlementStore = defineStore('entitlement', () => {
     trialDaysLeft,
     trialDay,
     refresh,
+    recheck,
+    needsReconnect,
+    lastRecovery,
+    recoverPlanToken,
+    markPlanTokenRefused,
   };
 });

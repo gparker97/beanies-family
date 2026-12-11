@@ -4,7 +4,9 @@ import { computed } from 'vue';
 import BaseModal from './BaseModal.vue';
 import BaseSidePanel from './BaseSidePanel.vue';
 import InfoHintBadge from './InfoHintBadge.vue';
+import ReadOnlyCaption from '@/components/common/ReadOnlyCaption.vue';
 import { useTranslation } from '@/composables/useTranslation';
+import { useFamilyReadOnly } from '@/composables/useFamilyReadOnly';
 
 interface Props {
   open: boolean;
@@ -66,6 +68,19 @@ interface Props {
   // surface that OPENS it — a permission prompt the user cannot see is a security-UX failure,
   // not a stacking nit. Forwarded straight through; BaseModal owns the z-values.
   layer?: 'base' | 'overlay' | 'top' | 'gate';
+  /**
+   * #95 R5.31: this modal's Save writes NO family data (a PIN or password change, feedback, a
+   * demo code, or Save is really Close/Done), so it stays usable while the family is
+   * read-only. Default false: every other form's Save is disabled in read-only, with a one-line
+   * reason, instead of being refused by the write gate after the person filled it in. The list
+   * of modals that set it is pinned by `BeanieFormModal.readOnly.test.ts`.
+   */
+  worksWhenReadOnly?: boolean;
+  /**
+   * #95 R5.29: Delete stays usable in read-only (member removal is a safety action). Default
+   * false: Delete is locked with Save. Only `FamilyMemberModal` sets it.
+   */
+  deleteWorksWhenReadOnly?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -85,6 +100,8 @@ const props = withDefaults(defineProps<Props>(), {
   customHeader: false,
   variant: 'modal',
   layer: 'base',
+  worksWhenReadOnly: false,
+  deleteWorksWhenReadOnly: false,
 });
 
 const emit = defineEmits<{
@@ -96,6 +113,22 @@ const emit = defineEmits<{
 const { t } = useTranslation();
 
 const containerComponent = computed(() => (props.variant === 'drawer' ? BaseSidePanel : BaseModal));
+
+/**
+ * THE ONE CHOKE POINT for read-only forms (#95 R5.31). Fields stay viewable; Save (and Delete,
+ * unless `deleteWorksWhenReadOnly`) are disabled with the shared caption, so no form is refused
+ * at save. `useFamilyReadOnly` is the write gate's own verdict, and never locks a modal mounted
+ * without a Pinia.
+ */
+const familyReadOnly = useFamilyReadOnly();
+const readOnlyLocked = computed(() => familyReadOnly.value && !props.worksWhenReadOnly);
+const deleteLocked = computed(() => familyReadOnly.value && !props.deleteWorksWhenReadOnly);
+/** The caption shows when anything this footer offers is locked by read-only. */
+const showReadOnlyCaption = computed(
+  () =>
+    readOnlyLocked.value ||
+    (deleteLocked.value && (props.showDelete || !!props.deleteDisabledReason))
+);
 
 const SAVE_GRADIENTS: Record<NonNullable<Props['saveGradient']>, string> = {
   orange:
@@ -198,6 +231,11 @@ const containerProps = computed(() => {
     <template #footer>
       <!-- A caller with its own fixed actions (the Calendars drawer) replaces the whole row. -->
       <slot name="footer">
+        <ReadOnlyCaption
+          v-if="showReadOnlyCaption"
+          class="mb-2"
+          data-testid="form-modal-read-only"
+        />
         <div class="flex items-center gap-3">
           <!-- Delete button (optional) — always leftmost. With a disabled reason it
              stays visible but inert, with the reason one tap away. -->
@@ -207,7 +245,7 @@ const containerProps = computed(() => {
             :aria-label="t('action.delete')"
             class="flex h-[48px] w-[48px] flex-shrink-0 items-center justify-center rounded-[14px] text-xl transition-all duration-150 enabled:hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40"
             style="background: rgb(239 68 68 / 8%)"
-            :disabled="isSubmitting || !!deleteDisabledReason"
+            :disabled="isSubmitting || !!deleteDisabledReason || deleteLocked"
             data-testid="form-modal-delete"
             @click="emit('delete')"
           >
@@ -228,7 +266,7 @@ const containerProps = computed(() => {
             type="button"
             class="font-outfit flex-1 rounded-[16px] py-3.5 text-sm font-bold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50"
             :class="saveClasses"
-            :disabled="saveDisabled || isSubmitting"
+            :disabled="saveDisabled || isSubmitting || readOnlyLocked"
             :aria-busy="isSubmitting ? 'true' : undefined"
             :data-testid="saveTestid"
             @click="emit('save')"

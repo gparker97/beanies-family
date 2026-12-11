@@ -9,6 +9,8 @@ import { ref, computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import BaseModal from '@/components/ui/BaseModal.vue';
 import MealThumb from './MealThumb.vue';
+import ReadOnlyCaption from '@/components/common/ReadOnlyCaption.vue';
+import { useFamilyReadOnly } from '@/composables/useFamilyReadOnly';
 import { useRecipesStore } from '@/stores/recipesStore';
 import { useMealPlanStore } from '@/stores/mealPlanStore';
 import { useRecipeSearch } from '@/composables/useRecipeSearch';
@@ -27,6 +29,10 @@ const query = ref('');
 const quickName = ref('');
 const { results } = useRecipeSearch(recipes, query);
 const busy = ref(false);
+/** #95 R5.31: every pick here writes a meal, so a read-only family sees them locked, with why. */
+const readOnly = useFamilyReadOnly();
+/** Picks are off while one is in flight, and while the family is read-only. */
+const locked = computed(() => busy.value || readOnly.value);
 
 watch(
   () => props.open,
@@ -50,7 +56,7 @@ const canQuickAdd = computed(() => quickName.value.trim().length > 0);
  * a `+` at all, which is exactly the case where picking the dish already there is likely.
  */
 async function pickRecipe(recipeId: string): Promise<void> {
-  if (busy.value) return;
+  if (locked.value) return;
   busy.value = true;
   const meal = await mealPlanStore.createMeal({
     date: props.date,
@@ -65,7 +71,7 @@ async function pickRecipe(recipeId: string): Promise<void> {
 
 async function quickAdd(): Promise<void> {
   const name = quickName.value.trim();
-  if (!name || busy.value) return;
+  if (!name || locked.value) return;
   busy.value = true;
   const recipe = await recipesStore.createRecipe({ name, ingredients: [], steps: [] });
   if (recipe) {
@@ -88,7 +94,7 @@ async function quickAdd(): Promise<void> {
 
 /** Same rule as `pickRecipe` — a refused add must not look like a successful one. */
 async function pickType(kind: Exclude<MealKind, 'recipe'>): Promise<void> {
-  if (busy.value) return;
+  if (locked.value) return;
   busy.value = true;
   const meal = await mealPlanStore.createMeal({
     date: props.date,
@@ -121,6 +127,7 @@ async function pickType(kind: Exclude<MealKind, 'recipe'>): Promise<void> {
          to auto, so the list falls back to the `md:` cap below. Measured in a
          browser at 390×760 and 1280×820, with a long cookbook and a short one. -->
     <div class="flex h-full flex-col gap-4">
+      <ReadOnlyCaption v-if="readOnly" class="flex-none" data-testid="meal-picker-read-only" />
       <input
         v-model="query"
         type="search"
@@ -147,7 +154,7 @@ async function pickType(kind: Exclude<MealKind, 'recipe'>): Promise<void> {
           :key="recipe.id"
           type="button"
           class="flex items-center gap-2.5 rounded-xl p-2 text-left transition-colors hover:bg-[var(--tint-orange-8)]"
-          :disabled="busy"
+          :disabled="locked"
           @click="pickRecipe(recipe.id)"
         >
           <MealThumb :photo-ids="recipe.photoIds" fallback-emoji="🍽️" :size-rem="2" />
@@ -174,7 +181,7 @@ async function pickType(kind: Exclude<MealKind, 'recipe'>): Promise<void> {
           <button
             type="button"
             class="from-primary-500 to-terracotta-400 font-outfit flex-none rounded-xl bg-gradient-to-r px-4 text-sm font-bold text-white disabled:opacity-50"
-            :disabled="!canQuickAdd || busy"
+            :disabled="!canQuickAdd || locked"
             :aria-label="t('mealPlanner.addMeal')"
             @click="quickAdd"
           >
@@ -195,7 +202,7 @@ async function pickType(kind: Exclude<MealKind, 'recipe'>): Promise<void> {
             :key="kind"
             type="button"
             class="font-outfit text-secondary-500 dark:text-ink rounded-full bg-[var(--tint-slate-5)] px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
-            :disabled="busy"
+            :disabled="locked"
             @click="pickType(kind)"
           >
             {{ t(`mealPlanner.kind.${kind}`) }}

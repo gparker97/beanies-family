@@ -38,6 +38,7 @@ import { useTranslation } from '@/composables/useTranslation';
 import { openExternal } from '@/utils/openExternal';
 import { splitAroundAccent } from '@/utils/splitAroundAccent';
 import { useAiCapability } from '@/composables/useAiCapability';
+import AllowanceMeter from '@/components/billing/AllowanceMeter.vue';
 import { useDocumentConsent, type ConsentRequest } from '@/composables/useDocumentConsent';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 import { fillTemplate } from '@/utils/fillTemplate';
@@ -210,6 +211,9 @@ function onConfirm(): void {
         </div>
       </li>
     </ul>
+    <!-- A statement's cost is one bean (#95 WP3): the family sees what it has left beside it.
+         Mounted only for a statement, so the usage read happens only when this prompt asks. -->
+    <AllowanceMeter v-if="statement" compact />
 
     <p class="font-inter text-xs text-[var(--color-text-muted)]">
       {{ t('ai.consent.footnote') }}

@@ -37,7 +37,7 @@ import { useTranslation } from '@/composables/useTranslation';
 import { getMemberAvatarVariant } from '@/composables/useMemberAvatar';
 import { getMemberAvatarUrl, markMemberAvatarError } from '@/composables/useMemberInfo';
 import { isFlagEnabled } from '@/config/flags';
-import { isPlanPageReachable } from '@/services/billing/pricingGate';
+import { usePlanAccess } from '@/composables/usePlanAccess';
 import { isTemporaryEmail } from '@/utils/email';
 import { MARKETING_URL } from '@/utils/marketing';
 import { openExternal } from '@/utils/openExternal';
@@ -89,8 +89,8 @@ const canStartWall = computed(
  */
 const canSignInDevice = computed(() => canStepUp());
 
-// Fixed for the session: features and platform do not change; the flag override needs a reload.
-const showPlan = isPlanPageReachable();
+// Reachable on this build (features, platform and flag are fixed for the session) AND an adult.
+const { canSeePlan: showPlan } = usePlanAccess();
 
 function go(path: string): void {
   emit('close');

@@ -82,6 +82,7 @@ import {
   type LedgerFigures,
 } from './counterFields';
 import { docValue, setScalarMint, type ScalarMint } from './scalarStrings';
+import { scanPastPlanTokens } from './planTokenHistory';
 import * as cache from './cache';
 import type { RemoteBaselineRow } from '@/services/sync/remoteBaseline';
 import type {
@@ -103,6 +104,7 @@ import type {
   DocStats,
   ScalarPolicy,
   SetDataPolicyResult,
+  PastPlanTokensResult,
 } from './protocol';
 import {
   NoDocumentLoadedError,
@@ -2379,6 +2381,22 @@ export function collectReferencedPhotoIds(): { ids: string[] } {
   return { ids: Array.from(collectPhotoIds(requireDoc('collectReferencedPhotoIds'))) };
 }
 
+/**
+ * The values `settings.planToken` has held in the resident document's history, newest first
+ * (`planTokenHistory`), for `planTokenRecovery`'s last source. A pure read: installs, persists
+ * and projects nothing. Reads NOTHING unless the resident document is `familyId`'s, so a family
+ * switch racing the call can never offer one family's tokens to another family's check.
+ */
+export function findPastPlanTokens(familyId: string): PastPlanTokensResult {
+  const doc = requireDoc('findPastPlanTokens');
+  if (!familyId || docFamilyId !== familyId) {
+    return { familyMatch: false, tokens: [], changes: 0, durationMs: 0 };
+  }
+  const start = performance.now();
+  const scan = scanPastPlanTokens(doc);
+  return { familyMatch: true, ...scan, durationMs: performance.now() - start };
+}
+
 // ─── Envelope cache (main owns envelope truth; worker holds a cache copy) ─────
 
 export async function persistEnvelope(envelope: BeanpodFileV4): Promise<void> {
@@ -2823,6 +2841,8 @@ export async function dispatch(method: string, args: unknown): Promise<DispatchR
       return { result: applyChanges(a.changes as Uint8Array[]) };
     case 'collectReferencedPhotoIds':
       return { result: collectReferencedPhotoIds() };
+    case 'findPastPlanTokens':
+      return { result: findPastPlanTokens(a.familyId as string) };
     case 'persistEnvelope':
       await persistEnvelope(a.envelope as BeanpodFileV4);
       return {};

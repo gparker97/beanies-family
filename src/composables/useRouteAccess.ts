@@ -22,6 +22,7 @@ import { failedRequirement, routeRequirements, type RouteRequirement } from '@/u
 const ACCESS_SURFACE: Record<RouteRequirement, string> = {
   requiresFinance: 'finance-access',
   requiresWhoOwnsWhat: 'who-owns-what-access',
+  requiresAdult: 'plan-access',
 };
 
 export type RouteAccessDetail =

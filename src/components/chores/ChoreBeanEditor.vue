@@ -551,6 +551,7 @@ async function removeAll(): Promise<void> {
     icon="🧹"
     icon-bg="var(--tint-orange-12)"
     size="narrow"
+    works-when-read-only
     :save-label="t('action.done')"
     save-testid="chore-bean-editor-done"
     @close="emit('close')"

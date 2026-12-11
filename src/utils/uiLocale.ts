@@ -30,3 +30,24 @@ export function formatUiTime(ms: number, lang: LanguageCode | undefined): string
     new Date(ms)
   );
 }
+
+/** An ISO instant as a medium date plus short local time ("Jan 16, 2027, 9:19 AM"), in the UI
+ *  language and the device's zone. Null for an unparseable instant. */
+export function formatUiDateTime(iso: string, lang: LanguageCode | undefined): string | null {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  return new Intl.DateTimeFormat(uiLocale(lang), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(at);
+}
+
+/** The LOCAL calendar date of an ISO instant ("Jan 16, 2027", "2027年1月16日"), in the UI
+ *  language. Null for an unparseable instant. */
+export function formatUiInstantDate(iso: string, lang: LanguageCode | undefined): string | null {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const local = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  return formatUiDate(local, lang, { dateStyle: 'medium' });
+}

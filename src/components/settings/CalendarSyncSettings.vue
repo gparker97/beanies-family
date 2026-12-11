@@ -429,6 +429,8 @@ async function onSyncNow(connection: CalendarConnection) {
     // syncNow swallows API errors into the connection status, so toast from the
     // returned outcome — NOT an unconditional "Synced!".
     const outcome = await store.syncNow(connection.id);
+    // Read-only: the store refused up front and the gate already showed its one message.
+    if (outcome === 'read_only') return;
     if (outcome === 'needs_reconnect') {
       showToast(
         'error',
@@ -601,6 +603,7 @@ async function onDisconnect(connection: CalendarConnection) {
     :title="t('settings.card.calendarSync')"
     icon="📅"
     icon-bg="var(--tint-silk-20)"
+    works-when-read-only
     :save-label="t('action.close')"
     @close="emit('close')"
     @save="emit('close')"

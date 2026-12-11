@@ -214,6 +214,11 @@ export async function deleteLocalFamily(familyId: string): Promise<CacheClearRes
   // 5b. Clear the device-local entitlement cache (#95). Never throws; logs its own failure.
   const { clearEntitlementCache } = await import('@/services/billing/entitlementCache');
   clearEntitlementCache(familyId);
+  // ...and what this device kept to land the family's plan token (#95 WP2): the saved checkout
+  // session, an unstored token and the device copy. The copy is a portal credential, so it goes
+  // wherever the entitlement cache goes. Never throws; logs its own failures.
+  const { clearPendingClaim } = await import('@/services/billing/pendingClaim');
+  clearPendingClaim(familyId);
 
   // 5c. Clear the "setup never completed" marker: a family forgotten on this device must not
   // finish its setup from here later. Never throws; logs its own failure.

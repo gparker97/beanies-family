@@ -154,6 +154,7 @@ async function onPickUnit(value: string) {
     :title="t('settings.card.countryHolidays')"
     icon="🌍"
     icon-bg="var(--tint-silk-20)"
+    works-when-read-only
     :save-label="t('action.close')"
     @close="$emit('close')"
     @save="$emit('close')"

@@ -11,7 +11,7 @@
  * and Drive consistent.
  */
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef, triggerRef, watch } from 'vue';
+import { computed, getCurrentScope, ref, shallowRef, triggerRef, watch } from 'vue';
 import {
   createFile,
   deleteFile,
@@ -29,6 +29,8 @@ import { logEvent } from '@/services/telemetry/logEvent';
 import { reportError } from '@/utils/errorReporter';
 import { requestAccessToken } from '@/services/google/googleAuth';
 import { compress, CompressionError } from '@/services/photos/photoCompression';
+import { ReadOnlyError } from '@/services/automerge/worker/writeGate';
+import { refuseIfReadOnly } from '@/services/automerge/worker/readOnlyRefusal';
 import {
   enqueueUpload,
   getPending,
@@ -58,6 +60,7 @@ import {
 } from '@/services/automerge/worker/photoOps';
 import { useSyncStore } from '@/stores/syncStore';
 import { useFamilyContextStore } from '@/stores/familyContextStore';
+import { useFamilyReadOnly } from '@/composables/useFamilyReadOnly';
 import type { CollectionName } from '@/types/automerge';
 import type { PhotoAttachment, UUID } from '@/types/models';
 import {
@@ -298,23 +301,55 @@ export const usePhotoStore = defineStore('photos', () => {
     activeFamilyId.value = familyId;
     setQueueFamily(familyId);
     setQueueFlushHandler(handleQueuedUpload);
+    watchWritableAgain();
     await refreshPending();
-    if (navigator.onLine) {
-      flushPhotoQueue()
-        .finally(() => refreshPending())
-        .catch((e) => {
-          logEvent({
-            level: 'warn',
-            surface: 'photo-upload-flush',
-            message: 'photo queue refresh after drain failed',
-            error: e,
-            context: {
-              action: 'drain-failed',
-              error_code: e instanceof Error ? e.name : 'unknown',
-            },
-          });
+    if (navigator.onLine) drainInBackground();
+  }
+
+  /** Drain the bound queue and refresh the pending tiles after. Never rejects (logged). */
+  function drainInBackground(): void {
+    flushPhotoQueue()
+      .finally(() => refreshPending())
+      .catch((e) => {
+        logEvent({
+          level: 'warn',
+          surface: 'photo-upload-flush',
+          message: 'photo queue refresh after drain failed',
+          error: e,
+          context: {
+            action: 'drain-failed',
+            error_code: e instanceof Error ? e.name : 'unknown',
+          },
         });
-    }
+      });
+  }
+
+  /**
+   * The queue does not drain, and arms no retry, while the family is read-only (#95 R5.27), so
+   * something must restart it: the family turning writable again (a plan chosen, a device back
+   * online after the grace window). Installed on the first activation, in this store's own
+   * scope. `useFamilyReadOnly` is the write gate's own verdict and never creates the
+   * entitlement store (`App.vue` does, at boot).
+   */
+  const storeScope = getCurrentScope();
+  let writableWatchInstalled = false;
+  function watchWritableAgain(): void {
+    if (writableWatchInstalled) return;
+    writableWatchInstalled = true;
+    const install = (): void => {
+      watch(useFamilyReadOnly(), (readOnly, wasReadOnly) => {
+        if (readOnly || !wasReadOnly || !activeFamilyId.value || !navigator.onLine) return;
+        logEvent({
+          level: 'info',
+          surface: 'photo-upload-flush',
+          message: 'family writable again; draining the photo queue',
+          context: { action: 'resume-writable' },
+        });
+        drainInBackground();
+      });
+    };
+    if (storeScope) storeScope.run(install);
+    else install();
   }
 
   /**
@@ -459,6 +494,9 @@ export const usePhotoStore = defineStore('photos', () => {
     if (!photosEnabled.value) {
       throw new Error('photoStore: cloud sync is required to attach photos.');
     }
+    // Read-only (#95 R5.27): refused BEFORE any Drive call, compression or queueing, with the
+    // one read-only toast. The caller treats `ReadOnlyError` as already reported.
+    if (refuseIfReadOnly('photo-upload')) throw new ReadOnlyError('photo-upload');
 
     // The family this photo belongs to, captured before any await (round 3).
     const familyId = familyContextStore.activeFamilyId;
@@ -692,6 +730,12 @@ export const usePhotoStore = defineStore('photos', () => {
     // Round 3: the upload belongs to ONE family. A queued entry drained after a switch (or a
     // direct upload that outlived one) must never land in another family's doc or folder.
     assertActiveFamily(opts.familyId, 'start');
+    // Read-only (#95 R5.27): refused before any Drive call. The queue does not drain while
+    // read-only, so this is the backstop for a drain that raced the flip; with no person
+    // waiting on a queue drain, that refusal is quiet (logged, no toast). The entry stays queued.
+    if (refuseIfReadOnly('photo-upload', { quiet: opts.fromQueue === true })) {
+      throw new ReadOnlyError('photo-upload');
+    }
     const already = photos.value[payload.photoId];
     if (already?.driveFileId) {
       await mutate({

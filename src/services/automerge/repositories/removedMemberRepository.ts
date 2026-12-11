@@ -22,6 +22,13 @@ export const getAllRemovedMembers = repo.getAll;
  *
  * The row delete is a plain `delete`: the worker no-ops a delete of an id that is already
  * gone, so a removal racing another device's removal of the same member converges.
+ *
+ * PASSES THE READ-ONLY GATE (`system: true`, #95 R5.29). Removing someone's access is a safety
+ * action, like changing a PIN: a read-only family must still be able to do it, and the magic
+ * link revocation that `familyStore.deleteMember` stages beside this write must never land
+ * without the row going too. The bypass is safe to grant HERE because this function builds its
+ * two ops itself: nothing a caller passes can ride along. (Precedent: the roster heal in
+ * `familyStore`.)
  */
 export async function removeMemberAndRecord(
   memberId: UUID,
@@ -44,5 +51,5 @@ export async function removeMemberAndRecord(
       entity: toPlain(stripUndefined(record)),
     },
   ];
-  await mutate({ op: 'batch', ops });
+  await mutate({ op: 'batch', ops }, { system: true });
 }

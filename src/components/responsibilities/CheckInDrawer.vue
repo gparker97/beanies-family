@@ -384,6 +384,7 @@ function onDoneAction(): void {
     variant="drawer"
     :title="t('whoOwnsWhat.checkinDrawer.title')"
     icon="🗓️"
+    :works-when-read-only="!!completed"
     :save-label="completed ? t('action.done') : t('whoOwnsWhat.checkinDrawer.finish')"
     :is-submitting="submitting"
     @close="emit('close')"

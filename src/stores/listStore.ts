@@ -49,6 +49,7 @@ import { useFamilyStore } from '@/stores/familyStore';
 import { canSetNotifyParents } from '@/utils/audience';
 import { toISODateString } from '@/utils/date';
 import { logEvent } from '@/services/telemetry/logEvent';
+import { skipWhileReadOnly } from '@/services/automerge/worker/writeGate';
 import { reportError } from '@/utils/errorReporter';
 import { showToast } from '@/composables/useToast';
 import { trackFeature } from '@/services/analytics/plausible';
@@ -470,6 +471,9 @@ export const useListStore = defineStore('lists', () => {
   let maintaining = false;
   async function runDailyMaintenance(): Promise<void> {
     if (maintaining) return;
+    // Read-only (#95 R5.28): every reset and sweep write would be refused. Skipped, not
+    // attempted, so nothing is lost and nothing toasts; the next writable run catches up.
+    if (skipWhileReadOnly('list-maintenance')) return;
     maintaining = true;
     try {
       await reconcileRecurringLists();

@@ -37,6 +37,7 @@
 // typed `not_available` — an honest seam, not a fake success. The BYOK and on-device paths,
 // and the whole wedge UX, are exercisable without it.
 
+import { ref } from 'vue';
 import { EXTRACTION_PARSERS, EXTRACTION_TASKS } from '../extractionPrompt';
 import {
   ExtractionProviderError,
@@ -266,6 +267,8 @@ async function postToProxy(envelope: unknown, signal?: AbortSignal): Promise<Sea
       // layer flattens errors to `{ errorCode, error }` before any toast sees them.
       const allowance = parseAllowance(errorBody);
       lastAllowanceRefusal = allowance;
+      // A meter on screen may still show beans left (another device spent them): let it catch up.
+      bumpAllowanceEpoch();
       console.warn(
         '[ai-extract] the proxy refused this read: the family has used its magic-beans ' +
           'allowance for the period. Intentional (#95), not an outage. Reading with your own AI ' +
@@ -489,7 +492,23 @@ function parseAllowance(body: unknown): AllowanceUsage | null {
     period: b.period,
     resetsAt: b.resetsAt,
     ...(tier ? { tier } : {}),
+    // Kept only when the proxy said it: absent and `false` read the same to the pre-flight, but
+    // its `preflight_skipped` event tells an older proxy (absent) from enforcement off.
+    ...(typeof b.enforced === 'boolean' ? { enforced: b.enforced } : {}),
   };
+}
+
+/**
+ * Bumped whenever the family's magic-beans count may have moved (#95 WP3): after a charged read
+ * answers and after a 402. `useAllowanceLine` watches it and refetches (coalesced), so the meter
+ * a family is looking at moves with the read rather than at the next visit. A plain counter in a
+ * `ref` so a store-free service can still be watched; nothing reads its value.
+ */
+export const allowanceEpoch = ref(0);
+
+/** Mark the allowance as possibly changed (see `allowanceEpoch`). */
+export function bumpAllowanceEpoch(): void {
+  allowanceEpoch.value += 1;
 }
 
 /**
@@ -662,6 +681,10 @@ export const managedProvider: ExtractionProvider = {
           // reached the model's instruction server-side, which it cannot do now. Sending it would
           // put the family's own assertion about their document in cleartext for nothing.
           ...(request.correction?.token ? { correction: { token: request.correction.token } } : {}),
+          // One bean per document (#95 WP3): the document's fingerprint, CLEARTEXT and in this
+          // outer envelope, never in the ciphertext, because the proxy keys its pass on it. A
+          // hash of the bytes, so it says nothing about the content. Never with a correction.
+          ...(request.doc && !request.correction ? { doc: { id: request.doc.id } } : {}),
           ehbp: sealed.headers,
           // The PLAINTEXT body's type, which EHBP keeps in cleartext; the enclave's inner handler
           // needs it. See seal.ts — overriding it with a binary type risks a 415 on every request.
@@ -675,6 +698,13 @@ export const managedProvider: ExtractionProvider = {
           'malformed_output',
           'Managed proxy returned no sealed body'
         );
+      }
+      // The proxy answered, so a bean may have been spent: move any meter on screen. Not for a
+      // free correction, and not per page of a statement (a pass covers its pages, and the
+      // statement reader bumps once when it finishes), so a 12-page statement costs one usage
+      // read, not twelve against the family's rate limit.
+      if (!request.correction?.token && !(task === 'statement' && request.doc)) {
+        bumpAllowanceEpoch();
       }
 
       // ⚠️ INSIDE the try, all of it. `base64ToBuffer` throws a bare `Error` (and `atob` a

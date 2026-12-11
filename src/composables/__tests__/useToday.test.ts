@@ -1,5 +1,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+// The native half (#95 R4.24): Capacitor's `App` and the platform check, held here so a test
+// can be "native", fire a `resume`, or break the bridge.
+const native = vi.hoisted(() => ({
+  isNative: false,
+  resume: null as (() => void) | null,
+  addListener: vi.fn(),
+  logEvent: vi.fn(),
+}));
+vi.mock('@capacitor/app', () => ({
+  App: { addListener: (...a: unknown[]) => native.addListener(...a) },
+}));
+vi.mock('@/services/sync/capabilities', () => ({ isNative: () => native.isNative }));
+vi.mock('@/services/telemetry/logEvent', () => ({
+  logEvent: (...a: unknown[]) => native.logEvent(...a),
+}));
+
 let useToday: typeof import('@/composables/useToday').useToday;
 
 interface Listeners {
@@ -14,6 +30,14 @@ describe('useToday', () => {
   beforeEach(async () => {
     listeners = { visibilitychange: [], pageshow: [] };
     visibilityState = 'visible';
+    native.isNative = false;
+    native.resume = null;
+    native.logEvent.mockReset();
+    native.addListener.mockReset();
+    native.addListener.mockImplementation(async (event: string, cb: () => void) => {
+      if (event === 'resume') native.resume = cb;
+      return { remove: vi.fn() };
+    });
 
     // Mock document.visibilityState
     Object.defineProperty(document, 'visibilityState', {
@@ -175,6 +199,95 @@ describe('useToday', () => {
       // ~60s (from 23:59 to wall-clock midnight), regardless of DST behavior
       // in the test environment's TZ.
       expect(today.value).toBe('2026-03-09');
+    });
+  });
+  describe('the native resume (#95 R4.24)', () => {
+    const fireVisibility = (state: 'visible' | 'hidden') => {
+      visibilityState = state;
+      listeners.visibilitychange.forEach((fn) => fn(new Event('visibilitychange')));
+    };
+
+    it('web registers no native listener', () => {
+      useToday();
+      expect(native.addListener).not.toHaveBeenCalled();
+    });
+
+    it('native: a resume brings the app back, once, from the single sink', () => {
+      native.isNative = true;
+      const { isVisible, lastVisibleAt, today } = useToday();
+      expect(native.addListener).toHaveBeenCalledTimes(1);
+      expect(native.addListener).toHaveBeenCalledWith('resume', expect.any(Function));
+      useToday();
+      expect(native.addListener).toHaveBeenCalledTimes(1);
+
+      fireVisibility('hidden');
+      expect(isVisible.value).toBe(false);
+      vi.setSystemTime(new Date('2026-04-28T07:00:00'));
+      native.resume!();
+
+      expect(isVisible.value).toBe(true);
+      expect(lastVisibleAt.value).toBe(Date.now());
+      expect(today.value).toBe('2026-04-28');
+    });
+
+    it('a resume and a visibilitychange inside the dedupe window are ONE return, either order', async () => {
+      const { WAKE_DEDUPE_MS } = await import('@/composables/useToday');
+      native.isNative = true;
+      const { lastVisibleAt } = useToday();
+      fireVisibility('hidden');
+
+      vi.advanceTimersByTime(60_000);
+      native.resume!();
+      const first = lastVisibleAt.value;
+      vi.advanceTimersByTime(WAKE_DEDUPE_MS - 500);
+      fireVisibility('visible');
+      expect(lastVisibleAt.value).toBe(first);
+
+      fireVisibility('hidden');
+      vi.advanceTimersByTime(60_000);
+      fireVisibility('visible');
+      const second = lastVisibleAt.value;
+      expect(second).toBeGreaterThan(first);
+      vi.advanceTimersByTime(300);
+      native.resume!();
+      expect(lastVisibleAt.value).toBe(second);
+    });
+
+    it('returns further apart than the window each count', async () => {
+      const { WAKE_DEDUPE_MS } = await import('@/composables/useToday');
+      native.isNative = true;
+      const { lastVisibleAt } = useToday();
+      native.resume!();
+      const first = lastVisibleAt.value;
+      vi.advanceTimersByTime(WAKE_DEDUPE_MS + 1);
+      fireVisibility('visible');
+      expect(lastVisibleAt.value).toBe(first + WAKE_DEDUPE_MS + 1);
+    });
+
+    it('two browser events are not collapsed (unchanged web behaviour)', () => {
+      const { lastVisibleAt } = useToday();
+      fireVisibility('visible');
+      const first = lastVisibleAt.value;
+      vi.advanceTimersByTime(100);
+      fireVisibility('visible');
+      expect(lastVisibleAt.value).toBe(first + 100);
+    });
+
+    it('a broken native bridge is logged, never thrown, and the web listeners still work', () => {
+      native.isNative = true;
+      native.addListener.mockImplementation(() => {
+        throw new Error('bridge down');
+      });
+      const { isVisible } = useToday();
+      expect(native.logEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'warn',
+          surface: 'app-visibility',
+          context: { action: 'resume_listener_failed' },
+        })
+      );
+      fireVisibility('hidden');
+      expect(isVisible.value).toBe(false);
     });
   });
 });

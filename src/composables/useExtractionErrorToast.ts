@@ -17,7 +17,8 @@ import { allowanceResetParts } from '@/utils/allowanceReset';
 import { takeAllowanceRefusal } from '@/services/ai/providers/managedProvider';
 import { logEvent } from '@/services/telemetry/logEvent';
 import { AI_SETTINGS_OPEN } from '@/constants/settingsDeepLinks';
-import type { ExtractionErrorCode } from '@/services/ai/types';
+import type { AllowanceUsage, ExtractionErrorCode } from '@/services/ai/types';
+import type { PreflightRefusal } from './useReadPreflight';
 
 const ERROR_SURFACE = 'ai-extract';
 
@@ -30,7 +31,7 @@ const ERROR_SURFACE = 'ai-extract';
 
 export function useExtractionErrorToast() {
   const { showToast } = useToast();
-  const { t } = useTranslation();
+  const { t, currentLanguage } = useTranslation();
   const { tier } = useAiCapability();
   const { isEnglish } = storeToRefs(useTranslationStore());
 
@@ -85,10 +86,13 @@ export function useExtractionErrorToast() {
    * of how many), when more arrive in LOCAL time, and the unlimited route (their own AI key) with
    * a button straight to the AI settings. Info, never an error surface: the proxy refused on
    * purpose, the same treatment `rate_limited` gets.
+   *
+   * `fromPreflight` is the usage the pre-flight read (#95 WP3: refused BEFORE anything was sent);
+   * otherwise the numbers are the 402's, taken from the provider.
    */
-  function allowancePrompt(): void {
-    const refusal = takeAllowanceRefusal();
-    const reset = refusal ? allowanceResetParts(refusal.resetsAt) : null;
+  function allowancePrompt(fromPreflight?: AllowanceUsage): void {
+    const refusal = fromPreflight ?? takeAllowanceRefusal();
+    const reset = refusal ? allowanceResetParts(refusal.resetsAt, currentLanguage.value) : null;
     let message: string;
     if (refusal && reset) {
       message = fillTemplate(
@@ -124,6 +128,27 @@ export function useExtractionErrorToast() {
         count: refusal?.used,
       },
     });
+  }
+
+  /**
+   * The pre-flight said no (#95 WP3), before consent and before anything was sent: the same quota
+   * prompt a 402 shows when the beans are spent, or the too-long line when a trial family's
+   * statement has more pages than the trial reads. Info, never an error surface.
+   */
+  function reportPreflightRefusal(refusal: PreflightRefusal): void {
+    if (refusal.reason === 'no_beans') {
+      allowancePrompt(refusal.usage);
+      return;
+    }
+    showToast(
+      'info',
+      t('ai.statementTooLong.title'),
+      fillTemplate(t('ai.statementTooLong.message'), {
+        pages: refusal.pages,
+        limit: refusal.limit,
+      }),
+      { durationMs: 10_000 }
+    );
   }
 
   function reportExtractionFailure(
@@ -229,5 +254,5 @@ export function useExtractionErrorToast() {
     }
   }
 
-  return { reportExtractionFailure };
+  return { reportExtractionFailure, reportPreflightRefusal };
 }

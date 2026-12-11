@@ -79,4 +79,15 @@ describe('ROUTE_REQUIREMENTS', () => {
     expect(failedRequirement(['requiresWhoOwnsWhat'], member({}))).toBeNull();
     expect(failedRequirement([], child)).toBeNull();
   });
+
+  it('requiresAdult: the owner and adult members pass; a child or a pet fails (Plan route)', () => {
+    const adult = ROUTE_REQUIREMENTS.requiresAdult;
+    expect(adult(member({ role: 'owner' }))).toBe(true);
+    expect(adult(member({}))).toBe(true);
+    expect(adult(member({ ageGroup: 'child' }))).toBe(false);
+    expect(failedRequirement(['requiresAdult'], member({ ageGroup: 'child' }))).toBe(
+      'requiresAdult'
+    );
+    expect(routeRequirements({ requiresAdult: true })).toEqual(['requiresAdult']);
+  });
 });

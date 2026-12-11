@@ -922,6 +922,7 @@ async function confirmReschedule() {
     :title="t('planner.viewActivity')"
     :icon="activity.icon || '📋'"
     :icon-bg="activityColor + '20'"
+    works-when-read-only
     :save-label="t('action.close')"
     save-gradient="orange"
     :save-disabled="showReschedule"

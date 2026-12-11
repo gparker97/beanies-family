@@ -174,7 +174,11 @@ const { editingField, startEdit, saveField, cancelEdit, saveAndClose } =
       }
 
       if (changed) {
-        await todoStore.updateTodo(todo.value.id, update);
+        // A refused write (read-only, or a store failure that has already toasted) re-opens the
+        // field with what was typed, rather than silently dropping it (#95 R5.31), unless the
+        // person has already moved on to another field.
+        const saved = await todoStore.updateTodo(todo.value.id, update);
+        if (!saved && editingField.value === null) editingField.value = field;
       }
     },
   });
@@ -335,7 +339,9 @@ async function handleTurnOffRepeat() {
 async function handleToggleComplete() {
   if (!todo.value) return;
   const wasOpen = !todo.value.completed;
-  await todoStore.toggleComplete(todo.value.id, familyStore.currentMember?.id ?? '');
+  // No sound and no close on a refused toggle (#95 R5.31): the store or the read-only gate has
+  // already said why.
+  if (!(await todoStore.toggleComplete(todo.value.id, familyStore.currentMember?.id ?? ''))) return;
   playPop();
   // If completing (not reopening), close modal after a short delay
   // to let the celebration animation start
@@ -404,6 +410,7 @@ async function handleDelete() {
     icon="✅"
     icon-bg="var(--tint-purple-12)"
     size="narrow"
+    works-when-read-only
     :save-label="t('action.close')"
     save-gradient="purple"
     :show-delete="!!caps?.delete"

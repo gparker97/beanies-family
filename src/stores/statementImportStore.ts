@@ -43,6 +43,7 @@ import { mergeUnitResults } from '@/services/ai/statementExtraction';
 import { useAiCapability } from '@/composables/useAiCapability';
 import { useDocumentConsent } from '@/composables/useDocumentConsent';
 import { useExtractionErrorToast } from '@/composables/useExtractionErrorToast';
+import { useReadPreflight } from '@/composables/useReadPreflight';
 import { resolveBillableFamilyId } from '@/composables/useMagicBeanScope';
 import { celebrate } from '@/composables/useCelebration';
 import { trackFeature } from '@/services/analytics/plausible';
@@ -404,6 +405,10 @@ export const useStatementImportStore = defineStore('statementImport', () => {
       return true;
     }
     const { reportExtractionFailure } = useExtractionErrorToast();
+
+    // The read pre-flight (#95 WP3), before consent: no magic beans left is said now, not after
+    // consent and a 402. It logs and toasts its own refusal; own-key families pass.
+    if (!(await useReadPreflight().preflight({ kind: 'read' }))) return true;
 
     const grant = await useDocumentConsent().requestConsent({ kind: 'transactions', reads: 1 });
     if (!grant) return true;

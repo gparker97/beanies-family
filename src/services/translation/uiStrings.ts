@@ -8481,9 +8481,9 @@ const STRING_DEFS = {
   'plan.trial.meterLabel': { en: 'Trial progress', beanie: 'trial progress' },
   'plan.trial.day': { en: 'Day {day} of {total}.', beanie: 'day {day} of {total}.' },
   'plan.trial.endsNative': {
-    en: 'Everything is included until {date}, then beanies.family goes read-only until a plan is chosen.',
+    en: 'Everything is included until {dateTime}, then beanies.family goes read-only until a plan is chosen.',
     beanie:
-      'everything is included until {date}, then beanies.family goes read-only until a plan is chosen.',
+      'everything is included until {dateTime}, then beanies.family goes read-only until a plan is chosen.',
   },
   // Native only (trial, beta and active cards): where the plan can be seen and changed. No
   // link, no price, no purchase verb (App Review); the read-only state has its own line.
@@ -8492,9 +8492,9 @@ const STRING_DEFS = {
     beanie: 'your plan can be viewed and managed on the beanies.family website.',
   },
   'plan.trial.endsWeb': {
-    en: 'Everything is included until {date}. Start a plan now and billing begins today; wait and nothing is charged until day {day}.',
+    en: 'Everything is included until {dateTime}. After that, beanies.family is read-only until a plan is chosen. Nothing is charged unless you start a plan.',
     beanie:
-      'everything is included until {date}. start a plan now and billing begins today; wait and nothing is charged until day {day}.',
+      'everything is included until {dateTime}. after that, beanies.family is read-only until a plan is chosen. nothing is charged unless you start a plan.',
   },
   'plan.name.basic': { en: 'beanies basic', beanie: 'beanies basic' },
   'plan.name.full': { en: 'magic beans', beanie: 'magic beans' },
@@ -8513,6 +8513,15 @@ const STRING_DEFS = {
     beanie:
       "your last payment didn't go through. update your card to keep everything included; stripe will keep trying for a little while.",
   },
+  // Native variants: no card, Stripe or renewal wording (App Review).
+  'plan.active.pastDueNative': {
+    en: "Your last payment didn't go through. Everything stays included for now.",
+    beanie: "your last payment didn't go through. everything stays included for now.",
+  },
+  'plan.active.native': {
+    en: 'Everything is included in your plan.',
+    beanie: 'everything is included in your plan.',
+  },
   'plan.active.restart': { en: 'Restart Plan', beanie: 'restart plan' },
   'plan.active.updateCard': { en: 'Update Card', beanie: 'update card' },
   'plan.cohort.preV1': {
@@ -8530,8 +8539,9 @@ const STRING_DEFS = {
   'plan.action.seePlans': { en: 'See Plans', beanie: 'see plans' },
   // Phase 5: the Plan page (web only), checkout, the claim, the portal and the token paste.
   'plan.page.subtitle.trial': {
-    en: 'Day {day} of your {total}-day trial. Nothing is charged until you pick a plan.',
-    beanie: 'day {day} of your {total}-day trial. nothing is charged until you pick a plan.',
+    en: 'Day {day} of your {total}-day trial. Everything is included until {dateTime}, then read-only until you pick a plan. Nothing is charged unless you start one.',
+    beanie:
+      'day {day} of your {total}-day trial. everything is included until {dateTime}, then read-only until you pick a plan. nothing is charged unless you start one.',
   },
   'plan.page.subtitle.beta': {
     en: "You're on the beta, so everything is free for now. Pick a plan to support beanies.family; billing begins today.",
@@ -8539,8 +8549,8 @@ const STRING_DEFS = {
       "you're on the beta, so everything is free for now. pick a plan to support beanies.family; billing begins today.",
   },
   'plan.page.subtitle.readOnly': {
-    en: 'Your trial has ended. Pick a plan to keep adding to your family.',
-    beanie: 'your trial has ended. pick a plan to keep adding to your family.',
+    en: 'Pick a plan to keep adding to your family.',
+    beanie: 'pick a plan to keep adding to your family.',
   },
   'plan.page.subtitle.active': {
     en: "You're all set - your plan details are below. Thanks so much for being a beanie supporter! You will be rewarded in this life and the next.",
@@ -8662,6 +8672,13 @@ const STRING_DEFS = {
     beanie:
       'if you were charged, send us feedback from settings with the date and we will put it right.',
   },
+  // The plan card's line while a paying family's plan token is lost and nothing on any device
+  // could restore it (#95 WP2, R2.13). In place of Manage Plan, so no button fails.
+  'plan.reconnect.line': {
+    en: 'Your plan is active, but it needs to be reconnected to this family. Send us feedback from Settings or email support@beanies.family, and we will reconnect it.',
+    beanie:
+      'your plan is active, but it needs to be reconnected to this family. send us feedback from settings or email support@beanies.family, and we will reconnect it.',
+  },
   'plan.active.manage': { en: 'Manage Plan', beanie: 'manage plan' },
   'plan.active.receipts': { en: 'Receipts', beanie: 'receipts' },
   'plan.active.finePrint': {
@@ -8682,9 +8699,41 @@ const STRING_DEFS = {
     beanie:
       "something's out of step with your plan on this device. we've been told and will put it right; there is nothing you need to do.",
   },
+  // The plan link support emails a paying owner whose plan needs reconnecting (#95 WP2): what
+  // opening it did. Real nouns in beanie mode (plan, link, family); only the case drops.
+  'plan.link.accepted.title': { en: 'Plan reconnected', beanie: 'plan reconnected' },
+  'plan.link.accepted.message': {
+    en: 'Your plan is connected to this family again. Manage Plan works as before.',
+    beanie: 'your plan is connected to this family again. manage plan works as before.',
+  },
+  'plan.link.invalid.title': {
+    en: 'This plan link is no longer valid',
+    beanie: 'this plan link is no longer valid',
+  },
+  'plan.link.invalid.message': {
+    en: 'Nothing was changed. If your plan still needs reconnecting, email support@beanies.family for a new link.',
+    beanie:
+      'nothing was changed. if your plan still needs reconnecting, email support@beanies.family for a new link.',
+  },
+  'plan.link.wrongFamily.title': {
+    en: 'This plan link is for a different family',
+    beanie: 'this plan link is for a different family',
+  },
+  'plan.link.wrongFamily.message': {
+    en: 'Nothing was changed. Switch to that family, then open the link again.',
+    beanie: 'nothing was changed. switch to that family, then open the link again.',
+  },
+  'plan.link.unchecked.title': {
+    en: "Couldn't check your plan link",
+    beanie: "couldn't check your plan link",
+  },
+  'plan.link.unchecked.message': {
+    en: 'Nothing has changed yet. Please try again in a moment.',
+    beanie: 'nothing has changed yet. please try again in a moment.',
+  },
   'plan.action.details': { en: 'Plan Details', beanie: 'plan details' },
   'plan.backToSettings': { en: 'Back to Settings', beanie: 'back to settings' },
-  'plan.allowance.meterLabel': { en: 'Magic beans left', beanie: 'magic beans left' },
+  'plan.allowance.meterLabel': { en: 'Magic beans used', beanie: 'magic beans used' },
   'header.plan': { en: 'Your beanies Plan', beanie: 'your beanies plan' },
   'readOnly.native.trialEnded': {
     en: 'Your trial has ended, so beanies.family is now read-only. Everything is still yours and export always works.',
@@ -8699,6 +8748,11 @@ const STRING_DEFS = {
     en: 'Your trial has ended, so nothing new can be added until you pick a plan. Everything is still yours and export always works.',
     beanie:
       'your trial has ended, so nothing new can be added until you pick a plan. everything is still yours and export always works.',
+  },
+  // A child cannot choose a plan: the read-only paragraphs end with this and no button shows.
+  'readOnly.child.ask': {
+    en: 'Ask a grown-up in your family to choose a plan.',
+    beanie: 'ask a grown-up in your family to choose a plan.',
   },
   'readOnly.lapsed': {
     en: 'Your plan has ended, so beanies.family is now read-only. Everything is still yours and export always works.',
@@ -8722,6 +8776,22 @@ const STRING_DEFS = {
   // "See plans" reuses `plan.action.seePlans`. The title matches the toast's: reason-neutral.
   'readOnly.band.title': { en: 'Read-only for now', beanie: 'read-only for now' },
   'readOnly.band.export': { en: 'Export My Data', beanie: 'export my data' },
+  // R4.26: the band's "Check Again" (web and native; not a purchase verb) and its two results.
+  // `.failed` shows when nothing could be confirmed, never the "still" line.
+  'readOnly.checkAgain': { en: 'Check Again', beanie: 'check again' },
+  'readOnly.checkAgain.still': {
+    en: 'Still read-only. If you have just paid, give it a minute.',
+    beanie: 'still read-only. if you have just paid, give it a minute.',
+  },
+  'readOnly.checkAgain.failed': {
+    en: "Couldn't check right now. Try again in a minute.",
+    beanie: "couldn't check right now. try again in a minute.",
+  },
+  // R5.31: the one-line reason a form's Save is disabled in read-only (ReadOnlyCaption).
+  'readOnly.form.caption': {
+    en: "beanies.family is read-only right now, so changes here can't be saved.",
+    beanie: "beanies.family is read-only right now, so changes here can't be saved.",
+  },
   'celebration.listComplete': {
     en: 'Whole list done! The beanies are cheering!',
     beanie: 'whole list done! the beanies are going wild!',
@@ -11393,6 +11463,10 @@ const STRING_DEFS = {
     en: "Live flight checks were part of your free trial. They're included with magic beans.",
     beanie: "live flight checks were part of your free trial. they're included with magic beans.",
   },
+  'flightChecks.settings.lockedTrialNative': {
+    en: 'Live flight checks were part of your free trial.',
+    beanie: 'live flight checks were part of your free trial.',
+  },
   'flightChecks.settings.privacy': {
     en: "To check a flight, beanies sends only the flight number and date. To warn you while the app is closed, beanies' server also keeps that flight number and date with a push address for this phone until the flight has landed. Your trip, names and bookings stay in your family file.",
     beanie:
@@ -12537,22 +12611,33 @@ const STRING_DEFS = {
       "you've used all your magic beans for now. reading with your own ai key is always unlimited.",
   },
   'ai.allowance.action': { en: 'AI Settings', beanie: 'ai settings' },
+  // The pre-flight's other refusal (#95 WP3): a trial family's statement is longer than the trial
+  // reads. Shown BEFORE anything is sent, so it says so.
+  'ai.statementTooLong.title': {
+    en: 'This Statement Is Too Long',
+    beanie: 'this statement is too long',
+  },
+  'ai.statementTooLong.message': {
+    en: 'This statement has {pages} pages. During the trial, a statement can have up to {limit} pages. Nothing was sent, and no magic bean was used.',
+    beanie:
+      'this statement has {pages} pages. during the trial, a statement can have up to {limit} pages. nothing was sent, and no magic bean was used.',
+  },
   'plan.allowance.day': {
-    en: '{left} of {limit} magic beans left today. Resets on {date} at {time}.',
-    beanie: '{left} of {limit} magic beans left today. resets on {date} at {time}.',
+    en: '{used} of {limit} magic beans used today. Resets {dateTime}.',
+    beanie: '{used} of {limit} magic beans used today. resets {dateTime}.',
   },
   'plan.allowance.month': {
-    en: '{left} of {limit} magic beans left this month. Resets on {date} at {time}.',
-    beanie: '{left} of {limit} magic beans left this month. resets on {date} at {time}.',
+    en: '{used} of {limit} magic beans used this month. Resets {dateTime}.',
+    beanie: '{used} of {limit} magic beans used this month. resets {dateTime}.',
   },
   // The compact line beside Send in the FAB composer (#119); the reset time stays on Settings/Plan.
   'plan.allowance.briefDay': {
-    en: '{left} of {limit} magic beans left today',
-    beanie: '{left} of {limit} magic beans left today',
+    en: '{used} of {limit} magic beans used today',
+    beanie: '{used} of {limit} magic beans used today',
   },
   'plan.allowance.briefMonth': {
-    en: '{left} of {limit} magic beans left this month',
-    beanie: '{left} of {limit} magic beans left this month',
+    en: '{used} of {limit} magic beans used this month',
+    beanie: '{used} of {limit} magic beans used this month',
   },
   'plan.allowance.unavailable': {
     en: "Magic beans usage isn't available right now.",
@@ -12776,10 +12861,11 @@ const STRING_DEFS = {
       'the pages of this statement, plus the names of shops and payees your family has filed before and the category each went under, so the suggestions match yours. never amounts, dates, accounts or people.',
   },
   'ai.consent.statement.readsLabel': { en: 'What It Costs', beanie: 'what it costs' },
-  'ai.consent.statement.reads.one': { en: '1 read, one bean.', beanie: '1 read, one bean.' },
+  // One bean per document (#95 WP3): every page of a statement is covered by the one bean.
+  'ai.consent.statement.reads.one': { en: '1 page, one bean.', beanie: '1 page, one bean.' },
   'ai.consent.statement.reads.other': {
-    en: '{count} reads, one bean per page.',
-    beanie: '{count} reads, one bean per page.',
+    en: '{count} pages, one bean.',
+    beanie: '{count} pages, one bean.',
   },
   'ai.consent.statement.afterValue': {
     en: 'Nothing is saved until you confirm the list. The statement itself is not kept, by the AI service or by beanies.',

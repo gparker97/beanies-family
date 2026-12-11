@@ -395,6 +395,21 @@ export interface SnapshotLoadResult {
   baselineReadError?: string;
 }
 
+/**
+ * What `findPastPlanTokens` answers (#95 WP2, `planTokenHistory`): the values `settings.planToken`
+ * has held in the resident document's history. ONE declaration for the worker and `docClient`.
+ */
+export interface PastPlanTokensResult {
+  /** `false`: the resident document is not the family asked about, so nothing was read. */
+  familyMatch: boolean;
+  /** Distinct values, newest first, capped. Candidates for a server check, and secrets. */
+  tokens: string[];
+  /** Changes in the history the scan read (0 when nothing was read). */
+  changes: number;
+  /** How long the scan took in the worker, in ms. */
+  durationMs: number;
+}
+
 // ─── Mutation ops (main → worker; the `changeDoc` closures, made declarative) ─
 
 export type MutationOp =

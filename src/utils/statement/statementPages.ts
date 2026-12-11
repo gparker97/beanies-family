@@ -6,11 +6,16 @@
 // page up to the cap. Rendering is on-device and free; only kept pages are sent, and a dropped
 // page's rendered image travels with the result so "read it anyway" needs no second parse.
 
+import { STATEMENT_PAGES } from '@beanies/brand/pricing';
 import { loadPdfjs, renderPdfPageToBlob } from '@/utils/pdfRender';
 import { CompressionError } from '@/services/photos/photoCompression';
 
-/** The most statement pages rendered (and so ever sent) for one import. */
-export const STATEMENT_MAX_PAGES = 12;
+/**
+ * The most statement pages rendered (and so ever sent) for one import, on EVERY tier: the paid
+ * plans' page allowance (#95 WP3). The trial's smaller allowance is enforced BEFORE the read, on
+ * the document's whole page count (`useReadPreflight`), never by rendering fewer pages here.
+ */
+export const STATEMENT_MAX_PAGES = STATEMENT_PAGES.full;
 
 /** A page is kept when its score is at least this (and always when the PDF has no text layer). */
 export const STATEMENT_PAGE_MIN_SCORE = 4;

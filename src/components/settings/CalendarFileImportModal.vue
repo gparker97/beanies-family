@@ -553,6 +553,7 @@ const LABEL_CLASS =
     :open="open"
     :title="title"
     :icon="glyph"
+    :works-when-read-only="store.phase === 'done'"
     :save-label="store.phase === 'done' ? t('calendarFile.done.see') : importLabel"
     :save-ready="store.phase === 'done' || store.canCommit"
     :is-submitting="store.phase === 'importing'"

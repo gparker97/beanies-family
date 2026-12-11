@@ -19,24 +19,27 @@ import { TRIAL_DAYS } from '@beanies/brand/pricing';
 import BaseCard from '@/components/ui/BaseCard.vue';
 import BaseButton from '@/components/ui/BaseButton.vue';
 import { useTranslation } from '@/composables/useTranslation';
+import { usePlanAccess } from '@/composables/usePlanAccess';
 import { useEntitlementStore } from '@/stores/entitlementStore';
 import { isNative } from '@/services/sync/capabilities';
-import { formatDate } from '@/utils/date';
+import { formatUiDateTime } from '@/utils/uiLocale';
 import { fillTemplate } from '@/utils/fillTemplate';
 import { useReadOnlyCopy } from '@/composables/useReadOnlyCopy';
 import AllowanceMeter from '@/components/billing/AllowanceMeter.vue';
-import { isPlanPageReachable } from '@/services/billing/pricingGate';
 import PlanPortalActions from '@/components/billing/PlanPortalActions.vue';
 import { usePlanSummary } from '@/composables/usePlanSummary';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 
-const { t } = useTranslation();
+const { t, currentLanguage } = useTranslation();
 const entitlementStore = useEntitlementStore();
 // Shared with ReadOnlyBanner, so the card and the band can never explain it differently.
-const { paragraphs: readOnlyParagraphs, showSeePlans, seePlans } = useReadOnlyCopy();
+const { showSeePlans, seePlans } = useReadOnlyCopy();
 // Web, active: "Plan Details" opens the Plan page (the cancelled / payment-issue detail, the
-// token field, the meter). Same reachability rule as "See plans" and the router guard.
-const showDetails = computed(() => entitlementStore.state === 'active' && isPlanPageReachable());
+// meter; a visit also retries a lost plan token's recovery). Same reachability rule as "See
+// plans" and the router guard. While the token needs reconnecting, `PlanPortalActions` shows the
+// reconnect line in place of Manage Plan.
+const { canSeePlan } = usePlanAccess();
+const showDetails = computed(() => entitlementStore.state === 'active' && canSeePlan.value);
 // The active plan in words (renewing / ending / payment issue), shared with the Plan page.
 const planSummary = usePlanSummary();
 
@@ -81,10 +84,13 @@ const copy = computed<{ lead: string | null; body: string | null; extra: string[
   const extra: string[] = [];
 
   if (s === 'trial' && trialDay.value !== null && entitlementStore.trialEndsAt) {
-    const date = formatDate(entitlementStore.trialEndsAt);
-    const body = native
-      ? fillTemplate(t('plan.trial.endsNative'), { date })
-      : fillTemplate(t('plan.trial.endsWeb'), { date, day: TRIAL_DAYS + 1 });
+    // The end is shown with its local time: every trial ends at the same instant.
+    const dateTime =
+      formatUiDateTime(entitlementStore.trialEndsAt, currentLanguage.value) ??
+      entitlementStore.trialEndsAt;
+    const body = fillTemplate(t(native ? 'plan.trial.endsNative' : 'plan.trial.endsWeb'), {
+      dateTime,
+    });
     if (cohortLine.value) extra.push(cohortLine.value);
     if (native) extra.push(t('plan.native.manageOnWeb'));
     return {
@@ -110,8 +116,9 @@ const copy = computed<{ lead: string | null; body: string | null; extra: string[
   }
 
   if (s === 'read_only') {
-    const [body = null, ...rest] = readOnlyParagraphs.value;
-    return { lead: null, body, extra: rest };
+    // The read-only band above already says why and what still works; the card adds only its
+    // pill and "See plans", so no sentence appears twice on the screen.
+    return { lead: null, body: null, extra };
   }
 
   return { lead: null, body: t('plan.unknown'), extra };
@@ -155,7 +162,10 @@ const copy = computed<{ lead: string | null; body: string | null; extra: string[
       />
     </div>
 
-    <p class="text-secondary-400 dark:text-ink-soft mt-3 text-sm leading-relaxed">
+    <p
+      v-if="copy.lead || copy.body"
+      class="text-secondary-400 dark:text-ink-soft mt-3 text-sm leading-relaxed"
+    >
       <strong
         v-if="copy.lead"
         data-testid="plan-lead"

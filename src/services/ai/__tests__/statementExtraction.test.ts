@@ -28,6 +28,7 @@ vi.mock('@/utils/perfTiming', () => ({ record: vi.fn() }));
 import {
   STATEMENT_CHUNK_MAX_LINES,
   STATEMENT_MAX_UNITS,
+  capStatementUnits,
   chunkStatementText,
   looksLikeCsv,
   mergeUnitResults,
@@ -37,6 +38,7 @@ import {
 } from '../statementExtraction';
 import { MODEL_LIST_MAX } from '../extractionPrompt';
 import { MAX_SHARE_TEXT_CHARS } from '@/services/share/types';
+import { STATEMENT_PAGES } from '@beanies/brand/pricing';
 import type { ExtractionSource, StatementExtractionResult, StatementLineDraft } from '../types';
 import type { ExtractOptions } from '../documentExtractionService';
 
@@ -350,6 +352,91 @@ describe('prepareStatementUnits: pdf', () => {
     const ctx = logEventMock.mock.calls.find((c) => c[0].message === 'pages_classified')![0]
       .context;
     expect(ctx.detail).toBe('dropped:0|beyond_cap:3|no_text_layer|classify_failed:1');
+  });
+});
+
+describe('capStatementUnits (#95 WP3: the pages an open pass covers)', () => {
+  const imageUnit = (n: number) => ({
+    source: { kind: 'images' as const, imageDataUrls: [`data:p${n}`] },
+  });
+
+  it('a statement that already fits is returned unchanged (the same object)', () => {
+    const p = prepared(5);
+    expect(capStatementUnits(p, 5)).toBe(p);
+  });
+
+  it('a PDF keeps its pages up to the cap, read and set aside alike; the rest are beyond it', () => {
+    const p: PreparedStatement = {
+      ...prepared(0),
+      units: [1, 3, 6, 7].map((page) => ({ ...imageUnit(page), page })),
+      droppedPages: [2, 8].map((page) => ({ ...imageUnit(page), page })),
+      pageCount: 9,
+    };
+    const out = capStatementUnits(p, 5);
+    expect(out.units.map((u) => u.page)).toEqual([1, 3]);
+    expect(out.droppedPages.map((d) => d.page)).toEqual([2]);
+    expect(out).toMatchObject({ unitsBeyondCap: 4, unitCap: 5, pageCount: 9, textUnits: 0 });
+  });
+
+  it('a PDF whose kept pages all lie past the cap reads its first pages anyway, never nothing', () => {
+    const p: PreparedStatement = {
+      ...prepared(0),
+      units: [6, 7].map((page) => ({ ...imageUnit(page), page })),
+      droppedPages: [1, 2, 3, 4, 5].map((page) => ({ ...imageUnit(page), page })),
+      pageCount: 7,
+    };
+    const out = capStatementUnits(p, 5);
+    expect(out.units.map((u) => u.page)).toEqual([1, 2, 3, 4, 5]);
+    expect(out.droppedPages).toEqual([]);
+  });
+
+  it('photos keep the first cap, and the rest add to what was already beyond the reader', () => {
+    const p: PreparedStatement = {
+      units: Array.from({ length: 7 }, (_, i) => imageUnit(i + 1)),
+      droppedPages: [],
+      unitsBeyondCap: 1,
+      textUnits: 0,
+      source: 'image',
+    };
+    const out = capStatementUnits(p, 5);
+    expect(out.units).toHaveLength(5);
+    expect(out).toMatchObject({ unitsBeyondCap: 3, unitCap: 5, textUnits: 0 });
+  });
+
+  it('text keeps the first cap chunks, and its text budget follows', () => {
+    const p: PreparedStatement = {
+      units: Array.from({ length: 8 }, (_, i) => textUnit(`chunk ${i}`)),
+      droppedPages: [],
+      unitsBeyondCap: 0,
+      textUnits: 8,
+      source: 'csv',
+    };
+    expect(capStatementUnits(p, 5)).toMatchObject({ textUnits: 5, unitsBeyondCap: 3, unitCap: 5 });
+  });
+
+  it('a 500-line CSV: 9 chunks prepared, held to the trial cap of 5 (#95 WP3 review)', async () => {
+    const csv = [
+      'date,description,amount',
+      ...Array.from({ length: 499 }, (_, i) => `2026-08-01,SHOP ${i},${i}.50`),
+    ].join('\n');
+    const p = await prepareStatementUnits({ kind: 'text', text: csv, source: 'csv' });
+    expect(p.units).toHaveLength(9);
+    const out = capStatementUnits(p, STATEMENT_PAGES.trial);
+    expect(out.units).toHaveLength(5);
+    expect(out).toMatchObject({ textUnits: 5, unitsBeyondCap: 4, unitCap: 5, source: 'csv' });
+    // Every chunk still carries the header, so each read can name its columns.
+    for (const u of out.units) {
+      expect(
+        u.source.kind === 'text' && u.source.text.startsWith('date,description,amount\n')
+      ).toBe(true);
+    }
+  });
+
+  it('the read result carries the cap, so the review names the right page count', async () => {
+    extractStatementMock.mockResolvedValue({ success: true, data: result() });
+    const out = await readStatement(capStatementUnits(prepared(8), 5), OPTS, () => {});
+    expect(out.ok && out.read).toMatchObject({ unitCap: 5, unitsBeyondCap: 3 });
+    expect(extractStatementMock).toHaveBeenCalledTimes(5);
   });
 });
 

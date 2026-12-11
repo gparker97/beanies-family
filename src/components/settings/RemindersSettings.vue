@@ -291,6 +291,7 @@ async function onOpenExactAlarmSettings(): Promise<void> {
     :title="t('reminders.title')"
     icon-bg="var(--tint-orange-8)"
     icon-color="var(--heritage-orange)"
+    works-when-read-only
     :save-label="t('action.close')"
     @close="$emit('close')"
     @save="$emit('close')"
@@ -438,7 +439,13 @@ async function onOpenExactAlarmSettings(): Promise<void> {
     </SettingToggleRow>
     <div v-if="!isEntitled" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
       <p class="dark:text-ink-soft text-xs text-[var(--color-text-muted)]">
-        {{ t('flightChecks.settings.lockedTrial') }}
+        {{
+          t(
+            isNative()
+              ? 'flightChecks.settings.lockedTrialNative'
+              : 'flightChecks.settings.lockedTrial'
+          )
+        }}
       </p>
       <BaseButton
         v-if="planRouteExists"

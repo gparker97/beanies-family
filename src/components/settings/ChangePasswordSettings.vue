@@ -125,6 +125,7 @@ async function handleSave() {
     :open="showModal"
     :title="t('changePassword.modalTitle')"
     icon="🔑"
+    works-when-read-only
     :save-label="t('changePassword.submit')"
     :save-disabled="!canSubmit"
     :is-submitting="isSubmitting"

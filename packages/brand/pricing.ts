@@ -20,9 +20,9 @@
  * (n=7, ex-Maple); $84.99 is +20.3%, the top of the agreed 15-20% premium band.
  *
  * MODEL (revised 2026-09-11): there is no free tier. A 90-day trial of the whole
- * app (AI capped at 1 read/day) lands on read-only until a plan is chosen. Two
+ * app (AI capped at one magic bean a day) lands on read-only until a plan is chosen. Two
  * plans: `basic` is YEARLY ONLY, because $2.99/mo loses money to the 15% store
- * cut plus twelve transaction fees; `full` adds the AI at 10 reads/day. Free
+ * cut plus twelve transaction fees; `full` raises it to a daily allowance served live (`planLimits.ts`). Free
  * forever still exists, but as self-hosting, not as a tier.
  *
  * NOT a paid perk: photo storage. `PhotoAttachment` holds a `driveFileId`, so
@@ -152,6 +152,13 @@ export const TRIAL_DAYS = 90;
  *  deliberately absent: it is a Terraform value served live (`planLimits.ts`, #120). */
 export const MAGIC_BEANS = { trialPerDay: 1, basicPerMonth: 1 } as const;
 
+/**
+ * The longest statement one bean reads, per tier (pages in the document). One bean reads one
+ * document on every plan; a trial statement over the cap is refused up front, a paid one over
+ * 12 pages is truncated as before. Mirrored by the ai-extract Lambda (`documentPass.mjs`).
+ */
+export const STATEMENT_PAGES = { trial: 5, basic: 12, full: 12 } as const;
+
 /** Competitor pricing cited on the page. Dated on purpose: a dated figure ages
  *  into a historical fact, an undated one ages into a false claim. */
 export const COZI = { adFreeYearly: '$39', aiYearly: '$79', checked: 'sep 2026' } as const;
@@ -204,12 +211,12 @@ export const PRICING_FAQS: PricingFaq[] = [
   {
     id: 'subscribe-early',
     q: 'if i subscribe before my trial period is done, what happens to the trial period?',
-    a: "start now and billing begins today, the one-ai-per-day cap is removed, and your plan's full allowance kicks in. start later and nothing is charged until day 91, and the ai cap stays put until then.",
+    a: "start a plan now and billing begins today, and your plan's magic beans replace the trial's one a day: the magic beans plan gives you more every day, and beanies basic gives you one a month. wait, and nothing is charged unless you start a plan. when the trial ends, beanies becomes read-only until you pick one.",
   },
   {
     id: 'one-magic-bean',
     q: 'what counts as one magic bean?',
-    a: "one magic bean (which is one ai read) is one document, invitation, itinerary, recipe, etc. a bank statement is read page by page, so it's one bean per page, and beanies tells you how many before it reads. finding duplicates in a shopping list is free and never uses a bean. with the trial you get one per day, the magic beans plan gives you {fullBeansPerDay}, and with beanies basic you get one each month. bring your own key and there's no limit from me at all.",
+    a: `one magic bean (which is one ai read) is one document, invitation, itinerary, recipe, etc. a bank statement is one bean too, however many pages it has: up to ${STATEMENT_PAGES.trial} pages on the trial and up to ${STATEMENT_PAGES.full} on a paid plan, and beanies tells you before it reads if one is too long. finding duplicates in a shopping list is free and never uses a bean. with the trial you get one per day, the magic beans plan gives you {fullBeansPerDay}, and with beanies basic you get one each month. bring your own key and there's no limit from me at all.`,
   },
   {
     id: 'compare-to-cozi',

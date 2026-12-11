@@ -379,13 +379,14 @@ function closeViewModal() {
 async function handleAccountSave(
   data: CreateAccountInput | { id: string; data: UpdateAccountInput }
 ) {
+  // Close only on a real save (#95 R5.31): a refused write keeps the modal and what was typed.
   if ('id' in data) {
     // Route through useAdjustBalance so manual balance edits leave an audit
     // trail. Non-balance edits (name / institution / member) emit no adjustment row.
-    await saveWithAdjustment(data.id, data.data);
+    if (!(await saveWithAdjustment(data.id, data.data)).success) return;
     closeEditModal();
   } else {
-    await accountsStore.createAccount(data);
+    if (!(await accountsStore.createAccount(data))) return;
     showAddModal.value = false;
   }
 }

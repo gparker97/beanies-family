@@ -20,8 +20,13 @@ vi.mock('vue-router', () => ({
 // The key, except the one sentence whose number must come from the shared constant.
 vi.mock('@/composables/useTranslation', () => ({
   useTranslation: () => ({
+    currentLanguage: { value: 'en' },
     t: (key: string) => (key === 'readOnly.stale' ? 'readOnly.stale {days}' : key),
   }),
+}));
+// A grown-up session (the child case is covered in useReadOnlyCopy.adults.test.ts).
+vi.mock('@/composables/usePermissions', () => ({
+  usePermissions: () => ({ isAdult: { value: true }, rosterLoaded: { value: true } }),
 }));
 vi.mock('@/services/sync/capabilities', () => ({ isNative: () => h.native }));
 
@@ -36,6 +41,7 @@ const store = reactive({
   trialEndsAt: null as string | null,
   currentPeriodEnd: null as string | null,
   trialDay: null as number | null,
+  needsReconnect: false,
 });
 vi.mock('@/stores/entitlementStore', () => ({ useEntitlementStore: () => store }));
 // #95 Phase 4: the magic-beans line comes from its own composable (tested on its own).
@@ -45,7 +51,7 @@ vi.mock('@/composables/useAllowanceLine', async () => {
   return {
     useAllowanceLine: () => ({
       line: computed(() => allowance.line),
-      pct: computed(() => (allowance.line ? 30 : null)),
+      usedPct: computed(() => (allowance.line ? 30 : null)),
     }),
   };
 });
@@ -57,13 +63,13 @@ vi.mock('@/services/billing/pricingGate', () => ({
 }));
 
 // #95 Phase 5: Manage plan / Receipts come from their own composable (tested on its own).
-const portal = vi.hoisted(() => ({ showManage: false, openPortal: vi.fn() }));
+const portal = vi.hoisted(() => ({ showManage: false, hasToken: true, openPortal: vi.fn() }));
 vi.mock('@/composables/usePlanPortal', async () => {
   const { computed, ref } = await import('vue');
   return {
     usePlanPortal: () => ({
       showManage: computed(() => portal.showManage),
-      hasToken: computed(() => true),
+      hasToken: computed(() => portal.hasToken),
       opening: ref(false),
       openPortal: portal.openPortal,
     }),
@@ -90,6 +96,7 @@ function setState(over: Partial<typeof store>): void {
     trialEndsAt: null,
     currentPeriodEnd: null,
     trialDay: null,
+    needsReconnect: false,
     ...over,
   });
 }
@@ -111,6 +118,7 @@ const TRIAL_ENDED = { state: 'read_only', reason: 'trial_ended' };
 beforeEach(() => {
   vi.clearAllMocks();
   portal.showManage = false;
+  portal.hasToken = true;
   h.native = false;
   h.hasRoute.mockReturnValue(true);
   setState({});
@@ -158,6 +166,16 @@ describe('web', () => {
     expect(w.find('[data-testid="plan-see-plans"]').exists()).toBe(true);
   });
 
+  it('active with no plan token yet (a recovery still pending): no Manage Plan, Plan Details stays', () => {
+    setState(ACTIVE);
+    portal.showManage = true;
+    portal.hasToken = false;
+    const w = render();
+    expect(w.find('[data-testid="plan-manage"]').exists()).toBe(false);
+    expect(w.find('[data-testid="plan-receipts"]').exists()).toBe(false);
+    expect(w.find('[data-testid="plan-details"]').exists()).toBe(true);
+  });
+
   it("active: plan name, renewal date, and Plan Details (the portal pair is the composable's call)", () => {
     setState(ACTIVE);
     portal.showManage = true; // Plan Details sits on the portal row, so it shows with it
@@ -194,20 +212,20 @@ describe('web', () => {
     expect(w.text()).toContain('plan.active.pastDue');
   });
 
-  it('read-only after the trial: the web sentence and See plans', () => {
+  it("read-only after the trial: the pill and See plans, without the band's sentences", () => {
     setState(TRIAL_ENDED);
     const w = render();
     expect(w.get('[data-testid="plan-pill"]').text()).toBe('plan.pill.readOnly');
-    expect(w.text()).toContain('readOnly.web.trialEnded');
-    expect(w.text()).not.toContain('readOnly.native.');
+    // The global read-only band already says why, so the card never repeats it.
+    expect(w.text()).not.toContain('readOnly.');
     expect(w.find('[data-testid="plan-see-plans"]').exists()).toBe(true);
   });
 
-  it('read-only after a lapse, and after 14 days without the registry, say why', () => {
+  it('read-only after a lapse, and after 14 days without the registry, leave the why to the band', () => {
     setState({ state: 'read_only', reason: 'lapsed' });
-    expect(render().text()).toContain('readOnly.lapsed');
+    expect(render().text()).not.toContain('readOnly.');
     setState({ state: 'read_only', reason: 'subscribed', isStale: true });
-    expect(render().text()).toContain('readOnly.stale');
+    expect(render().text()).not.toContain('readOnly.');
   });
 
   it('never offers See plans to a stale family: it may be paying and only offline', () => {
@@ -217,8 +235,6 @@ describe('web', () => {
     ]) {
       setState(stale);
       const w = render();
-      // `{days}` filled from OFFLINE_GRACE_DAYS, never typed into the copy.
-      expect(w.text()).toContain('readOnly.stale 14');
       expect(w.find('[data-testid="plan-see-plans"]').exists()).toBe(false);
     }
   });
@@ -227,6 +243,34 @@ describe('web', () => {
     const w = render();
     expect(w.text()).toContain('plan.unknown');
     expect(w.find('[data-testid="plan-pill"]').exists()).toBe(false);
+  });
+});
+
+describe('a lost plan token nothing could restore (#95 WP2)', () => {
+  it('shows the reconnect line with the support contact IN PLACE of Manage Plan', () => {
+    portal.showManage = true;
+    setState({ ...ACTIVE, needsReconnect: true });
+    const w = render();
+    const line = w.find('[data-testid="plan-reconnect"]');
+    expect(line.exists()).toBe(true);
+    expect(line.text()).toBe('plan.reconnect.line');
+    // No button that fails.
+    expect(w.find('[data-testid="plan-manage"]').exists()).toBe(false);
+    expect(w.find('[data-testid="plan-receipts"]').exists()).toBe(false);
+  });
+
+  it('on native too: the line is no payment link', () => {
+    h.native = true;
+    setState({ ...ACTIVE, needsReconnect: true });
+    expect(render().find('[data-testid="plan-reconnect"]').exists()).toBe(true);
+  });
+
+  it('is gone once the token is back', () => {
+    portal.showManage = true;
+    setState({ ...ACTIVE });
+    const w = render();
+    expect(w.find('[data-testid="plan-reconnect"]').exists()).toBe(false);
+    expect(w.find('[data-testid="plan-manage"]').exists()).toBe(true);
   });
 });
 
@@ -274,12 +318,9 @@ describe('native (iOS / Android)', () => {
     expect(render().text()).not.toContain('plan.native.manageOnWeb');
   });
 
-  it("read-only uses greg's final copy: both paragraphs", () => {
+  it("read-only leaves greg's final copy to the band: the card repeats none of it", () => {
     setState(TRIAL_ENDED);
-    const text = render().text();
-    expect(text).toContain('readOnly.native.trialEnded');
-    expect(text).toContain('readOnly.native.plansElsewhere');
-    expect(text).not.toContain('readOnly.web.');
+    expect(render().text()).not.toContain('readOnly.');
   });
 });
 

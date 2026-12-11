@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   assign: vi.fn(),
   open: vi.fn(),
   refresh: vi.fn(),
+  recheck: vi.fn(),
+  markPlanTokenRefused: vi.fn(),
   native: false,
 }));
 
@@ -22,6 +24,8 @@ const entitlement = reactive({
   state: 'active' as string | null,
   isStale: false,
   refresh: (...a: unknown[]) => h.refresh(...a),
+  recheck: (...a: unknown[]) => h.recheck(...a),
+  markPlanTokenRefused: (...a: unknown[]) => h.markPlanTokenRefused(...a),
 });
 const settings = reactive({ settings: { planToken: 'tok' as string | undefined } });
 const family = reactive({ activeFamilyId: 'fam-1' as string | null });
@@ -34,6 +38,9 @@ vi.mock('@/composables/useToast', () => ({ showToast: h.showToast }));
 vi.mock('@/stores/entitlementStore', () => ({ useEntitlementStore: () => entitlement }));
 vi.mock('@/stores/settingsStore', () => ({ useSettingsStore: () => settings }));
 vi.mock('@/stores/familyContextStore', () => ({ useFamilyContextStore: () => family }));
+vi.mock('@/composables/usePlanAccess', () => ({
+  usePlanAccess: () => ({ canSeePlan: { value: true } }),
+}));
 vi.mock('@/services/sync/capabilities', () => ({ isNative: () => h.native }));
 vi.mock('@/services/billing/billingApi', async () => {
   const actual = await vi.importActual<typeof import('@/services/billing/billingApi')>(
@@ -63,6 +70,7 @@ beforeEach(() => {
   vi.stubGlobal('location', { assign: h.assign });
   vi.stubGlobal('open', h.open);
   h.refresh.mockResolvedValue(undefined);
+  h.recheck.mockResolvedValue('checked');
 });
 
 /** A blank tab as `window.open` returns it. */
@@ -129,10 +137,14 @@ describe('usePlanPortal', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     window.dispatchEvent(new Event('focus'));
     expect(h.refresh).toHaveBeenCalledTimes(1);
-    // Two follow-up asks cover the webhook's latency; still forced, still one-shot.
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(h.refresh).toHaveBeenCalledTimes(3);
-    expect(h.refresh).toHaveBeenLastCalledWith({ force: true });
+    expect(h.recheck).not.toHaveBeenCalled();
+    // Two follow-up re-checks cover the webhook's latency: each syncs billing from Stripe and
+    // then forces the registry ask (`recheck`), so a lost webhook is repaired; still one-shot.
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(h.recheck).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(24_000);
+    expect(h.recheck).toHaveBeenCalledTimes(2);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
 
@@ -166,13 +178,21 @@ describe('usePlanPortal', () => {
       'plan.error.portalUnavailable.title',
       'plan.error.portalUnavailable.badToken'
     );
-    // Not the family's problem to fix: it pages, with the refund-and-resubscribe recovery.
+    // Not the family's problem to fix: it pages, with the plan link recovery (#95 WP2), and the
+    // guidance is a step ops can actually take (nobody can edit an encrypted family file).
     expect(h.reportError).toHaveBeenCalledWith(
       expect.objectContaining({
         severity: 'critical',
+        message: expect.stringContaining(
+          'node scripts/billing-cohort.mjs --issue-token <familyId> --apply'
+        ),
         context: { action: 'portal_failed', error_code: 'bad_token', http_status: 403 },
       })
     );
+    expect(String(h.reportError.mock.calls[0]![0].message)).not.toContain('clear the stale token');
+    expect(String(h.reportError.mock.calls[0]![0].message)).not.toContain('reclaim');
+    // The server's definite refusal is recorded (the plan card swaps the button for the line).
+    expect(h.markPlanTokenRefused).toHaveBeenCalledWith('fam-1', 'tok', 'portal');
     h.createPortalSession.mockRejectedValue(new Error('boom'));
     await use().openPortal();
     expect(h.showToast).toHaveBeenLastCalledWith(
@@ -180,5 +200,15 @@ describe('usePlanPortal', () => {
       'plan.error.portalUnavailable.title',
       'plan.error.portalUnavailable.message'
     );
+  });
+
+  it.each([
+    ['a network failure', new BillingApiError('network', 0)],
+    ['an upstream failure', new BillingApiError('billing_upstream', 502)],
+  ])('%s never marks the token refused', async (_n, err) => {
+    h.open.mockReturnValue(fakeTab());
+    h.createPortalSession.mockRejectedValue(err);
+    await use().openPortal();
+    expect(h.markPlanTokenRefused).not.toHaveBeenCalled();
   });
 });

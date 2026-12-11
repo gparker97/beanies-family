@@ -334,6 +334,7 @@ const { onDelete } = useCardDrawerEnd({
     :open="open && !!card"
     variant="drawer"
     :title="t('whoOwnsWhat.details.title')"
+    works-when-read-only
     :save-label="t('action.close')"
     :show-delete="canEdit && !!card?.isCustom"
     :delete-disabled-reason="

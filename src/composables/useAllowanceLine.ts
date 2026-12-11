@@ -1,13 +1,13 @@
-// The Settings plan card's magic-beans line (#95 Phase 4): "N of M magic beans left today, more
-// at 8am." Its own composable so the card gains one import and one line, and the fetch, its
+// The Settings plan card's magic-beans line (#95 Phase 4): "N of M magic beans used today.
+// Resets {dateTime}." Its own composable so the card gains one import and one line, and the fetch, its
 // failure and its copy stay testable without mounting the card.
 
-import { computed, ref, watch } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue';
 import { useTranslation } from '@/composables/useTranslation';
 import { useAiCapability } from '@/composables/useAiCapability';
 import { useEntitlementStore } from '@/stores/entitlementStore';
 import { useFamilyContextStore } from '@/stores/familyContextStore';
-import { fetchAllowance } from '@/services/ai/providers/managedProvider';
+import { allowanceEpoch, fetchAllowance } from '@/services/ai/providers/managedProvider';
 import { ExtractionProviderError, type AllowanceUsage } from '@/services/ai/types';
 import { logEvent } from '@/services/telemetry/logEvent';
 import { allowanceResetParts } from '@/utils/allowanceReset';
@@ -26,7 +26,7 @@ const SURFACE = 'ai-allowance';
  * available right now" and logs a warning with what to check.
  */
 export function useAllowanceLine() {
-  const { t } = useTranslation();
+  const { t, currentLanguage } = useTranslation();
   const entitlementStore = useEntitlementStore();
   const familyContextStore = useFamilyContextStore();
   const { tier, planToken } = useAiCapability();
@@ -90,56 +90,85 @@ export function useAllowanceLine() {
     { immediate: true }
   );
 
+  // A read just spent a bean (or was refused for want of one): `allowanceEpoch` moved (#95 WP3).
+  // The latch is cleared and the line refetched, so the meter a family is looking at moves with
+  // the read. Coalesced to ONE trailing fetch per 500 ms: the usage read counts against the
+  // proxy's per-family rate limit, so a burst of reads must not become a burst of usage reads.
+  // The old number stays on screen until the new one lands (no flicker to empty).
+  const EPOCH_COALESCE_MS = 500;
+  let epochTimer: ReturnType<typeof setTimeout> | null = null;
+  watch(allowanceEpoch, () => {
+    if (epochTimer) return;
+    epochTimer = setTimeout(() => {
+      epochTimer = null;
+      const familyId = familyContextStore.activeFamilyId;
+      if (!applies.value || !familyId) return;
+      loadedFor = latchKey(familyId);
+      unavailable.value = false;
+      void load(familyId);
+    }, EPOCH_COALESCE_MS);
+  });
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      if (epochTimer) clearTimeout(epochTimer);
+      epochTimer = null;
+    });
+  }
+
   /**
-   * What is left, or null when the line does not apply, usage could not be read or has not
-   * arrived yet. The one place `limit - used` is computed; `line`, `pct` and `brief` derive from it.
+   * How much of the allowance is used, or null when the line does not apply, usage could not be read
+   * or has not arrived yet. `line`, `usedPct` and `brief` derive from it.
    */
-  const remaining = computed<{
-    left: number;
+  const spent = computed<{
+    used: number;
     limit: number;
     period: AllowanceUsage['period'];
   } | null>(() => {
     const u = usage.value;
     if (!applies.value || unavailable.value || !u) return null;
-    return { left: Math.max(0, u.limit - u.used), limit: u.limit, period: u.period };
+    return {
+      used: Math.min(u.used, u.limit),
+      limit: u.limit,
+      period: u.period,
+    };
   });
 
   const line = computed<string | null>(() => {
     if (!applies.value) return null;
     if (unavailable.value) return t('plan.allowance.unavailable');
     const u = usage.value;
-    const r = remaining.value;
+    const r = spent.value;
     if (!u || !r) return null;
     // Non-null by construction: `fetchAllowance` (`parseAllowance`) rejects an unparseable
     // `resetsAt` before it can get here, so a second fallback would be unreachable.
-    const reset = allowanceResetParts(u.resetsAt)!;
-    // Both periods name the reset date AND local time: "resets on 2 Oct at 8:00am" reads the
+    const reset = allowanceResetParts(u.resetsAt, currentLanguage.value)!;
+    // Both periods name the reset date AND local time: "resets Oct 2, 2026, 8:00 AM" reads the
     // same whether the window is a day or a month.
     const key = r.period === 'month' ? 'plan.allowance.month' : 'plan.allowance.day';
     return fillTemplate(t(key), {
-      left: r.left,
+      used: r.used,
       limit: r.limit,
-      date: reset.date,
-      time: reset.time,
+      dateTime: reset.dateTime,
     });
   });
 
-  /** For the meter: how much of the allowance is LEFT, 0..100 (the sentence says "left", so the
-   *  bar shrinks as beans are used), or null when the line does not apply. */
-  const pct = computed<number | null>(() => {
-    const r = remaining.value;
+  /** For the meter: how much of the allowance is USED, 0..100 (the sentence says "used", so the
+   *  bar fills as beans are spent, like the trial bar above it), or null when the line does not
+   *  apply. */
+  const usedPct = computed<number | null>(() => {
+    const r = spent.value;
     if (!r || r.limit <= 0) return null;
-    return Math.min(100, Math.round((r.left / r.limit) * 100));
+    return Math.min(100, Math.round((r.used / r.limit) * 100));
   });
 
   /** The compact line for the FAB composer: no reset time (that stays on Settings/Plan), and null
-   *  whenever `remaining` is, so a failed read shows nothing there (it still logs). */
+   *  whenever `spent` is, so a failed read shows nothing there (it still logs). */
   const brief = computed<string | null>(() => {
-    const r = remaining.value;
+    const r = spent.value;
     if (!r) return null;
     const key = r.period === 'month' ? 'plan.allowance.briefMonth' : 'plan.allowance.briefDay';
-    return fillTemplate(t(key), { left: r.left, limit: r.limit });
+    return fillTemplate(t(key), { used: r.used, limit: r.limit });
   });
 
-  return { line, pct, brief };
+  return { line, usedPct, brief };
 }

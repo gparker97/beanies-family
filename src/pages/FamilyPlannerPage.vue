@@ -1045,7 +1045,10 @@ async function handleSave(
     }
   } else {
     const created = await activityStore.createActivity(data as CreateFamilyActivityInput);
-    commitTodoLink(created?.id);
+    // A refused create (read-only, or a store failure that has already toasted) keeps the modal
+    // open with what was typed, and keeps any to-dos waiting to be linked (#95 R5.31).
+    if (!created) return;
+    commitTodoLink(created.id);
     // Close the ActivityModal BEFORE opening CreatedConfirmModal so two
     // role=dialog / aria-modal=true overlays never coexist in the DOM.
     // WebKit under CI contention has been observed to stall the second
@@ -1055,13 +1058,11 @@ async function handleSave(
     // v-if removal of the first dialog before we mount the second.
     showModal.value = false;
     clearActivityModalState();
-    if (created) {
-      // Move the calendar to it now, behind the confirmation; the scroll + pulse run once the
-      // confirmation is dismissed (`handleCreatedConfirmClose`), where they can be seen.
-      activityReveal.prepare(created.id, 'created');
-      await nextTick();
-      showActivityCreatedConfirmation(data as CreateFamilyActivityInput, created.id);
-    }
+    // Move the calendar to it now, behind the confirmation; the scroll + pulse run once the
+    // confirmation is dismissed (`handleCreatedConfirmClose`), where they can be seen.
+    activityReveal.prepare(created.id, 'created');
+    await nextTick();
+    showActivityCreatedConfirmation(data as CreateFamilyActivityInput, created.id);
     return;
   }
 

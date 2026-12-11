@@ -401,6 +401,7 @@ async function handleDelete(): Promise<void> {
     :icon="list.emoji"
     icon-bg="var(--tint-orange-12)"
     size="narrow"
+    works-when-read-only
     :save-label="t('action.close')"
     save-gradient="orange"
     :show-delete="true"

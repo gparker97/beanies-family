@@ -4,6 +4,7 @@
  * The rule that must never slip: iOS and Android offer Export ONLY (no link, URL, price or
  * purchase verb; Apple 3.1.3(f), Google Play payments policy), with greg's two paragraphs
  * verbatim. The web adds "See plans" only when the Plan route exists and never while stale.
+ * "Check Again" (R4.26) is on both, for adults only: it re-checks, it sells nothing.
  *
  * `t` returns the key, so assertions name the copy that was chosen rather than its wording.
  * Mounted with the real `ErrorBanner` and `BannerActionButton`, so the notice tone is real.
@@ -17,6 +18,9 @@ const h = vi.hoisted(() => ({
   hasRoute: vi.fn(() => true),
   native: false,
   exportEncryptedPod: vi.fn(async () => true),
+  recheck: vi.fn(async () => 'checked' as 'checked' | 'failed'),
+  isAdult: true,
+  rosterLoaded: true,
 }));
 
 vi.mock('vue-router', () => ({
@@ -28,6 +32,17 @@ vi.mock('@/composables/useTranslation', () => ({
     t: (key: string) => (key === 'readOnly.stale' ? 'readOnly.stale {days}' : key),
   }),
 }));
+// Real computed refs: the template unwraps a ref, never a plain `{ value }` object.
+vi.mock('@/composables/usePermissions', async () => {
+  const { computed } = await import('vue');
+  return {
+    usePermissions: () => ({
+      isAdult: computed(() => h.isAdult),
+      rosterLoaded: computed(() => h.rosterLoaded),
+    }),
+  };
+});
+vi.mock('@/utils/errorReporter', () => ({ reportError: vi.fn() }));
 vi.mock('@/services/sync/capabilities', () => ({ isNative: () => h.native }));
 // The store and the banner read `features.entitlement` / `features.checkout` through
 // pricingGate, and those derive from VITE_* env values. CI has no .env, so the tests state
@@ -46,6 +61,7 @@ const store = reactive({
   state: 'read_only' as string | null,
   isStale: false,
   reason: 'trial_ended' as string | null,
+  recheck: () => h.recheck(),
 });
 vi.mock('@/stores/entitlementStore', () => ({ useEntitlementStore: () => store }));
 const auth = reactive({ needsAuth: false });
@@ -65,6 +81,9 @@ beforeEach(() => {
   h.hasRoute.mockReturnValue(true);
   isExporting.value = false;
   auth.needsAuth = false;
+  h.isAdult = true;
+  h.rosterLoaded = true;
+  h.recheck.mockImplementation(async () => 'checked');
   Object.assign(store, {
     isReadOnly: true,
     state: 'read_only',
@@ -127,9 +146,12 @@ describe('ReadOnlyBanner', () => {
       h.native = true;
     });
 
-    it("offers Export ONLY, with greg's two paragraphs", () => {
+    it("offers Check Again and Export ONLY (nothing that sells), with greg's two paragraphs", () => {
       const w = mount(ReadOnlyBanner);
-      expect(w.findAll('button').map((b) => b.text())).toEqual(['readOnly.band.export']);
+      expect(w.findAll('button').map((b) => b.text())).toEqual([
+        'readOnly.checkAgain',
+        'readOnly.band.export',
+      ]);
       expect(lines(w)).toEqual(['readOnly.native.trialEnded', 'readOnly.native.plansElsewhere']);
     });
 
@@ -174,6 +196,71 @@ describe('ReadOnlyBanner', () => {
       const btn = w.find(EXPORT);
       expect(btn.attributes('disabled')).toBeDefined();
       expect(btn.attributes('aria-busy')).toBe('true');
+    });
+  });
+
+  describe('Check Again (R4.26)', () => {
+    const CHECK = '[data-testid="read-only-check-again"]';
+    const RESULT = '[data-testid="read-only-check-result"]';
+    const flush = async (w: ReturnType<typeof mount>) => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await w.vm.$nextTick();
+    };
+
+    it('is offered to an adult, on the web and on native', () => {
+      expect(mount(ReadOnlyBanner).find(CHECK).text()).toBe('readOnly.checkAgain');
+      h.native = true;
+      expect(mount(ReadOnlyBanner).find(CHECK).exists()).toBe(true);
+    });
+
+    it('is never offered to a child (or before the member is known)', () => {
+      h.isAdult = false;
+      expect(mount(ReadOnlyBanner).find(CHECK).exists()).toBe(false);
+      h.native = true;
+      expect(mount(ReadOnlyBanner).find(CHECK).exists()).toBe(false);
+    });
+
+    it('is busy while it checks; a writable answer takes the band away', async () => {
+      let answer: (v: 'checked') => void = () => {};
+      h.recheck.mockImplementation(() => new Promise((r) => (answer = r)));
+      const w = mount(ReadOnlyBanner);
+      await w.find(CHECK).trigger('click');
+      expect(w.find(CHECK).attributes('aria-busy')).toBe('true');
+      expect(h.recheck).toHaveBeenCalledOnce();
+
+      store.isReadOnly = false;
+      store.state = 'active';
+      answer('checked');
+      await flush(w);
+      expect(w.find('[role="status"]').exists()).toBe(false);
+    });
+
+    it('says "still read-only" only when the check confirmed it', async () => {
+      const w = mount(ReadOnlyBanner);
+      await w.find(CHECK).trigger('click');
+      await flush(w);
+      expect(w.find(RESULT).text()).toBe('readOnly.checkAgain.still');
+      expect(w.find(CHECK).attributes('aria-busy')).not.toBe('true');
+    });
+
+    it('says it could not check when nothing was confirmed', async () => {
+      h.recheck.mockImplementation(async () => 'failed');
+      const w = mount(ReadOnlyBanner);
+      await w.find(CHECK).trigger('click');
+      await flush(w);
+      expect(w.find(RESULT).text()).toBe('readOnly.checkAgain.failed');
+    });
+
+    it('a throw is the floor: the failed line, and the button is usable again', async () => {
+      h.recheck.mockImplementation(async () => {
+        throw new Error('boom');
+      });
+      const w = mount(ReadOnlyBanner);
+      await w.find(CHECK).trigger('click');
+      await flush(w);
+      expect(w.find(RESULT).text()).toBe('readOnly.checkAgain.failed');
+      expect(w.find(CHECK).attributes('disabled')).toBeUndefined();
     });
   });
 

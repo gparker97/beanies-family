@@ -12,10 +12,10 @@
  * boot-window fallback is NOT here; callers that grant during boot add it themselves (see
  * `useRouteAccess`), and the guard deliberately does not.
  */
-import { canMemberSeeWhoOwnsWhat } from '@/composables/useMemberInfo';
+import { canMemberSeeWhoOwnsWhat, isAdultMember } from '@/composables/useMemberInfo';
 import type { FamilyMember } from '@/types/models';
 
-export type RouteRequirement = 'requiresFinance' | 'requiresWhoOwnsWhat';
+export type RouteRequirement = 'requiresFinance' | 'requiresWhoOwnsWhat' | 'requiresAdult';
 
 type MemberPredicate = (member: FamilyMember | null | undefined) => boolean;
 
@@ -25,6 +25,10 @@ export const ROUTE_REQUIREMENTS: Record<RouteRequirement, MemberPredicate> = {
   // `useMemberInfo` sits in an import cycle with `familyStore`, so the binding is read at
   // call time rather than while those modules are still initializing.
   requiresWhoOwnsWhat: (m) => canMemberSeeWhoOwnsWhat(m),
+  // Plan page: only grown-ups buy, switch or cancel (a client rule, like the read-only gate).
+  // Null-guarded because `isAdultMember` dereferences the member; wrapped for the same import-
+  // cycle reason as above.
+  requiresAdult: (m) => !!m && isAdultMember(m),
 };
 
 const REQUIREMENT_KEYS = Object.keys(ROUTE_REQUIREMENTS) as RouteRequirement[];

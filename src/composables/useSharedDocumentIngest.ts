@@ -15,6 +15,8 @@
 import { computed, ref } from 'vue';
 import { useAiCapability } from './useAiCapability';
 import { useExtractionErrorToast } from './useExtractionErrorToast';
+import { useReadPreflight } from './useReadPreflight';
+import { documentId } from '@/services/ai/documentId';
 import { useOnline } from './useOnline';
 import { useToast } from './useToast';
 import { useTranslation } from './useTranslation';
@@ -51,6 +53,7 @@ import {
   extractShareFromText,
 } from '@/services/ai/documentExtractionService';
 import {
+  capStatementUnits,
   looksLikeCsv,
   prepareStatementUnits,
   readStatement,
@@ -989,9 +992,11 @@ type DispatchOutcome = { kind: ShareKind; payload: SharePayload; model: boolean 
  * a SIGNAL, never something to dispatch: the classify read was made under the generic consent,
  * without the merchant list, and returns no lines, so `runIngest` hands it to the statement
  * branch. It is not named `transactions` so the compiler can never confuse it with a
- * dispatchable transactions outcome.
+ * dispatchable transactions outcome. `docId` is the id that classify read sent (#95 WP3), when it
+ * named the document: the pass it opened covers the statement's pages.
  */
-type ReadOutcome = { kind: 'none' } | { kind: 'statement_detected' } | DispatchOutcome;
+type ReadOutcome =
+  { kind: 'none' } | { kind: 'statement_detected'; docId?: string } | DispatchOutcome;
 /** What reaches the shared tail: a statement has been read by then, or was never one. */
 type FinalOutcome = { kind: 'none' } | DispatchOutcome;
 
@@ -1068,10 +1073,25 @@ async function read(
    */
   // `envelope`, not `env` — `env` is the IngestEnv in scope, and shadowing it here with a
   // ResultEnvelope is exactly the kind of confusion that produces a wrong-funnel event.
-  async function readText(text: string, envelope: ResultEnvelope): Promise<ReadOutcome | null> {
-    const result = await extractShareFromText(text, opts);
+  //
+  // `docId` (#95 WP3) names the document on this read, exactly as the documents arm does; it
+  // rides the envelope (and so a `statement_detected`) for the same reasons. Only the text arm
+  // passes one: a fetched page is never read as a statement.
+  async function readText(
+    text: string,
+    envelope: ResultEnvelope,
+    docId: string | null = null
+  ): Promise<ReadOutcome | null> {
+    const result = await extractShareFromText(text, {
+      ...opts,
+      ...(docId ? { doc: { id: docId } } : {}),
+    });
     if (!result.success || !result.data) return failed(result.errorCode, result.error);
-    return classify(result.data, { ...envelope, correction: correctableFrom(result) });
+    return classify(result.data, {
+      ...envelope,
+      correction: correctableFrom(result),
+      ...(docId ? { docId } : {}),
+    });
   }
 
   if (source.kind === 'correction') {
@@ -1095,9 +1115,18 @@ async function read(
   }
 
   if (source.kind === 'documents') {
+    // One bean per document (#95 WP3): an UNHINTED read of a PDF or photos names the document,
+    // so if it turns out to be a statement, the pass this charged read opens covers its pages.
+    // The same fingerprint the statement branch takes (`statementInputFrom`), and it rides the
+    // envelope so a later "not right? → Transactions" names the same document. A stated read
+    // never does: it is billed like any first read and never becomes the statement branch.
+    const docId = hint ? null : await documentId(statementInputFrom(source));
     // ONE call that classifies AND extracts. The page cap lives in the funnel; this
     // orchestrator never counts pages or files.
-    const result = await extractShareFromDocuments(source.files, opts);
+    const result = await extractShareFromDocuments(source.files, {
+      ...opts,
+      ...(docId ? { doc: { id: docId } } : {}),
+    });
     if (!result.success || !result.data) return failed(result.errorCode, result.error);
     return classify(result.data, {
       sourceFile: source.files[0],
@@ -1105,6 +1134,7 @@ async function read(
       truncated: result.truncated,
       origin: env.origin,
       correction: correctableFrom(result),
+      ...(docId ? { docId } : {}),
     });
   }
 
@@ -1144,7 +1174,13 @@ async function read(
     // `ai.pdfTruncated.*` from it — copy about PAGES, which a text share does not have. The
     // truncation notice is `prepare`'s own toast; setting this too would show two notices,
     // one of them about pages that do not exist.
-    return readText(source.text, { sourceFile: null, origin: env.origin });
+    //
+    // One bean per document (#95 WP3): an UNHINTED text read names the text, as the documents
+    // arm names a file, so if it turns out to be a statement the pass this charged read opens
+    // covers its chunks instead of asking for a second bean. The same fingerprint the statement
+    // branch takes (`statementInputFrom`: the full text). A stated read never names it.
+    const docId = hint ? null : await documentId(statementInputFrom(source));
+    return readText(source.text, { sourceFile: null, origin: env.origin }, docId);
   }
 
   // A LINK. `resolveRecipeSource` is reused verbatim — despite the name, its page route
@@ -1300,6 +1336,10 @@ export async function ingestSharedContent(content: SharedContent, meta: ShareMet
     const source = await prepare(content, meta);
     if (!source) return; // already logged and toasted
 
+    // The pre-flight (#95 WP3), BEFORE consent: no magic beans left is said now, not after the
+    // family has consented and waited for a 402. It logs and toasts its own refusal.
+    if (!(await preflightRead(source))) return;
+
     const grant = await requestConsent();
     if (!grant) {
       logEvent({
@@ -1385,6 +1425,23 @@ function isStatedStatement(source: ShareSource): boolean {
 }
 
 /**
+ * Should the read pre-flight (#95 WP3) check this source as one charged read before it is read?
+ * Documents and text, which always reach the model. NOT a link (a page that declares its recipe
+ * is answered free, with no model call, so a refusal could block a read that costs nothing), not
+ * a correction (free by grant), and not a stated statement (its branch runs its own pre-flight,
+ * with the page count).
+ */
+function preflightsAsRead(source: ShareSource): boolean {
+  return (source.kind === 'documents' || source.kind === 'text') && !isStatedStatement(source);
+}
+
+/** Run the generic pre-flight for a source that takes one. `false`: refused, already told. */
+async function preflightRead(source: ShareSource): Promise<boolean> {
+  if (!preflightsAsRead(source)) return true;
+  return useReadPreflight().preflight({ kind: 'read' });
+}
+
+/**
  * What the statement reader should be given for this source, or `null` when it cannot be read
  * as a statement at all (a link: a statement is never a web page we fetch).
  *
@@ -1435,7 +1492,9 @@ function statementInputFrom(source: ShareSource): StatementInput | null {
 async function runStatementBranch(
   source: ShareSource,
   env: IngestEnv,
-  entry: 'hinted' | 'corrected' | 'unhinted'
+  entry: 'hinted' | 'corrected' | 'unhinted',
+  /** The id the unhinted classify read sent (`statement_detected.docId`), when it named one. */
+  detectedId?: string
 ): Promise<FinalOutcome | null> {
   const { showToast } = useToast();
   const { t } = useTranslation();
@@ -1498,6 +1557,53 @@ async function runStatementBranch(
   }
   if (prepared.units.length === 0) return { kind: 'none' };
 
+  // One bean per document (#95 WP3): every page read names the statement, so the first charged
+  // page opens a pass that covers the rest. `named` is the id an EARLIER charged read already
+  // sent for this document: the unhinted classify read's, or, for "not right? → Transactions",
+  // the first read's (the envelope's). That read opened a pass, and these pages, read under the
+  // same id with no `correction`, spend it. Otherwise the id is taken here, from the same input.
+  const named =
+    entry === 'unhinted' ? detectedId : source.kind === 'correction' ? source.env.docId : undefined;
+  const docId = named ?? (await documentId(input));
+  // The pre-flight, BEFORE the statement consent: a trial family's statement over the trial's
+  // pages, or no beans left, is said now rather than after consent and a 402. The WHOLE
+  // document's page count (a PDF's, or the photos'), never the kept pages. With a pass open the
+  // pages need no bean, and a statement longer than the pass is READ to the pass's pages rather
+  // than refused: the bean is already spent, so a refusal would charge for nothing. Text has no
+  // page count: it is read to the same cap, so its chunks never outrun the one bean the first
+  // chunk spends (`statementPageCap`). After an unhinted classify read the document has been
+  // sent, so "nothing was sent" is never said.
+  const pages =
+    input.kind === 'pdf'
+      ? prepared.pageCount
+      : input.kind === 'image'
+        ? input.files.length
+        : undefined;
+  const verdict = await useReadPreflight().preflightStatement({
+    kind: 'statement',
+    pages,
+    passOpen: named !== undefined,
+    sent: entry === 'unhinted',
+  });
+  if (!verdict.ok) return null;
+  if (verdict.pageCap !== undefined) {
+    const capped = capStatementUnits(prepared, verdict.pageCap);
+    if (capped !== prepared) {
+      // Never silent: the review's beyond-cap notice names the cap; this is the rate of it.
+      logEvent({
+        level: 'info',
+        surface: 'statement-import',
+        message: 'statement held to the pages one bean covers',
+        context: {
+          action: 'pass_capped',
+          count: capped.units.length,
+          detail: `beyond_cap:${capped.unitsBeyondCap}|cap:${verdict.pageCap}|entry:${entry}`,
+        },
+      });
+      prepared = capped;
+    }
+  }
+
   // The statement consent, now that the cost is known. Asked on EVERY path into this branch:
   // a generic grant never covered the merchant list this read sends.
   const grant = await requestConsent({ kind: 'transactions', reads: prepared.units.length });
@@ -1538,7 +1644,12 @@ async function runStatementBranch(
 
   const outcome = await readStatement(
     prepared,
-    useAiCapability().extractOptions({ grant, familyId, context }),
+    useAiCapability().extractOptions({
+      grant,
+      familyId,
+      context,
+      ...(docId ? { doc: { id: docId } } : {}),
+    }),
     (progress) => {
       const state = ingestState.value;
       if (state.phase === 'reading') ingestState.value = { ...state, progress };
@@ -1644,7 +1755,7 @@ async function runIngest(
     const first = await read(source, consent, env);
     outcome =
       first?.kind === 'statement_detected'
-        ? await runStatementBranch(source, env, 'unhinted')
+        ? await runStatementBranch(source, env, 'unhinted', first.docId)
         : first;
   }
   if (!outcome) return; // already logged and toasted
@@ -1928,6 +2039,12 @@ export async function ingestInAppSource(
       const source = await inAppSource(input, showToast, t);
       if (!source) return; // already logged and toasted
 
+      // The pre-flight (#95 WP3). In-app the door minted consent at the commit, BEFORE its
+      // picker, so this runs after it, but still before anything is sent: a usage read at the
+      // door would sit between the tap and the picker and could cost the tap's user activation
+      // (WebKit keeps it about a second), so a remembered consent would open no picker at all.
+      if (!(await preflightRead(source))) return;
+
       await runIngest(source, IN_APP_ENV, consent, destination);
     },
     {
@@ -2089,7 +2206,7 @@ function classify(data: ShareExtractionResult, env: ResultEnvelope): ReadOutcome
       };
     case 'transactions':
       // Lineless on purpose; the statement branch reads the lines (see `ReadOutcome`).
-      return { kind: 'statement_detected' };
+      return { kind: 'statement_detected', ...(env.docId ? { docId: env.docId } : {}) };
     default:
       return assertNever(data, 'shareKind');
   }

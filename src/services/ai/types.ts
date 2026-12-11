@@ -157,6 +157,15 @@ export interface ExtractionRequest {
   planToken?: string;
   /** The `statement` task's merchant memory (#107). Ignored by every other task. */
   context?: ExtractionContext;
+  /**
+   * One bean per document (#95 WP3). `id` is a SHA-256 hex fingerprint of the document's bytes
+   * (`documentId`). Sent CLEARTEXT, in the managed proxy's outer envelope (never inside the
+   * sealed ciphertext): the proxy keys a short-lived pass on it, so a charged read of a document
+   * covers every later page read of that same document. Set on every statement page read and on
+   * an unhinted share read of a PDF or images; never on a correction re-read. Ignored by BYOK and
+   * on-device, which charge nothing.
+   */
+  doc?: { id: string };
 }
 
 /**
@@ -484,8 +493,13 @@ export interface StatementReadResult {
   result: StatementExtractionResult;
   units: StatementUnitOutcome[];
   droppedPages: StatementDroppedPage[];
-  /** Pages (or text chunks) past `STATEMENT_MAX_UNITS`, never rendered or read. */
+  /** Pages (or text chunks) past the cap (`unitCap`, else `STATEMENT_MAX_UNITS`), never read. */
   unitsBeyondCap: number;
+  /**
+   * The cap this read was held to when it was below `STATEMENT_MAX_UNITS`: an open document pass's
+   * pages on the trial (#95 WP3). Absent: `STATEMENT_MAX_UNITS`.
+   */
+  unitCap?: number;
   /** Total pages in the PDF (absent for images and text). */
   pageCount?: number;
   source: 'pdf' | 'image' | 'csv' | 'text';
@@ -547,6 +561,11 @@ export interface AllowanceUsage {
   resetsAt: string;
   /** Present on the usage read; on a 402 when the proxy sent it. */
   tier?: AllowanceTier;
+  /**
+   * The usage read only (#95 WP3): does the proxy refuse reads past the allowance right now?
+   * Absent (an older proxy) means `false`: the pre-flight then never refuses (`useReadPreflight`).
+   */
+  enforced?: boolean;
 }
 
 /**

@@ -2,7 +2,7 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Breadcrumbs from '../../components/Breadcrumbs.astro';
 import { APP_URL } from '@beanies/brand/nav';
-import { PRICES, TRIAL_DAYS } from '../../lib/pricing';
+import { COZI, PRICES, TRIAL_DAYS } from '../../lib/pricing';
 // Caveat — the CIG handwritten accent face. Imported per-page rather than in
 // BaseLayout for the same reason WorldsBeanstalk.astro imports it: only the
 // pages that actually use the accent should pay for the font.
@@ -89,11 +89,11 @@ const MASCOT = '/brand/beanies_family_hugging_transparent_512x512.webp';
               no ads and no advertisers, so you're the customer, full stop.
             </p>
             <p class="fact">
-              <b>the paywall thing</b>There are two paid tiers now: Gold at $39/year and Max at $79/year.
+              <b>the paywall thing</b>There are two paid tiers now: Gold at {COZI.adFreeYearly}/year and Max at {COZI.aiYearly}/year.
               The month view on your phone is one of the paid bits. In beanies, one plan covers the
               whole app: {PRICES.USD.basicYearly} a year, after {TRIAL_DAYS} days free. There is no gold
-              tier. There's barely a bronze one. (The only upgrade is the ai helper and live flight checks,
-              because they cost me money too. <a href="/pricing">Here's how that works.</a>)
+              tier. There's barely a bronze one. (The only upgrade is the magic beans plan: more ai reads, plus live
+              flight checks, because they cost me money too. <a href="/pricing">Here's how that works.</a>)
             </p>
             <p class="fact">
               <b>where beanies keeps your data</b>In one encrypted file on your own storage (Google Drive
@@ -130,7 +130,7 @@ const MASCOT = '/brand/beanies_family_hugging_transparent_512x512.webp';
               <tr><th scope="row">family finances &amp; budgets</th><td class="meh">no</td><td class="good">✓</td></tr>
               <tr><th scope="row">ads in the free app</th><td class="warn">yes</td><td class="good">no ads at any price</td></tr>
               <tr><th scope="row">month view on your phone</th><td class="meh">paid tiers only</td><td class="good">✓</td></tr>
-              <tr><th scope="row">premium paywall</th><td class="meh">gold $39/yr, max $79/yr</td><td class="good">one plan for the whole app, {PRICES.USD.basicYearly}/yr; <a href="/pricing">the ai helper and live flight checks</a> are the only upgrade</td></tr>
+              <tr><th scope="row">premium paywall</th><td class="meh">gold {COZI.adFreeYearly}/yr, max {COZI.aiYearly}/yr</td><td class="good">one plan for the whole app, {PRICES.USD.basicYearly}/yr; <a href="/pricing">the ai helper and live flight checks</a> are the only upgrade</td></tr>
               <tr><th scope="row">where your data lives</th><td class="meh">their servers</td><td class="good">your storage</td></tr>
               <tr><th scope="row">can the company read it?</th><td class="meh">yes</td><td class="good">no. can't. encrypted.</td></tr>
             </tbody>

@@ -121,6 +121,7 @@ function handleDiscord(): void {
     :title="t('feedback.form.title')"
     icon="💬"
     size="narrow"
+    works-when-read-only
     :save-label="t('feedback.form.send')"
     :save-disabled="!canSave"
     :is-submitting="isSubmitting"

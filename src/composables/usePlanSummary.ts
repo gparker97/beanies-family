@@ -15,15 +15,20 @@
 import { computed } from 'vue';
 import { useTranslation } from '@/composables/useTranslation';
 import { useEntitlementStore } from '@/stores/entitlementStore';
-import { formatDate } from '@/utils/date';
+import { formatUiInstantDate } from '@/utils/uiLocale';
+import { isNative } from '@/services/sync/capabilities';
 import { fillTemplate } from '@/utils/fillTemplate';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 
 export type PlanPhase = 'renewing' | 'ending' | 'pastDue';
 
 export function usePlanSummary() {
-  const { t } = useTranslation();
+  const { t, currentLanguage } = useTranslation();
   const entitlementStore = useEntitlementStore();
+  // Fixed for the app's lifetime. Native shows no card, Stripe or renewal wording (App Review).
+  const native = isNative();
+  /** A plan date in the app language (Chinese shows Chinese dates). */
+  const day = (iso: string) => formatUiInstantDate(iso, currentLanguage.value) ?? iso;
 
   const phase = computed<PlanPhase>(() => {
     if (entitlementStore.pastDue) return 'pastDue';
@@ -54,16 +59,15 @@ export function usePlanSummary() {
   const body = computed<string | null>(() => {
     switch (phase.value) {
       case 'pastDue':
-        return t('plan.active.pastDue');
+        return t(native ? 'plan.active.pastDueNative' : 'plan.active.pastDue');
       case 'ending':
         return fillTemplate(t('plan.active.ends'), {
-          date: formatDate(entitlementStore.cancelAt!),
+          date: day(entitlementStore.cancelAt!),
         });
       default:
+        if (native) return t('plan.active.native');
         return entitlementStore.currentPeriodEnd
-          ? fillTemplate(t('plan.active.renews'), {
-              date: formatDate(entitlementStore.currentPeriodEnd),
-            })
+          ? fillTemplate(t('plan.active.renews'), { date: day(entitlementStore.currentPeriodEnd) })
           : null;
     }
   });

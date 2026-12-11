@@ -9,6 +9,7 @@ import { useAccountsStore } from './accountsStore';
 import { useRecurringStore } from './recurringStore';
 import { trackFeature, withAppInitiatedWrites } from '@/services/analytics/plausible';
 import { registerLoadMaintenance } from '@/services/automerge/loadMaintenance';
+import { skipWhileReadOnly } from '@/services/automerge/worker/writeGate';
 import type {
   Asset,
   CreateAssetInput,
@@ -197,6 +198,9 @@ export const useAssetsStore = defineStore('assets', () => {
    *  stores hold the authoritative document (assets AND accounts loaded). */
   async function migrateLinkedLoansOnce(): Promise<void> {
     if (linkedLoanMigrationRan) return;
+    // Read-only (#95 R5.28): checked BEFORE the latch, so the migration runs on the next
+    // writable load instead of being spent on writes the gate would refuse.
+    if (skipWhileReadOnly('linked-loan-migration')) return;
     linkedLoanMigrationRan = true;
     await migrateLinkedLoanAccounts();
   }

@@ -74,10 +74,12 @@ import {
   type ProjectionDelta,
   type SetDataPolicyArgs,
   type SetDataPolicyResult,
+  type PastPlanTokensResult,
   emptyDataPolicy,
 } from './protocol';
 import type { ReconcileNote } from './reconcile';
 import { ReadOnlyError, readWriteGate, setWriteGate, type WriteGateVerdict } from './writeGate';
+import { refuseIfReadOnly, __resetReadOnlyRefusalForTesting } from './readOnlyRefusal';
 import type { CollectionName } from '@/types/automerge';
 import type { BeanpodFileV4 } from '@/types/syncFileV4';
 import { bump as bumpOpenCycle } from '@/services/telemetry/openCycle';
@@ -883,6 +885,9 @@ const HEAVY_METHODS = new Set([
   'readDriveConnections',
   'exportEncryptedPayload',
   'applyChanges',
+  // Reads every change in the history (`getAllChanges`), the cost class of a save: a long
+  // history on a slow phone must not be mistaken for a wedged worker.
+  'findPastPlanTokens',
 ]);
 
 // Of the JSON-safe methods, these carry a `.envelope` whose `encryptedPayload` is
@@ -1002,6 +1007,9 @@ const RETRYABLE_METHODS = new Set([
   // lineage the caller never stamped. Not JSON_SAFE or ENVELOPE either: it
   // takes no arguments.
   'collectReferencedPhotoIds',
+  // A pure read that installs nothing. A respawn rehydrates a document from cache; the worker
+  // checks the resident family against the one asked about on every call, the replay included.
+  'findPastPlanTokens',
   'ping',
   // C12: a pure read, and an idempotent re-stream of the projection.
   'hasHeads',
@@ -1540,14 +1548,16 @@ export type { WriteGateVerdict };
 const SYSTEM_COLLECTIONS: ReadonlySet<CollectionName> = new Set<CollectionName>([
   'notificationReads',
   'overlapAcknowledgments',
+  // Device credential plumbing, not family data (R5.30): each member's Drive refresh-token copy
+  // and its account binding. Sign-in and Drive access must keep working in a read-only family,
+  // and the boot-time token mirror must never raise an unprompted read-only toast. A member
+  // removal's "drop the removed member's Drive token copy" step writes here too.
+  'driveConnections',
 ]);
 
 /** Named ops that always pass. `setSettings` is every settings write: theme, language, text
  * size, and the device sync bookkeeping that still lives in the shared doc. */
 const SYSTEM_NAMED_OPS: ReadonlySet<string> = new Set(['setSettings', 'patchSettings']);
-
-/** Kinds already logged as `would_block` this session (one event per kind, not per write). */
-const wouldBlockLogged = new Set<string>();
 
 /** The first collection (or named op) this op writes that is NOT system bookkeeping, walking
  * batches recursively; `null` when every part of it is system (an empty batch included). */
@@ -1571,10 +1581,12 @@ function gatedKind(op: MutationOp): string | null {
  * `requestMutate`, so the refusal never reaches the worker and never meets `surface()`.
  *
  * Passes: `opts.system`; no gate installed (tests, pre-store boot); a write made only of system
- * bookkeeping. Otherwise, when the gate says `block`: an info toast (unless `opts.quiet`; the
- * toast layer dedupes identical live toasts), one `blocked` event, then `ReadOnlyError`. When it
- * says only `wouldBlock` (dry-run): one `would_block` event per kind per session, and the write
- * proceeds. `system_bypass` is deliberately not logged (noise).
+ * bookkeeping. Otherwise the verdict goes to `refuseIfReadOnly` (the one toast and event
+ * implementation, shared with stores that refuse before any network call): when the gate says
+ * `block`, an info toast (unless `opts.quiet`; the toast layer dedupes identical live toasts),
+ * one `blocked` event, then `ReadOnlyError`. When it says only `wouldBlock` (dry-run): one
+ * `would_block` event per kind per session, and the write proceeds. `system_bypass` is
+ * deliberately not logged (noise).
  *
  * Merges, snapshots, compaction and migrations (`mergeRemoteEnvelope`, `applyChanges`,
  * `loadSnapshot`, `compactDoc`, `migrateDoc`) never call `mutate`, which is how a read-only
@@ -1586,35 +1598,7 @@ function assertWritable(op: MutationOp, opts?: RequestOpts): void {
   if (!verdict || (!verdict.block && !verdict.wouldBlock)) return;
   const kind = gatedKind(op);
   if (kind === null) return;
-
-  if (verdict.block) {
-    if (!opts?.quiet) {
-      showToast(
-        'info',
-        tr('readOnly.toast.title', 'Read-only for now'),
-        tr(
-          'readOnly.toast.message',
-          "beanies.family is read-only right now, so this change wasn't saved. Everything is still yours."
-        )
-      );
-    }
-    logEvent({
-      level: 'info',
-      surface: 'read-only-gate',
-      message: 'write refused: the family is read-only',
-      context: { action: 'blocked', kind },
-    });
-    throw new ReadOnlyError(kind);
-  }
-
-  if (wouldBlockLogged.has(kind)) return;
-  wouldBlockLogged.add(kind);
-  logEvent({
-    level: 'info',
-    surface: 'read-only-gate',
-    message: 'write would be refused once enforcement is on (dry-run)',
-    context: { action: 'would_block', kind },
-  });
+  if (refuseIfReadOnly(kind, { quiet: opts?.quiet })) throw new ReadOnlyError(kind);
 }
 
 // ─── Typed method wrappers (mirror the retired docService/persistence API) ───
@@ -2522,6 +2506,20 @@ export function getHeads(opts?: RequestOpts): Promise<{ heads: Heads }> {
 export function collectReferencedPhotoIds(opts?: RequestOpts): Promise<{ ids: string[] }> {
   return request('collectReferencedPhotoIds', undefined, opts);
 }
+
+/**
+ * The values `settings.planToken` has held in `familyId`'s document history, newest first: the
+ * last source of `planTokenRecovery` (#95 WP2). Read in the worker, off the main thread; the
+ * caller asks once per family per session and confirms every value with the billing server
+ * before writing one. `familyMatch: false` when the resident document is another family's.
+ * Pass `{quiet: true}`: the caller classifies a failure.
+ */
+export function findPastPlanTokens(
+  familyId: string,
+  opts?: RequestOpts
+): Promise<PastPlanTokensResult> {
+  return request('findPastPlanTokens', { familyId }, opts);
+}
 export function applyChanges(changes: Uint8Array[]): Promise<{ heads: Heads; landed: boolean }> {
   return request('applyChanges', { changes });
 }
@@ -2690,5 +2688,5 @@ export function __resetDocClientForTesting(): void {
   cacheReleasedHandler = null;
   localChangeHandler = null;
   setWriteGate(null);
-  wouldBlockLogged.clear();
+  __resetReadOnlyRefusalForTesting();
 }

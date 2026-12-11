@@ -32,12 +32,14 @@ import {
 } from '@/constants/choreStarterSets';
 import { isFlagEnabled } from '@/config/flags';
 import { usePermissions } from '@/composables/usePermissions';
+import { useFamilyReadOnly } from '@/composables/useFamilyReadOnly';
 import { formatNameList } from '@/utils/assignees';
 import { fillTemplate } from '@/utils/fillTemplate';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 import BaseModal from '@/components/ui/BaseModal.vue';
 import BaseButton from '@/components/ui/BaseButton.vue';
 import InferredHint from '@/components/ui/InferredHint.vue';
+import ReadOnlyCaption from '@/components/common/ReadOnlyCaption.vue';
 import ListCategoryPills from './ListCategoryPills.vue';
 import ListPeoplePicker from './ListPeoplePicker.vue';
 import type { CreateFamilyListInput, ListCategory } from '@/types/models';
@@ -144,8 +146,11 @@ const tileHints = computed<Record<string, string>>(() =>
  * empty.
  */
 const isCreating = ref(false);
+/** #95 R5.31: a read-only family cannot create a list, so the creating tiles are locked. */
+const readOnly = useFamilyReadOnly();
+
 async function createOnce(run: () => Promise<void>): Promise<void> {
-  if (isCreating.value) return;
+  if (isCreating.value || readOnly.value) return;
   isCreating.value = true;
   try {
     await run();
@@ -397,7 +402,7 @@ const isOpen = computed(() => props.open);
             v-for="tmpl in templates"
             :key="tmpl.key"
             type="button"
-            class="flex flex-col gap-1 rounded-2xl p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-[var(--color-primary-500)] hover:shadow-md"
+            class="flex flex-col gap-1 rounded-2xl p-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-[var(--color-primary-500)] hover:shadow-md disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-sm"
             :class="
               choresOnBoard && isChoreTemplate(tmpl.key)
                 ? 'border-primary-500 dark:border-accent-lift border-[1.5px] border-dashed bg-[var(--tint-orange-8)]'
@@ -406,6 +411,7 @@ const isOpen = computed(() => props.open);
             :data-testid="
               choresOnBoard && isChoreTemplate(tmpl.key) ? 'new-list-chore-template' : undefined
             "
+            :disabled="readOnly && !(choresOnBoard && isChoreTemplate(tmpl.key))"
             @click="pickTemplate(tmpl.key)"
           >
             <span class="flex items-start justify-between gap-2">
@@ -441,7 +447,8 @@ const isOpen = computed(() => props.open);
         </div>
       </div>
 
-      <BaseButton variant="primary" class="w-full" @click="startBlank">
+      <ReadOnlyCaption v-if="readOnly" data-testid="new-list-read-only" />
+      <BaseButton variant="primary" class="w-full" :disabled="readOnly" @click="startBlank">
         {{ t('lists.new.blank') }}
       </BaseButton>
     </div>

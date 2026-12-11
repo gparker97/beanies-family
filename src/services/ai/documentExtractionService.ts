@@ -107,6 +107,12 @@ export interface ExtractOptions {
    * disclosed on the statement consent sheet. Every other task ignores it.
    */
   context?: ExtractionContext;
+  /**
+   * One bean per document (#95 WP3): the document's fingerprint (`documentId`), sent cleartext
+   * so the managed proxy's pass covers every page of it. Mirrors `ExtractionRequest.doc`; never
+   * set on a correction re-read.
+   */
+  doc?: { id: string };
 }
 
 function selectProvider(opts: ExtractOptions): ExtractionProvider {
@@ -283,6 +289,8 @@ async function runWithSource<T extends ExtractionTask>(
     ...(opts.planToken ? { planToken: opts.planToken } : {}),
     ...(opts.correction ? { correction: opts.correction } : {}),
     ...(opts.context ? { context: opts.context } : {}),
+    // A correction re-read never opens or spends a pass, so it never names the document.
+    ...(opts.doc && !opts.correction ? { doc: { id: opts.doc.id } } : {}),
   };
   try {
     const data = await provider.run(task, request);

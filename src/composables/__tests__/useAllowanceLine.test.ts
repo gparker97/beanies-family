@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
-import { effectScope, reactive, type EffectScope } from 'vue';
+import { effectScope, reactive, ref, type EffectScope } from 'vue';
 
 const h = vi.hoisted(() => ({
   fetchAllowance: vi.fn(),
@@ -29,20 +29,27 @@ vi.mock('@/composables/useAiCapability', async () => {
 // The key plus its placeholders, so the filled values are visible.
 vi.mock('@/composables/useTranslation', () => ({
   useTranslation: () => ({
+    currentLanguage: ref('en'),
     t: (k: string) =>
       k === 'plan.allowance.day'
-        ? 'day {left}/{limit} {date} {time}'
+        ? 'day {used}/{limit} {dateTime}'
         : k === 'plan.allowance.month'
-          ? 'month {left}/{limit} {date} {time}'
+          ? 'month {used}/{limit} {dateTime}'
           : k === 'plan.allowance.briefDay'
-            ? 'brief-day {left}/{limit}'
+            ? 'brief-day {used}/{limit}'
             : k === 'plan.allowance.briefMonth'
-              ? 'brief-month {left}/{limit}'
+              ? 'brief-month {used}/{limit}'
               : k,
   }),
 }));
+// The epoch the provider bumps after a charged read or a 402 (#95 WP3); a real ref, so the
+// composable's watcher sees the bump exactly as it would in the app.
+const epoch = ref(0);
 vi.mock('@/services/ai/providers/managedProvider', () => ({
   fetchAllowance: (...a: unknown[]) => h.fetchAllowance(...a),
+  get allowanceEpoch() {
+    return epoch;
+  },
 }));
 vi.mock('@/services/telemetry/logEvent', () => ({ logEvent: h.logEvent }));
 
@@ -75,19 +82,17 @@ beforeEach(() => {
 });
 
 describe('useAllowanceLine', () => {
-  it('trial: fetches once and says what is left today, with a local reset time', async () => {
+  it('trial: fetches once and says what is used today, with a local reset time', async () => {
     const { line } = useAllowanceLine();
     await flushPromises();
     expect(h.fetchAllowance).toHaveBeenCalledTimes(1);
     expect(h.fetchAllowance).toHaveBeenCalledWith({ familyId: 'fam-1' });
     // The shared formatter's local rendering of the UTC reset (allowanceReset.ts).
-    expect(line.value).toBe(
-      `day 1/1 ${allowanceResetParts(RESETS)!.date} ${allowanceResetParts(RESETS)!.time}`
-    );
-    expect(line.value).toMatch(/(am|pm)$/);
+    expect(line.value).toBe(`day 0/1 ${allowanceResetParts(RESETS, 'en')!.dateTime}`);
+    expect(line.value).toMatch(/(am|pm)$/i);
   });
 
-  it('pct is what is LEFT of the allowance for the meter, null when the line does not apply', async () => {
+  it('usedPct is what is USED of the allowance for the meter (3 of 10 is 30), null when the line does not apply', async () => {
     h.fetchAllowance.mockResolvedValueOnce({
       used: 3,
       limit: 10,
@@ -95,10 +100,10 @@ describe('useAllowanceLine', () => {
       resetsAt: '2026-10-02T00:00:00Z',
       tier: 'full',
     });
-    const { pct } = useAllowanceLine();
-    expect(pct.value).toBeNull();
+    const { usedPct } = useAllowanceLine();
+    expect(usedPct.value).toBeNull();
     await flushPromises();
-    expect(pct.value).toBe(70);
+    expect(usedPct.value).toBe(30);
   });
 
   it('brief is the compact line (no reset time), per period, null until usage arrives', async () => {
@@ -106,7 +111,7 @@ describe('useAllowanceLine', () => {
     const day = useAllowanceLine();
     expect(day.brief.value).toBeNull();
     await flushPromises();
-    expect(day.brief.value).toBe('brief-day 7/10');
+    expect(day.brief.value).toBe('brief-day 3/10');
 
     entitlement.state = 'active';
     h.fetchAllowance.mockResolvedValueOnce({
@@ -117,7 +122,7 @@ describe('useAllowanceLine', () => {
     });
     const month = useAllowanceLine();
     await flushPromises();
-    expect(month.brief.value).toBe('brief-month 4/5');
+    expect(month.brief.value).toBe('brief-month 1/5');
   });
 
   it('brief is null when the line does not apply or usage could not be read', async () => {
@@ -137,16 +142,14 @@ describe('useAllowanceLine', () => {
     h.fetchAllowance.mockResolvedValue({ used: 1, limit: 1, period: 'month', resetsAt: RESETS });
     const { line } = useAllowanceLine();
     await flushPromises();
-    expect(line.value).toBe(
-      `month 0/1 ${allowanceResetParts(RESETS)!.date} ${allowanceResetParts(RESETS)!.time}`
-    );
+    expect(line.value).toBe(`month 1/1 ${allowanceResetParts(RESETS, 'en')!.dateTime}`);
   });
 
-  it('never shows a negative count when a race overran the allowance by one', async () => {
+  it('never shows more used than the limit when a race overran the allowance by one', async () => {
     h.fetchAllowance.mockResolvedValue({ used: 2, limit: 1, period: 'day', resetsAt: RESETS });
     const { line } = useAllowanceLine();
     await flushPromises();
-    expect(line.value).toMatch(/^day 0\/1 /);
+    expect(line.value).toMatch(/^day 1\/1 /);
   });
 
   it('sends the plan token when the family holds one', async () => {
@@ -231,9 +234,7 @@ describe('useAllowanceLine', () => {
     await flushPromises();
     expect(h.fetchAllowance).toHaveBeenCalledTimes(2);
     expect(h.fetchAllowance).toHaveBeenLastCalledWith({ familyId: 'fam-2' });
-    expect(line.value).toBe(
-      `day 0/1 ${allowanceResetParts(RESETS)!.date} ${allowanceResetParts(RESETS)!.time}`
-    );
+    expect(line.value).toBe(`day 1/1 ${allowanceResetParts(RESETS, 'en')!.dateTime}`);
   });
 
   it('an answer for a family the user has already left is discarded', async () => {
@@ -245,9 +246,7 @@ describe('useAllowanceLine', () => {
     await flushPromises();
     resolveOld({ used: 1, limit: 1, period: 'day', resetsAt: RESETS });
     await flushPromises();
-    expect(line.value).toBe(
-      `day 10/10 ${allowanceResetParts(RESETS)!.date} ${allowanceResetParts(RESETS)!.time}`
-    );
+    expect(line.value).toBe(`day 0/10 ${allowanceResetParts(RESETS, 'en')!.dateTime}`);
   });
 
   it('a failed read is "unavailable" plus a logged warning, never a throw', async () => {
@@ -266,5 +265,55 @@ describe('useAllowanceLine', () => {
         context: { action: 'usage_read_failed', error_code: 'not_available' },
       })
     );
+  });
+
+  it('a bumped epoch refetches once per burst, keeping the old number until the new lands (#95 WP3)', async () => {
+    vi.useFakeTimers();
+    try {
+      h.fetchAllowance.mockResolvedValueOnce({
+        used: 1,
+        limit: 10,
+        period: 'day',
+        resetsAt: RESETS,
+      });
+      const { brief } = useAllowanceLine();
+      await flushPromises();
+      expect(brief.value).toBe('brief-day 1/10');
+      expect(h.fetchAllowance).toHaveBeenCalledTimes(1);
+
+      h.fetchAllowance.mockResolvedValueOnce({
+        used: 2,
+        limit: 10,
+        period: 'day',
+        resetsAt: RESETS,
+      });
+      // Three reads land in quick succession: one trailing usage read, not three.
+      epoch.value += 1;
+      await flushPromises();
+      epoch.value += 1;
+      epoch.value += 1;
+      await flushPromises();
+      expect(brief.value).toBe('brief-day 1/10');
+      expect(h.fetchAllowance).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(500);
+      await flushPromises();
+      expect(h.fetchAllowance).toHaveBeenCalledTimes(2);
+      expect(brief.value).toBe('brief-day 2/10');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a bumped epoch fetches nothing where the line does not apply', async () => {
+    vi.useFakeTimers();
+    try {
+      capability.tier = 'byok';
+      useAllowanceLine();
+      epoch.value += 1;
+      await vi.advanceTimersByTimeAsync(600);
+      expect(h.fetchAllowance).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

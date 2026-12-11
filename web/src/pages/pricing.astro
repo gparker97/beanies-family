@@ -17,6 +17,7 @@ import {
   FULL_BEANS_LIVE_TEMPLATE,
   PRICES,
   PRICING_FAQS,
+  STATEMENT_PAGES,
   TRIAL_DAYS,
   V1_COUPON,
   faqAnswerText,
@@ -45,7 +46,7 @@ const faqSchema = {
 ---
     <BaseLayout
       title="pricing - beanies.family"
-      description="beanies.family v1 is here: 90 days of the whole app free, then beanies basic from $30 a year, or the magic beans plan with the ai and live flight alerts included. free and open source if you host it yourself. no ads, and your data stays in your own encrypted file."
+      description={`beanies.family v1 is here: ${TRIAL_DAYS} days of the whole app free, then beanies basic from ${PRICES.USD.basicYearly} a year, or the magic beans plan with the ai and live flight alerts included. free and open source if you host it yourself. no ads, and your data stays in your own encrypted file.`}
       canonicalPath={canonicalPath}
   jsonLd={faqSchema}
 >
@@ -119,11 +120,11 @@ const faqSchema = {
           <div class="wrap">
             <p class="section-label">what you pay</p>
             <h2 class="section-title">
-              {TRIAL_DAYS} days of everything, 100% free. then three dollars a month.
+              {TRIAL_DAYS} days of everything, 100% free. then {PRICES.USD.basicYearly} a year.
             </h2>
             <p class="section-subtitle">
               we don't run ads or sell your data. so after {TRIAL_DAYS} days, if you want to stick
-              around, it's three bucks a month for beanies basic. you can also self-host, which
+              around, it's {PRICES.USD.basicYearly} a year for beanies basic. you can also self-host, which
               will always be free.
             </p>
 
@@ -132,7 +133,7 @@ const faqSchema = {
               <p>
                 <b>a generous (if i do say so myself) free trial.</b> every feature, every family member, the
                 beanie wall, the finances, and more. the only limitation is one magic bean per
-                day, because i have to pay for those. after that, beanies goes read-only until you
+                day (one bean reads one document, up to {STATEMENT_PAGES.trial} pages), because i have to pay for those. after that, beanies goes read-only until you
                 pick a plan. no hard feelings either way: your data is
                 always yours, exportable any time.
               </p>

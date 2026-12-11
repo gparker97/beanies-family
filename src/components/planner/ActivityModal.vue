@@ -1162,6 +1162,7 @@ function handleSave() {
     :title="modalTitle"
     :icon="icon || '📋'"
     icon-bg="var(--tint-orange-8)"
+    :works-when-read-only="readOnly"
     :save-label="readOnly ? t('action.close') : saveLabel"
     :save-ready="readOnly || v.canSave.value"
     :is-submitting="isSubmitting"

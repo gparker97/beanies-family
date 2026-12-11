@@ -17,10 +17,20 @@ import { useCalendarSyncStore, setCalendarClientForTesting } from '../calendarSy
 import { CalendarApiError } from '@/services/calendar/CalendarClient';
 import { makeCalendarClientStub } from '@/services/calendar/__tests__/fakeCalendarClient';
 import type { CreateFamilyActivityInput } from '@/types/models';
+import { reportError } from '@/utils/errorReporter';
+import { setWriteGate } from '@/services/automerge/worker/writeGate';
 
 // Mock the reporter so we can assert the sustained-only paging severity without
 // hitting the real Slack webhook. Other tests in this file don't assert on it.
 vi.mock('@/utils/errorReporter', () => ({ reportError: vi.fn() }));
+
+// The firehose and the toast, captured for the read-only and isolation tests (#95 R5.28).
+const fx = vi.hoisted(() => ({ logEvent: vi.fn(), showToast: vi.fn() }));
+// Plain factories, not `importOriginal` partials: loading the original telemetry module pulls
+// in the doc layer, whose read-only leaf would then bind the ORIGINAL `logEvent` mid-cycle.
+vi.mock('@/services/telemetry', () => ({ logEvent: fx.logEvent }));
+vi.mock('@/services/telemetry/logEvent', () => ({ logEvent: fx.logEvent }));
+vi.mock('@/composables/useToast', () => ({ showToast: fx.showToast }));
 
 // `reconnect()` drives a real OAuth consent flow; stub the seam so the store's
 // post-consent bookkeeping (which is what we're testing) can run headless.
@@ -550,5 +560,111 @@ describe('calendarSyncStore reconcile engine (fake client)', () => {
     expect((await getCalendarConnectionById(connection.id))?.destinationCalendarId).toBe(
       'owner@example.com'
     );
+  });
+});
+
+describe('calendarSyncStore read-only and isolation (#95 R5.28)', () => {
+  const connectionInput = (accountEmail: string) => ({
+    provider: 'google' as const,
+    accountEmail,
+    destinationCalendarId: 'primary',
+    refreshToken: `refresh-${accountEmail}`,
+    grantedScopes: ['https://www.googleapis.com/auth/calendar.events.owned'],
+    status: 'ok' as const,
+  });
+
+  /** The firehose events whose context.action is `action`. */
+  const events = (action: string) =>
+    fx.logEvent.mock.calls
+      .map((c) => c[0] as { surface: string; context?: Record<string, unknown> })
+      .filter((e) => e.context?.action === action);
+
+  /** Make the per-connection lock throw for the given connection ids (a broken connection). */
+  function breakConnections(ids: string[]): void {
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: async (name: string, _opts: unknown, fn: (lock: unknown) => Promise<void>) => {
+          if (ids.some((id) => name.endsWith(id))) throw new Error('lock manager failed');
+          return fn({ name });
+        },
+      },
+    });
+  }
+
+  beforeEach(async () => {
+    setActivePinia(createPinia());
+    await installInlineBackend();
+    localStorage.setItem('beanies:flag:googleCalendarSync', 'true');
+    fx.logEvent.mockClear();
+    fx.showToast.mockClear();
+    vi.mocked(reportError).mockClear();
+  });
+
+  afterEach(() => {
+    setCalendarClientForTesting(null);
+    localStorage.clear();
+    delete (navigator as unknown as { locks?: unknown }).locks;
+  });
+
+  it('Sync Now refuses up front while read-only: no provider call, the one toast, `read_only`', async () => {
+    const { client, calls } = makeFakeClient();
+    setCalendarClientForTesting(client);
+    await createCalendarConnection(connectionInput('mum@example.com'));
+    await createActivity(activityInput());
+    const store = useCalendarSyncStore();
+    setWriteGate(() => ({ block: true, wouldBlock: true }));
+
+    expect(await store.syncNow()).toBe('read_only');
+    expect(calls.create).toHaveLength(0);
+    expect(fx.showToast).toHaveBeenCalledTimes(1);
+    expect(events('blocked').map((e) => e.context?.kind)).toEqual(['calendar-sync']);
+  });
+
+  it('one broken connection is logged and skipped; the others still sync, with no report', async () => {
+    const { client, calls } = makeFakeClient();
+    setCalendarClientForTesting(client);
+    const broken = await createCalendarConnection(connectionInput('mum@example.com'));
+    const healthy = await createCalendarConnection(connectionInput('dad@example.com'));
+    const activity = await createActivity(activityInput());
+    const store = useCalendarSyncStore();
+    breakConnections([broken.id]);
+
+    await store.syncNow();
+
+    expect(calls.create).toContain(deterministicEventId(activity.id));
+    expect((await getCalendarEventLink(healthy.id, activity.id))?.googleEventId).toBeTruthy();
+    const failed = events('reconcile-connection-failed');
+    expect(failed).toHaveLength(1);
+    expect(failed[0]!.context).toMatchObject({
+      error_code: 'Error',
+      detail: `conn=${broken.id.slice(-6)}`,
+    });
+    expect(
+      vi
+        .mocked(reportError)
+        .mock.calls.filter(([a]) => a.context?.action === 'reconcile-all-failed')
+    ).toHaveLength(0);
+  });
+
+  it('every connection failing is ONE report, and the disconnect sweep still runs', async () => {
+    const { client } = makeFakeClient();
+    setCalendarClientForTesting(client);
+    const a = await createCalendarConnection(connectionInput('mum@example.com'));
+    const b = await createCalendarConnection(connectionInput('dad@example.com'));
+    const leaving = await createCalendarConnection(connectionInput('gran@example.com'));
+    await updateCalendarConnection(leaving.id, { status: 'disconnecting' });
+    const store = useCalendarSyncStore();
+    breakConnections([a.id, b.id]);
+
+    await store.syncNow();
+
+    expect(events('reconcile-connection-failed')).toHaveLength(2);
+    const reports = vi
+      .mocked(reportError)
+      .mock.calls.filter(([r]) => r.context?.action === 'reconcile-all-failed');
+    expect(reports).toHaveLength(1);
+    expect(reports[0]![0]).toMatchObject({ severity: 'error', context: { count: 2 } });
+    expect(await getCalendarConnectionById(leaving.id)).toBeUndefined();
   });
 });

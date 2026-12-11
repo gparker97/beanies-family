@@ -1,5 +1,8 @@
 import { ref, readonly, computed, type ComputedRef, type Ref } from 'vue';
+import { App as CapacitorApp } from '@capacitor/app';
 import { getStartOfDay, localToday, parseLocalDate } from '@/utils/date';
+import { isNative } from '@/services/sync/capabilities';
+import { logEvent } from '@/services/telemetry/logEvent';
 
 /**
  * Reactive "today" for the whole app.
@@ -17,7 +20,13 @@ import { getStartOfDay, localToday, parseLocalDate } from '@/utils/date';
  * Updates fire on:
  *   1. `visibilitychange → visible` (catches PWA wake / tab switch)
  *   2. `pageshow` with `e.persisted` (catches iOS Safari bfcache restore)
- *   3. A self-rearming midnight `setTimeout` (catches tabs that stay
+ *   3. Capacitor's `App` `resume`, NATIVE ONLY (#95 R4.24). Whether the iOS and Android
+ *      WebViews fire `visibilitychange` on a resume is unverified on devices (plan spike S2),
+ *      and the entitlement re-ask and every foreground refresh key on `lastVisibleAt`, so the
+ *      resume is heard here, in the single sink, rather than by a second listener elsewhere.
+ *      A platform that fires BOTH counts the return once: a resume and a visibility event
+ *      within `WAKE_DEDUPE_MS` of each other (either order) bump `lastVisibleAt` once.
+ *   4. A self-rearming midnight `setTimeout` (catches tabs that stay
  *      visible across midnight)
  *
  * The midnight delay is always recomputed from a fresh
@@ -54,24 +63,66 @@ function rearmMidnightTimer(): void {
   }, delay);
 }
 
+/** A native `resume` and a browser visibility event this close together are one return. */
+export const WAKE_DEDUPE_MS = 2_000;
+type WakeSource = 'visibility' | 'pageshow' | 'resume';
+/** The last return to the foreground recorded, for the resume/visibility dedupe. */
+let lastWake: { source: WakeSource; at: number } | null = null;
+
+/**
+ * The app is in the foreground again. Every source sets `isVisible`; `lastVisibleAt` (which
+ * every foreground refresh watches) is bumped once per return. Only a resume paired with a
+ * browser event is collapsed: two browser events keep their existing behaviour.
+ */
+function markVisible(source: WakeSource): void {
+  const at = Date.now();
+  isVisible.value = true;
+  const previous = lastWake;
+  lastWake = { source, at };
+  const sameReturn =
+    previous !== null &&
+    (previous.source === 'resume') !== (source === 'resume') &&
+    at - previous.at < WAKE_DEDUPE_MS;
+  if (sameReturn) return;
+  lastVisibleAt.value = at;
+  update();
+  rearmMidnightTimer();
+}
+
 function onVisibilityChange(): void {
   const visible = document.visibilityState === 'visible';
-  isVisible.value = visible;
   if (visible) {
-    lastVisibleAt.value = Date.now();
-    update();
-    rearmMidnightTimer();
+    markVisible('visibility');
   } else {
+    isVisible.value = false;
     lastHiddenAt.value = Date.now();
   }
 }
 
 function onPageShow(e: PageTransitionEvent): void {
   if (!e.persisted) return;
-  isVisible.value = true;
-  lastVisibleAt.value = Date.now();
-  update();
-  rearmMidnightTimer();
+  markVisible('pageshow');
+}
+
+/** Native only: hear Capacitor's `resume` (see the header, item 3). Never throws. */
+function listenForNativeResume(): void {
+  const failed = (err: unknown): void => {
+    logEvent({
+      level: 'warn',
+      surface: 'app-visibility',
+      message: 'could not listen for the native resume event',
+      context: { action: 'resume_listener_failed' },
+      error: err,
+    });
+  };
+  try {
+    if (!isNative()) return;
+    // `addListener` resolves a handle; the sink lives for the app's lifetime, so it is kept.
+    void CapacitorApp.addListener('resume', () => markVisible('resume')).catch(failed);
+  } catch (err) {
+    // A broken native bridge must not take the visibility sink (and every poller) down with it.
+    failed(err);
+  }
 }
 
 function init(): void {
@@ -79,6 +130,7 @@ function init(): void {
   initialized = true;
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('pageshow', onPageShow);
+  listenForNativeResume();
   rearmMidnightTimer();
 }
 

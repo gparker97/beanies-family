@@ -25,6 +25,26 @@ describe('failureBackoff', () => {
     expect(b.fail(11_000)).toBe(true); // a later failure is a new episode
   });
 
+  it('delayMs is the wait a timer should arm: 0 when ready, then the ladder, capped', () => {
+    // The photo queue's ladder (#95 R5.27): 5 s doubling to 5 min.
+    const b = failureBackoff({ baseMs: 5_000, maxMs: 300_000 });
+    expect(b.delayMs(0)).toBe(0);
+    const delays: number[] = [];
+    let t = 0;
+    for (let i = 0; i < 9; i++) {
+      b.fail(t);
+      delays.push(b.delayMs(t));
+      t += b.delayMs(t);
+    }
+    expect(delays).toEqual([
+      5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000, 300_000,
+    ]);
+    expect(b.delayMs(t - 1_000)).toBe(1_000); // part-way through a wait
+    expect(b.delayMs(t + 1_000)).toBe(0); // never negative
+    b.succeed();
+    expect(b.delayMs(t)).toBe(0);
+  });
+
   it('the static-load ladder is short: 15 s, doubling to 5 min', () => {
     expect(STATIC_LOAD_BACKOFF).toEqual({ baseMs: 15_000, maxMs: 300_000 });
   });

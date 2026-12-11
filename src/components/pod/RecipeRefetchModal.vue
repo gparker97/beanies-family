@@ -18,6 +18,8 @@ import { isMealSlot, SLOT_LABEL_KEYS } from '@/constants/mealSlots';
 import type { RecipeDiff, RecipeDiffField } from '@/utils/recipeDiff';
 import type { UIStringKey } from '@/services/translation/uiStrings';
 import { formatServes, parseServings } from '@/utils/recipeServings';
+import ReadOnlyCaption from '@/components/common/ReadOnlyCaption.vue';
+import { useFamilyReadOnly } from '@/composables/useFamilyReadOnly';
 
 defineProps<{
   open: boolean;
@@ -28,6 +30,8 @@ const emit = defineEmits<{ take: []; close: [] }>();
 
 const { t } = useTranslation();
 const { courseLabel } = useRecipeCourseLabel();
+/** #95 R5.31: "take" writes the recipe, so a read-only family sees it locked, with why. */
+const readOnly = useFamilyReadOnly();
 
 /** The diff's field names are exactly the form's, so its labels are reused rather than
  *  duplicated. `mealSlots` is the one that differs — the form calls it "Good for". */
@@ -142,6 +146,7 @@ function render(field: RecipeDiffField, value: unknown): string {
     </div>
 
     <template #footer>
+      <ReadOnlyCaption v-if="readOnly" class="mb-2" data-testid="refetch-read-only" />
       <div class="flex justify-end gap-2">
         <button
           type="button"
@@ -153,8 +158,9 @@ function render(field: RecipeDiffField, value: unknown): string {
         </button>
         <button
           type="button"
-          class="font-outfit from-primary-500 to-terracotta-400 rounded-2xl bg-gradient-to-r px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_12px_rgba(241,93,34,0.2)] transition-all hover:shadow-[0_6px_16px_rgba(241,93,34,0.3)]"
+          class="font-outfit from-primary-500 to-terracotta-400 rounded-2xl bg-gradient-to-r px-4 py-2 text-sm font-semibold text-white shadow-[0_4px_12px_rgba(241,93,34,0.2)] transition-all hover:shadow-[0_6px_16px_rgba(241,93,34,0.3)] disabled:cursor-not-allowed disabled:opacity-50"
           data-testid="refetch-take"
+          :disabled="readOnly"
           @click="emit('take')"
         >
           {{ t('recipes.refetch.take') }}

@@ -18,6 +18,7 @@ import { QUICK_ADD_CONTEXT_KEYS } from '@/constants/quickAddItems';
 import { PLANNER_ROUTE_NAME, WALL_ROUTE_NAME } from '@/constants/navigation';
 import { isFlagEnabled, type DevFlag } from '@/config/flags';
 import { isPlanPageReachable } from '@/services/billing/pricingGate';
+import { capturePlanLink } from '@/services/billing/planLink';
 import { tryRecoverChunkLoad } from '@/utils/hardReload';
 import { failedRequirement, routeRequirements } from '@/utils/routeAccess';
 import { logRouteAccess } from '@/composables/useRouteAccess';
@@ -42,6 +43,8 @@ declare module 'vue-router' {
     requiresFinance?: boolean;
     /** Who Owns What: hidden from a child unless a grown-up turned it on (or a pet). */
     requiresWhoOwnsWhat?: boolean;
+    /** The Plan page: only an adult (owner or adult member) may buy, switch or cancel a plan. */
+    requiresAdult?: boolean;
     /** Gate the route behind a dev feature flag — redirected to /nook when off. */
     requiresFlag?: DevFlag;
     /**
@@ -356,6 +359,7 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'plan.title',
       requiresAuth: true,
       requiresFlag: 'pricing',
+      requiresAdult: true,
       hideQuickAdd: true,
       webOnly: true,
     },
@@ -451,10 +455,27 @@ const routes: RouteRecordRaw[] = [
   },
 ];
 
+// ⚠️ BEFORE `createWebHistory`, which snapshots `window.location` (fragment included) and writes
+// that snapshot back on its first navigation; a signed-out visit's `?next=` would then carry it
+// into a query string. A plan link (#95 WP2) carries a plan token in its fragment: taken off the
+// address bar here, it reaches no history entry, no route and no redirect. Synchronous, never
+// throws, and a no-op on every other URL.
+capturePlanLink();
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
   // No `scrollBehavior`: the window never scrolls; `<main>` is restored by useMainScrollRestoration.
+});
+
+// The FIRST guard: a plan link opened in a tab already on the Plan page changes only the fragment
+// (a same-document navigation the capture above never sees). Held and taken off the address bar
+// the same way, then dropped from the route by a replace, so no guard below (the auth guard's
+// `?next=`, the critical-write block) ever sees the token. The Plan page lands it
+// (`planLinksReceived`). A no-op on every route without a plan link fragment.
+router.beforeEach((to) => {
+  if (!to.hash || !capturePlanLink({ path: to.path, hash: to.hash })) return;
+  return { path: to.path, query: to.query, replace: true };
 });
 
 // Already-authenticated guard: redirect away from pre-auth landing pages
@@ -483,8 +504,10 @@ const ALREADY_AUTH_REDIRECT_FROM = new Set(['/welcome', '/login']);
  * Paired with `App.vue:beforeunload`, which returns truthy in the same
  * state so the native browser confirm fires for close-tab.
  *
- * Lives above every other guard because none of the others matter while a
- * critical write is in flight — block first, ask questions later.
+ * Lives above every other guard but the plan link capture, because none of the
+ * others matter while a critical write is in flight: block first, ask
+ * questions later. (The capture comes first so a blocked navigation cannot
+ * leave a plan token on the address bar.)
  */
 router.beforeEach(() => {
   const syncStore = useSyncStore();

@@ -8,6 +8,7 @@
  * API-Gateway route throttle has been returning a bare 429 with no `code` since #133, and it
  * has been paging that channel whenever two families extracted at once.
  */
+import { formatUiTime } from '@/utils/uiLocale';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import type { ExtractionErrorCode } from '@/services/ai/types';
@@ -17,6 +18,7 @@ vi.mock('../useToast', () => ({ useToast: () => ({ showToast }) }));
 // The key, except the two quota templates, whose placeholders are what the tests check.
 vi.mock('../useTranslation', () => ({
   useTranslation: () => ({
+    currentLanguage: { value: 'en' },
     t: (k: string) =>
       k === 'ai.allowance.day' || k === 'ai.allowance.month' ? `${k} {limit}|{time}|{date}` : k,
   }),
@@ -49,15 +51,40 @@ beforeEach(() => {
 const optionsOf = () => showToast.mock.calls[0]?.[3];
 
 describe('useExtractionErrorToast', () => {
+  describe('reportPreflightRefusal (#95 WP3): refused before anything was sent', () => {
+    const RESETS = '2026-10-01T00:00:00.000Z';
+
+    it('no beans: the same quota prompt, from the pre-flight numbers, leaving any 402 untouched', () => {
+      h.refusal = { used: 3, limit: 3, period: 'day', resetsAt: RESETS };
+      useExtractionErrorToast().reportPreflightRefusal({
+        reason: 'no_beans',
+        usage: { used: 5, limit: 5, period: 'day', resetsAt: RESETS, tier: 'trial' },
+      });
+      expect(showToast).toHaveBeenCalledTimes(1);
+      const [type, title, message] = showToast.mock.calls[0]!;
+      expect(type).toBe('info');
+      expect(title).toBe('ai.allowance.title');
+      expect((message as string).startsWith('ai.allowance.day 5|')).toBe(true);
+      // The provider's own last refusal is not consumed by a pre-flight prompt.
+      expect(h.refusal).not.toBeNull();
+      expect(h.logEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('too long: one info toast naming the pages and the trial limit, no error surface', () => {
+      useExtractionErrorToast().reportPreflightRefusal({ reason: 'too_long', pages: 9, limit: 5 });
+      expect(showToast).toHaveBeenCalledTimes(1);
+      const [type, title, message, options] = showToast.mock.calls[0]!;
+      expect(type).toBe('info');
+      expect(title).toBe('ai.statementTooLong.title');
+      expect(message).toBe('ai.statementTooLong.message');
+      expect(options?.surface).toBeUndefined();
+    });
+  });
+
   describe('allowance_exceeded (#95): the quota prompt', () => {
     // 2026-10-01T00:00Z is the next UTC midnight; the copy must show it in LOCAL time.
     const RESETS = '2026-10-01T00:00:00.000Z';
-    const localTime = () => {
-      const d = new Date(RESETS);
-      const hh = d.getHours() % 12 || 12;
-      const mm = d.getMinutes();
-      return `${hh}${mm ? `:${String(mm).padStart(2, '0')}` : ''}${d.getHours() < 12 ? 'am' : 'pm'}`;
-    };
+    const localTime = () => formatUiTime(new Date(RESETS).getTime(), 'en');
 
     it('is an INFO toast with its own title and NO error surface', () => {
       h.refusal = { used: 1, limit: 1, period: 'day', resetsAt: RESETS, tier: 'trial' };

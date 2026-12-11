@@ -7,7 +7,11 @@
  * Web only: native carries no purchase or management affordance (Apple 3.1.3(f)). The portal
  * needs the family's plan token; a paying family whose token is missing from the doc
  * (`plan_token_missing`) or does not match gets a calm "we've been told" and the event pages
- * (critical) with the recovery, which is refund + subscribe again. No paste, no reissue.
+ * (critical) with the recovery: the app restores a lost token by itself when a device kept it
+ * (`planTokenRecovery`). A token the server refused (`bad_token`) swaps Manage Plan for the
+ * reconnect line for the rest of the session (`markPlanTokenRefused`), unless a newer token syncs
+ * into the file first. When nothing on any device can restore it, ops issues a new token and emails
+ * the paying owner a plan link (`billing-cohort.mjs --issue-token`).
  *
  * The portal opens in a NEW TAB (greg, 2026-10-01): the app keeps its state (no cold start, no
  * PIN lock on the way back) and a receipt is a glance-and-close. The URL only exists after an
@@ -27,6 +31,7 @@ import { useEntitlementStore } from '@/stores/entitlementStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useFamilyContextStore } from '@/stores/familyContextStore';
 import { isNative } from '@/services/sync/capabilities';
+import { usePlanAccess } from '@/composables/usePlanAccess';
 import { createPortalSession, BillingApiError } from '@/services/billing/billingApi';
 import { logEvent } from '@/services/telemetry';
 import { reportError } from '@/utils/errorReporter';
@@ -58,12 +63,14 @@ function armRefreshOnReturn(): void {
       context: { action: 'portal_return_refresh' },
     });
     // The first ask races Stripe's webhook (a family switching straight back from the portal
-    // beats `customer.subscription.updated` by a second or two), so ask again shortly after,
-    // twice, past the five-minute floor each time. The row converges; the card follows.
+    // beats `customer.subscription.updated` by a second or two), so check again shortly after,
+    // twice. The follow-ups are `recheck`: billing syncs the row from Stripe before the forced
+    // registry ask, so a lost webhook is repaired by the return itself. (6 s and 25 s sit either
+    // side of the billing route's 15-second per-family throttle, so both syncs run.)
     const store = useEntitlementStore();
     void store.refresh({ force: true });
     for (const delayMs of PORTAL_RETURN_RECHECKS_MS) {
-      setTimeout(() => void store.refresh({ force: true }), delayMs);
+      setTimeout(() => void store.recheck(), delayMs);
     }
   };
   document.addEventListener('visibilitychange', onReturn);
@@ -78,9 +85,14 @@ export function usePlanPortal() {
   const native = isNative();
   const opening = ref(false);
 
-  /** Manage / Receipts are offered on the web, on an active plan, never while stale. */
+  /** Manage / Receipts are offered to adults on the web, on an active plan, never while stale. */
+  const { canSeePlan } = usePlanAccess();
   const showManage = computed(
-    () => !native && entitlementStore.state === 'active' && !entitlementStore.isStale
+    () =>
+      !native &&
+      canSeePlan.value &&
+      entitlementStore.state === 'active' &&
+      !entitlementStore.isStale
   );
   const hasToken = computed(() => Boolean(settingsStore.settings.planToken));
 
@@ -91,10 +103,10 @@ export function usePlanPortal() {
     if (!familyId) return;
     if (!planToken) {
       // A paying family with no token in its doc: never the family's problem to fix (there is
-      // deliberately no paste or reissue). Page with the recovery, show the calm message.
+      // nothing to type in). Page with the recovery, show the calm message.
       reportError({
         surface: BILLING_UI_SURFACE,
-        message: `[billing] a paying family's doc holds no plan token, so the portal cannot open. Recovery is the one path that mints tokens: refund the current period in the Stripe Dashboard and ask the family to choose the plan again; the claim writes a fresh token. There is deliberately no token paste or reissue.`,
+        message: `[billing] a paying family's doc holds no plan token, so the portal cannot open. The app restores it by itself when a device kept it (planTokenRecovery); if it cannot, issue a new token and email the paying owner the link it prints: node scripts/billing-cohort.mjs --issue-token <familyId> --apply`,
         severity: 'critical',
         context: { action: 'portal_failed', error_code: 'token_missing' },
       });
@@ -138,13 +150,16 @@ export function usePlanPortal() {
       const code = err instanceof BillingApiError ? err.code : 'unknown';
       const httpStatus = err instanceof BillingApiError ? err.httpStatus : 0;
       // A token that does not match the row is never something a family can fix: it arises
-      // only from a reissue or a settings overwrite. So it PAGES (critical) with the
+      // from a claim whose answer was lost, a token ops reissued, or a settings overwrite. The
+      // plan card shows the reconnect line for the rest of the session instead of this button
+      // (unless a newer token syncs into the file). It still PAGES (critical) with the
       // remediation, and the family gets a calm "we've been told", not instructions.
       const badToken = code === 'bad_token';
+      if (badToken) entitlementStore.markPlanTokenRefused(familyId, planToken, 'portal');
       reportError({
         surface: BILLING_UI_SURFACE,
         message: badToken
-          ? `[billing] a paying family's plan token does not match its billing row. Recovery is the one path that mints tokens: refund the current period in the Stripe Dashboard and ask the family to choose the plan again; the claim writes a fresh token. There is deliberately no token paste or reissue.`
+          ? `[billing] a paying family's plan token does not match its billing row (a stale token in the family file, unless this device's file is only behind a newer token another device wrote). If no device holds the current token, issue a new one and email the paying owner the link it prints: node scripts/billing-cohort.mjs --issue-token <familyId> --apply (opening the link stores it in the family file).`
           : `[billing] the Customer Portal could not be opened (${code}).`,
         error: err,
         severity: badToken ? 'critical' : 'error',

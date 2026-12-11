@@ -47,7 +47,7 @@ vi.mock('@/services/analytics/plausible', () => ({ track: vi.fn() }));
 // here, so `recoveryNeeded` is false and the gate collapses to this mock. Without it nothing under
 // test renders at all.
 vi.mock('@/composables/usePermissions', () => ({
-  usePermissions: () => ({ canManagePod: ref(true), isOwner: ref(true) }),
+  usePermissions: () => ({ canManagePod: ref(true), isOwner: ref(true), isAdult: ref(true) }),
 }));
 // The Calendars card's summary reads the Google stores, which need a loaded doc.
 vi.mock('@/composables/useCalendarsCardSummary', () => ({

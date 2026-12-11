@@ -18,6 +18,7 @@ import ReauthChallenge from '@/components/auth/ReauthChallenge.vue';
 import { useFamilyStore } from '@/stores/familyStore';
 import { useTranslation } from '@/composables/useTranslation';
 import { showToast } from '@/composables/useToast';
+import { readWriteGate } from '@/services/automerge/worker/writeGate';
 
 /** The wall aside, a phone or tablet gets the on-screen pad rather than the OS keyboard. */
 const isTouchPrimary = useIsTouchPrimary();
@@ -129,12 +130,16 @@ async function executeTransfer() {
       });
       emit('close');
     } else {
+      // Read-only (#95 R5.29): ownership transfer stays refused, and the gate has already shown
+      // its one message. A second "transfer failed" toast would contradict it.
+      if (readWriteGate()?.block) return;
       // familyStore already reportError'd the reason; surface inline failure.
       showToast('error', t('transferOwnership.failed'), undefined, {
         surface: 'transferOwnership',
       });
     }
   } catch (e) {
+    if (readWriteGate()?.block) return;
     // wrapAsync inside transferOwnership catches store-level throws,
     // so reaching here means an unexpected exception bubbled up. Report.
     showToast('error', t('transferOwnership.failed'), undefined, {

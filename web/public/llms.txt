@@ -9,7 +9,7 @@
 - [help center](https://beanies.family/help): articles across 5 categories: getting started, features, security, how it works, what's new
 - [about greg](https://beanies.family/about/greg): founder bio
 - [switching to beanies.family](https://beanies.family/from): hub for people moving from another family organizer
-- [pricing](https://beanies.family/pricing): 90-day free trial of the whole app, then a yearly or monthly plan; free if you host it yourself
+- [pricing](https://beanies.family/pricing): 90-day free trial of the whole app (read-only after that until a plan is chosen; nothing is charged unless you start a plan), then beanies basic by the year or the magic beans plan by the year or month; one magic bean reads one document; free if you host it yourself
 - [guides](https://beanies.family/guides): evergreen guides on family organization and family finance
 
 ## switching from another app

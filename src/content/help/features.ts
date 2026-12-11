@@ -4622,7 +4622,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
       'What the 90-day trial includes, what changes when it ends, how to choose a plan from the website, and what happens to your family’s data if you stop paying (nothing).',
     icon: '\u{1F331}',
     readTime: 5,
-    updatedDate: '2026-11-11',
+    updatedDate: '2026-12-11',
     sections: [
       {
         type: 'paragraph',
@@ -4638,12 +4638,12 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
       {
         type: 'paragraph',
         content:
-          'Every family gets <strong>90 days with everything included</strong>: every feature, every member, every device, and one magic bean a day for reading paperwork. Nothing is charged during the trial, and no card is asked for. In <strong>Settings → Your beanies Plan</strong> you can see which day of the trial you are on and the date it ends.',
+          'Every family gets <strong>90 days with everything included</strong>: every feature, every member, every device, and one magic bean a day for reading paperwork. Nothing is charged during the trial, and no card is asked for. In <strong>Settings → Your beanies Plan</strong> you can see which day of the trial you are on and the exact date and time it ends, in your own time zone.',
       },
       {
         type: 'paragraph',
         content:
-          'If you choose a plan during the trial, billing begins that day. If you wait, nothing is charged until you decide.',
+          'If you choose a plan during the trial, billing begins that day. If you do nothing, <strong>nothing is charged</strong>: when the trial ends, beanies.family becomes read-only until a plan is chosen.',
       },
       {
         type: 'heading',
@@ -4661,6 +4661,8 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
         content: 'Always works, plan or no plan:',
         items: [
           'Signing in, on every device',
+          'Removing a family member (taking away someone’s access is always allowed)',
+          'Choosing a plan (a grown-up in the family can do this from the website)',
           'Reading everything your family has added',
           '<strong>Export My Data</strong> (your whole family file, encrypted, from the band or from Settings)',
           'Changing the look of the app: theme, language, text size',
@@ -4691,7 +4693,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
       {
         type: 'paragraph',
         content:
-          'Magic beans are counted per family, not per person, and reset on a UTC day; the app shows the reset in your local time. If you use your <strong>own AI key</strong> (Settings → AI) there is no limit at all, on any plan, because the reading happens with your key rather than ours.',
+          'Magic beans are counted per family, not per person. <strong>One magic bean reads one document</strong>, however many pages it has: a bank statement can be up to 5 pages on the trial and up to 12 pages on a paid plan. If a statement is longer than your limit, beanies.family tells you before it reads anything, so no bean is spent. The trial and the magic beans plan reset every day, and beanies basic resets once a month; the app shows the exact reset time in your local time. If you use your <strong>own AI key</strong> (Settings → AI) there is no limit at all, on any plan, because the reading happens with your key rather than ours.',
       },
       {
         type: 'heading',
@@ -4703,7 +4705,7 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
         type: 'steps',
         content: '',
         items: [
-          'Open <strong>app.beanies.family</strong> in a web browser and sign in.',
+          'Open <strong>app.beanies.family</strong> in a web browser and sign in as a grown-up. Only adults in the family can choose or manage a plan; children do not see the plan page, and in read-only they are asked to get a grown-up.',
           'Go to <strong>Settings → Your beanies Plan</strong> and tap <strong>See Plans</strong>.',
           'Pick your currency, then a plan. On the magic beans plan you can also pick <strong>Yearly</strong> or <strong>Monthly</strong>.',
           'Pay in the box on the same page. It is Stripe’s secure checkout; beanies.family never sees your card.',
@@ -4737,6 +4739,22 @@ export const FEATURES_ARTICLES: HelpArticle[] = [
         type: 'paragraph',
         content:
           'If a payment fails, Stripe emails you and retries for a while before the plan ends. During those retries everything stays included; the card says <strong>Payment Issue</strong> and offers <strong>Update Card</strong>.',
+      },
+      {
+        type: 'heading',
+        content: 'Troubleshooting',
+        level: 2,
+        id: 'plan-troubleshooting',
+      },
+      {
+        type: 'paragraph',
+        content:
+          '<strong>I paid on another device and this one still says read-only.</strong> Tap <strong>Check Again</strong> in the read-only band. It asks beanies.family for your latest plan straight away. Opening the app again also checks within a minute. If it still says read-only after a few minutes, send us feedback from Settings and we will sort it out.',
+      },
+      {
+        type: 'paragraph',
+        content:
+          '<strong>My plan is active but Manage Plan is missing.</strong> Your plan is fine; this device just needs to reconnect to it. Settings → Your beanies Plan shows a line saying so. It usually fixes itself after a short while online. If the line stays, send us feedback from Settings and we will reconnect it for you. You will not be charged again.',
       },
       {
         type: 'infoBox',

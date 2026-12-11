@@ -183,6 +183,13 @@ export interface ResultEnvelope {
    * answer.
    */
   sourceFile: File | null;
+  /**
+   * The read document's fingerprint (`documentId`, #95 WP3), when the read named it: an unhinted
+   * read of a PDF, photos or text. A "not right? → Transactions" correction reads the statement
+   * under this same id, so the pass the first read opened covers its pages instead of a second
+   * bean.
+   */
+  docId?: string;
   /** Page 1's client-compressed blob, reused as the thumbnail (no second compression pass). */
   compressedBlob?: Blob;
   /** True when the page cap bit — more pages/files were supplied than were read. */

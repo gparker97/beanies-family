@@ -126,6 +126,7 @@ function handleClose() {
     :open="props.open"
     :title="fillTemplate(t('family.resetPin.modalTitle'), { name: memberName })"
     icon="🔢"
+    works-when-read-only
     :save-label="t('family.resetPin.submit')"
     :save-disabled="!canSubmit"
     :is-submitting="isSubmitting"

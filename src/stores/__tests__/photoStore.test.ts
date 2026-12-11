@@ -127,6 +127,16 @@ vi.mock('@/services/appUpdate/updateFloorStore', () => ({
   floorVerdict: () => floorGate.verdict,
 }));
 
+// `activate` watches the family turning writable again (#95 R5.27); the verdict is driven here.
+const entitlement = vi.hoisted(() => ({ state: null as { isReadOnly: boolean } | null }));
+vi.mock('@/stores/entitlementStore', async () => {
+  const { reactive } = await import('vue');
+  entitlement.state = reactive({ isReadOnly: false });
+  return { useEntitlementStore: () => entitlement.state };
+});
+const toastMocks = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('@/composables/useToast', () => ({ showToast: toastMocks.showToast }));
+
 const familyCtx = vi.hoisted(() => ({ activeFamilyId: 'fam-photostore-test' }));
 vi.mock('@/stores/familyContextStore', () => ({
   useFamilyContextStore: () => familyCtx,
@@ -134,7 +144,9 @@ vi.mock('@/stores/familyContextStore', () => ({
 
 // --- Imports (after mocks are set up) --------------------------------
 
+import { nextTick, reactive } from 'vue';
 import { usePhotoStore, __internals as storeInternals } from '../photoStore';
+import { ReadOnlyError, setWriteGate } from '@/services/automerge/worker/writeGate';
 import { AttachmentRejectedError } from '@/utils/attachmentFilePolicy';
 import {
   __internals as queueInternals,
@@ -217,7 +229,10 @@ describe('photoStore', () => {
   const FAMILY_ID = 'fam-photostore-test';
 
   beforeEach(async () => {
-    setActivePinia(createPinia());
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    // The entitlement store exists, as `App.vue` creates it at boot (see useFamilyReadOnly).
+    pinia.state.value.entitlement = {};
     await installInlineBackend();
     setOnlineStatus(true);
     familyCtx.activeFamilyId = 'fam-photostore-test';
@@ -235,6 +250,9 @@ describe('photoStore', () => {
     driveMocks.listFilesInFolder.mockReset().mockResolvedValue([]);
     telemetryMocks.logEvent.mockClear();
     telemetryMocks.reportError.mockClear();
+    toastMocks.showToast.mockClear();
+    // A fresh verdict per test: an earlier test's store (never disposed) must not hear this one.
+    entitlement.state = reactive({ isReadOnly: false });
 
     // Photo collections are now statically registered in worker/photoOps.ts
     // (no per-test clear needed). [ADR-032 consolidated test pass pending]
@@ -1087,6 +1105,83 @@ describe('photoStore', () => {
       const record = projection.getById('photos', photoId)!;
       expect(record.driveFileId).toBe('drive-replacement');
       expect(record.retiredDriveFileIds).toEqual([]);
+    });
+  });
+
+  describe('read-only (#95 R5.27)', () => {
+    const queued = (photoId: string) => ({
+      photoId,
+      entityCollection: 'activities',
+      entityId: 'act-ro',
+      blob: new Blob([new Uint8Array([1])]),
+      filename: `beanies-photo-${photoId}.jpg`,
+      mime: 'image/jpeg',
+      width: 1,
+      height: 1,
+      sizeBytes: 1,
+    });
+
+    beforeEach(async () => {
+      storeInternals.registerPhotoCollection('activities');
+      await ensureEntity('activities', 'act-ro');
+    });
+
+    it('addPhoto refuses before any Drive call or queueing, with the one read-only toast', async () => {
+      setWriteGate(() => ({ block: true, wouldBlock: true }));
+      const store = usePhotoStore();
+      await expect(store.addPhoto(makeFile(), 'activities', 'act-ro')).rejects.toBeInstanceOf(
+        ReadOnlyError
+      );
+      expect(driveMocks.createFile).not.toHaveBeenCalled();
+      expect(driveMocks.findOrCreateFolder).not.toHaveBeenCalled();
+      await store.refreshPending();
+      expect(store.pendingUploadsFor('activities', 'act-ro')).toHaveLength(0);
+      expect(toastMocks.showToast).toHaveBeenCalledTimes(1);
+      expect(eventsFor('read-only-gate', 'blocked')).toEqual([
+        { action: 'blocked', kind: 'photo-upload' },
+      ]);
+    });
+
+    it('a queued upload that raced the flip is refused quietly before Drive, and stays queued', async () => {
+      // Writable when the drain starts, read-only by the time the entry is finalized.
+      let checks = 0;
+      setWriteGate(() => {
+        checks += 1;
+        const block = checks > 1;
+        return { block, wouldBlock: block };
+      });
+      const store = usePhotoStore();
+      await enqueueUpload(queued('photo-raced'));
+
+      await flushQueue();
+
+      expect(driveMocks.createFile).not.toHaveBeenCalled();
+      expect(toastMocks.showToast).not.toHaveBeenCalled();
+      expect(eventsFor('read-only-gate', 'blocked')).toEqual([
+        { action: 'blocked', kind: 'photo-upload' },
+      ]);
+      await store.refreshPending();
+      expect(store.pendingUploadsFor('activities', 'act-ro')).toHaveLength(1);
+      // Not a failure: the drain stops, and no retry is armed.
+      expect(eventsFor('photo-upload-flush', 'drain-stopped-read-only')).toHaveLength(1);
+      expect(eventsFor('photo-upload-flush', 'retry-scheduled')).toHaveLength(0);
+    });
+
+    it('the queue drains on its own when the family becomes writable again', async () => {
+      let blocked = true;
+      setWriteGate(() => ({ block: blocked, wouldBlock: blocked }));
+      entitlement.state!.isReadOnly = true;
+      await nextTick();
+      await enqueueUpload(queued('photo-waiting'));
+      await flushQueue();
+      expect(driveMocks.createFile).not.toHaveBeenCalled();
+
+      blocked = false;
+      entitlement.state!.isReadOnly = false;
+      await nextTick();
+
+      await vi.waitFor(() => expect(driveMocks.createFile).toHaveBeenCalledTimes(1));
+      expect(eventsFor('photo-upload-flush', 'resume-writable')).toHaveLength(1);
     });
   });
 

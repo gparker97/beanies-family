@@ -151,6 +151,7 @@ async function handleSubmit(): Promise<void> {
     :title="t('reviewDemo.modalTitle')"
     icon="🫘"
     size="narrow"
+    works-when-read-only
     :save-label="t('reviewDemo.unlock')"
     :submitting-label="t('reviewDemo.unlocking')"
     :is-submitting="isSubmitting"

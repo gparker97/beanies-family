@@ -133,12 +133,14 @@ function getCategoryBarClass(status: string): string {
 
 // ── Actions ──
 
+// Close and play the sound only on a real save (#95 R5.31): a refused write (read-only, or a
+// store failure that has already toasted) keeps the modal open and plays nothing.
 async function handleSaveBudget(data: CreateBudgetInput | { id: string; data: UpdateBudgetInput }) {
-  if ('id' in data) {
-    await budgetStore.updateBudget(data.id, data.data);
-  } else {
-    await budgetStore.createBudget(data);
-  }
+  const saved =
+    'id' in data
+      ? await budgetStore.updateBudget(data.id, data.data)
+      : await budgetStore.createBudget(data);
+  if (!saved) return;
   showSettingsModal.value = false;
   playWhoosh();
 }
@@ -156,7 +158,7 @@ async function handleDeleteBudget(id: string) {
 }
 
 async function handleQuickAdd(data: CreateTransactionInput) {
-  await transactionsStore.createTransaction(data);
+  if (!(await transactionsStore.createTransaction(data))) return;
   showQuickAddModal.value = false;
   playWhoosh();
 }

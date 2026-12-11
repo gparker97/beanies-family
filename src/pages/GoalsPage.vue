@@ -297,13 +297,14 @@ function closeContributionModal() {
 }
 
 async function handleGoalSave(data: CreateGoalInput | { id: string; data: UpdateGoalInput }) {
+  // Close only on a real save (#95 R5.31): a refused write keeps the modal and what was typed.
   if ('id' in data) {
     // Route through useContributeToGoal so currentAmount edits emit a
     // manual-contribution audit entry via the store-level invariant.
-    await saveWithContribution(data.id, data.data);
+    if (!(await saveWithContribution(data.id, data.data)).success) return;
     closeEditModal();
   } else {
-    await goalsStore.createGoal(data);
+    if (!(await goalsStore.createGoal(data))) return;
     showAddModal.value = false;
   }
 }

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatUiDate, formatUiTime, uiLocale } from '../uiLocale';
+import {
+  formatUiDate,
+  formatUiDateTime,
+  formatUiInstantDate,
+  formatUiTime,
+  uiLocale,
+} from '../uiLocale';
 
 describe('uiLocale', () => {
   it('maps the UI language to a BCP-47 locale, American English by default', () => {
@@ -33,5 +39,26 @@ describe('formatUiTime', () => {
   it('formats a time in Chinese', () => {
     expect(formatUiTime(at1810, 'zh')).toBe('18:10');
     expect(formatUiTime(at0405, 'zh')).toBe('4:05');
+  });
+});
+
+describe('formatUiDateTime / formatUiInstantDate', () => {
+  const iso = new Date(2027, 0, 16, 9, 19).toISOString();
+  const norm = (s: string | null) => s?.replace(/\s/g, ' ');
+
+  it('English: American medium date plus short time', () => {
+    expect(norm(formatUiDateTime(iso, 'en'))).toBe('Jan 16, 2027, 9:19 AM');
+    expect(formatUiInstantDate(iso, 'en')).toBe('Jan 16, 2027');
+  });
+
+  it('Chinese: Chinese date and time, no English month', () => {
+    expect(formatUiDateTime(iso, 'zh')).toMatch(/2027/);
+    expect(formatUiDateTime(iso, 'zh')).not.toMatch(/Jan/);
+    expect(formatUiInstantDate(iso, 'zh')).toMatch(/1月/);
+  });
+
+  it('an unparseable instant is null, never "Invalid Date"', () => {
+    expect(formatUiDateTime('nope', 'en')).toBeNull();
+    expect(formatUiInstantDate('nope', 'zh')).toBeNull();
   });
 });

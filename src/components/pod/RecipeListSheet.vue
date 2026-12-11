@@ -199,6 +199,7 @@ async function onSave(): Promise<void> {
     icon-bg="var(--tint-orange-8)"
     size="narrow"
     :layer="layer"
+    :works-when-read-only="mode === 'review'"
     :save-label="saveLabel"
     :save-disabled="saveDisabled"
     :is-submitting="isSubmitting"
