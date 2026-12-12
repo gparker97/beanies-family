@@ -2885,19 +2885,21 @@ const STRING_DEFS = {
     en: 'Download your data as an encrypted .beanpod file (password-protected)',
     beanie: 'download your data as an encrypted .beanpod file (password-protected)',
   },
-  'settings.clearAllData': { en: 'Clear All Data', beanie: 'clear all data' },
+  'settings.clearAllData': { en: 'Clear This Device', beanie: 'clear this device' },
   'settings.clearAllDataDescription': {
-    en: 'Permanently delete all your data',
-    beanie: 'permanently delete all your data from this device',
+    en: 'Remove beanies.family data from this device only. Your family data file and other devices are not affected.',
+    beanie:
+      'remove beanies.family data from this device only. your family data file and other devices are not affected.',
   },
   'settings.clearData': { en: 'Clear Data', beanie: 'clear data' },
   'settings.clearDataConfirmation': {
-    en: 'Are you sure you want to delete all your data? This action cannot be undone.',
-    beanie: 'this will delete all your data. are you really sure? this cannot be undone.',
+    en: 'Remove all beanies.family data from this device? Your family data file stays safe, and you can sign in again any time.',
+    beanie:
+      'remove all beanies.family data from this device? your family data file stays safe, and you can sign in again any time.',
   },
   'settings.yesDeleteEverything': {
-    en: 'Yes, Delete Everything',
-    beanie: 'yes, delete everything',
+    en: 'Yes, Clear This Device',
+    beanie: 'yes, clear this device',
   },
   'settings.reconnectDrive': { en: 'Reconnect', beanie: 'reconnect' },
   'settings.forceSave': { en: 'Force Save', beanie: 'force save' },

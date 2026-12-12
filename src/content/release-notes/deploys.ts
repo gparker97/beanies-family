@@ -17,6 +17,16 @@ import type { ReleaseNote } from './index';
 
 export const DEPLOY_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.12',
+    date: '2026-12-12',
+    month: '12 december 2026',
+    summary: {
+      en: 'Clearer plan and magic beans details, plus tidy-ups for a few rare saving edge cases.',
+      beanie:
+        'clearer plan and magic beans details, plus tidy-ups for a few rare saving edge cases.',
+    },
+  },
+  {
     version: '2026.12.10',
     date: '2026-12-10',
     month: '10 december 2026',

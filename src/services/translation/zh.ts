@@ -1544,11 +1544,13 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'settings.dataManagement': '数据管理',
   'settings.exportData': '导出加密备份',
   'settings.exportDataDescription': '将数据下载为加密的 .beanpod 文件（受密码保护）',
-  'settings.clearAllData': '清除所有数据',
-  'settings.clearAllDataDescription': '永久删除你的所有数据',
+  'settings.clearAllData': '清除此设备',
+  'settings.clearAllDataDescription':
+    '仅移除此设备上的 beanies.family 数据。你的家庭数据文件和其他设备不受影响。',
   'settings.clearData': '清除数据',
-  'settings.clearDataConfirmation': '确定要删除你的所有数据吗？此操作无法撤销。',
-  'settings.yesDeleteEverything': '是的，全部删除',
+  'settings.clearDataConfirmation':
+    '要移除此设备上的所有 beanies.family 数据吗？你的家庭数据文件安然无恙，随时可以重新登录。',
+  'settings.yesDeleteEverything': '是的，清除此设备',
   'settings.reconnectDrive': '重新连接',
   'settings.forceSave': '强制保存',
   'settings.cachePersistWarning.otherTabs':

@@ -18,6 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 ### Changed
 
 - Signing out, clearing data or removing a device's copy now checks that the family file holds everything first, and asks if it cannot tell.
+- "Clear All Data" in Settings is now "Clear This Device", and says plainly that the family data file and other devices are not affected.
+- App version is now 1.8.3.
 
 ### Fixed
 

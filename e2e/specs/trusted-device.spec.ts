@@ -224,7 +224,7 @@ test.describe('Trusted Device Password Cache', () => {
     await clearDataBtn.click();
 
     // Confirm the destructive action
-    const confirmBtn = page.getByRole('button', { name: /yes.*delete/i });
+    const confirmBtn = page.getByRole('button', { name: ui('settings.yesDeleteEverything') });
     await confirmBtn.waitFor({ state: 'visible', timeout: 3000 });
     await confirmBtn.click();
 
