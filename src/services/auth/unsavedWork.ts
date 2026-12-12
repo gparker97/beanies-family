@@ -9,18 +9,14 @@
  *
  * Two measurements, because two situations exist:
  *   - LIVE: the family's document is open in this tab. Measured the way sign-out measures
- *     it (`docPushedAgainst` against the remote baseline), plus the remote-blocked latch.
+ *     it (`driveHoldsDevice()`, stale-file protection R2.11), plus the remote-blocked latch.
  *   - AT REST: the family is not open (the picker). Nothing is left to measure, so the
  *     per-family `unpushed-at-signout` marker a previous sign-out left is the answer.
  * Both add the family's queued photo uploads. An answer this module cannot get reads as
  * at-risk (`unknown`), never as clean: the cost of a wrong "clean" is someone's work.
  */
-import {
-  docPushedAgainst,
-  getRemoteBaselineHeadsFp,
-  isRemoteBlocked,
-  type SaveOutcome,
-} from '@/services/sync/syncService';
+import { isRemoteBlocked, type SaveOutcome } from '@/services/sync/syncService';
+import { driveHoldsDevice, type HoldsReason } from '@/services/sync/staleFileRepair';
 import { countQueuedPhotoUploads, hasUnpushedAtSignOutMarker } from '@/services/indexeddb/database';
 import { logEvent } from '@/services/telemetry/logEvent';
 
@@ -58,6 +54,11 @@ export interface UnsavedWorkReport {
    * with nothing dirty still reads clean (`hasUnsavedWork` ignores it).
    */
   saveFailure: SaveProbeCause | null;
+  /**
+   * Why `driveHoldsDevice()` kept the live copy (R2.11), when it did: the confirm names it.
+   * Absent for a family at rest and when Drive holds everything.
+   */
+  keepReason?: HoldsReason;
 }
 
 export const NOTHING_UNSAVED: Readonly<UnsavedWorkReport> = Object.freeze({
@@ -80,6 +81,7 @@ export function combineUnsavedWork(a: UnsavedWorkReport, b: UnsavedWorkReport): 
     remoteBlocked: a.remoteBlocked || b.remoteBlocked,
     unknown: a.unknown || b.unknown,
     saveFailure: a.saveFailure ?? b.saveFailure,
+    ...((a.keepReason ?? b.keepReason) ? { keepReason: a.keepReason ?? b.keepReason } : {}),
   };
 }
 
@@ -100,27 +102,16 @@ async function photoCount(familyId: string): Promise<{ count: number; unknown: b
 
 /** The family open in this tab. Call AFTER any save attempt, so the answer is post-save. */
 export async function measureLiveFamily(familyId: string | null): Promise<UnsavedWorkReport> {
-  let unsavedFamilies = 0;
-  let unknown = false;
-  try {
-    if ((await docPushedAgainst(getRemoteBaselineHeadsFp())) === 'dirty') unsavedFamilies = 1;
-  } catch (e) {
-    unknown = true;
-    logEvent({
-      level: 'warn',
-      surface: 'sign-out',
-      message: 'could not measure unpushed work before a delete',
-      error: e,
-      context: { action: 'unsaved_probe_failed', stage: 'doc' },
-    });
-  }
+  // Never throws: an answer it cannot get is a keep, with its reason (logged there).
+  const held = await driveHoldsDevice();
   const photos = familyId ? await photoCount(familyId) : { count: 0, unknown: false };
   return {
-    unsavedFamilies,
+    unsavedFamilies: held.holds ? 0 : 1,
     photoUploads: photos.count,
     remoteBlocked: isRemoteBlocked() !== null,
-    unknown: unknown || photos.unknown,
+    unknown: photos.unknown,
     saveFailure: null,
+    ...(held.holds ? {} : { keepReason: held.reason }),
   };
 }
 

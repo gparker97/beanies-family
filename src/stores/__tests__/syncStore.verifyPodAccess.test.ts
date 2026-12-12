@@ -49,6 +49,7 @@ const {
   mockSearchBeanpodFilesGlobal,
   mockTryGetSilentToken,
   mockLookupFamilyResult,
+  mockWasRefusedAsAppTooOld,
 } = vi.hoisted(() => ({
   mockSave: vi.fn(async () => true),
   mockSetProvider: vi.fn(),
@@ -69,6 +70,7 @@ const {
   mockSearchBeanpodFilesGlobal: vi.fn(async () => [] as unknown[]),
   mockTryGetSilentToken: vi.fn(async () => 'mock-token' as string | null),
   mockLookupFamilyResult: vi.fn(async () => ({ status: 'absent' }) as unknown),
+  mockWasRefusedAsAppTooOld: vi.fn(() => false),
 }));
 
 const { DriveApiErrorMock, DriveFileNotFoundErrorMock } = vi.hoisted(() => {
@@ -236,6 +238,7 @@ vi.mock('@/services/google/googleAuth', () => ({
   isUserCancellation: () => false,
   tryGetSilentToken: (...a: unknown[]) =>
     (mockTryGetSilentToken as (...x: unknown[]) => Promise<string | null>)(...a),
+  wasRefusedAsAppTooOld: () => mockWasRefusedAsAppTooOld(),
   // ⚠️ SETS `name`, exactly as the real class does. A double that omits a field
   // production guarantees is not a cheaper double, it is a wrong one — this one
   // hid nothing only while the classifier used `instanceof`.
@@ -367,6 +370,7 @@ describe('syncStore.verifyPodAccess', () => {
     featuresState.oauthProxy = true;
     mockIsTokenValid.mockReturnValue(true);
     mockTryGetSilentToken.mockResolvedValue('mock-token');
+    mockWasRefusedAsAppTooOld.mockReturnValue(false);
     mockGetFileMetadata.mockResolvedValue({ capabilities: { canEdit: true }, trashed: false });
     mockLookupFamilyResult.mockResolvedValue({ status: 'absent' });
     mockGetProviderFamilyId.mockReturnValue('family-123');
@@ -475,6 +479,57 @@ describe('syncStore.verifyPodAccess', () => {
 
     expect(await store.verifyPodAccess()).toEqual({ ok: false, code: 'CONSENT_EXPIRED' });
     expect(mockGetFileMetadata).not.toHaveBeenCalled();
+  });
+
+  it('reports APP_TOO_OLD, not CONSENT_EXPIRED, when the proxy refused this build its token', async () => {
+    // Stale-file protection R1: a reconnect would end in a code exchange the proxy refuses the
+    // same way, so the banner must offer the update (`APP_TOO_OLD` -> `updateApp`).
+    const store = useSyncStore();
+    mockTryGetSilentToken.mockResolvedValue(null);
+    mockWasRefusedAsAppTooOld.mockReturnValue(true);
+
+    expect(await store.verifyPodAccess()).toEqual({ ok: false, code: 'APP_TOO_OLD' });
+    expect(store.podAccessError).toEqual({ ok: false, code: 'APP_TOO_OLD' });
+    expect(mockGetFileMetadata).not.toHaveBeenCalled();
+    // Logged at the registry's non-paging severity, like every pod-access result.
+    expect(mockReportError).not.toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'critical' })
+    );
+  });
+
+  // L2 (second review, 2026-12-12): `onAppUpdateRequired` fires once and its verify returns early
+  // when one is in flight. That in-flight verify already held a token, so its metadata read came
+  // back fine and wrote `null`: no banner and no critical save status while every save was refused.
+  it('an ok verify that was in flight when the proxy refused this build cannot clear the refusal', async () => {
+    const store = useSyncStore();
+    type Meta = { capabilities: { canEdit: boolean }; trashed: boolean };
+    let releaseMeta: (v: Meta) => void = () => {};
+    mockGetFileMetadata.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseMeta = resolve;
+        })
+    );
+    const first = store.verifyPodAccess();
+    await vi.waitFor(() => expect(mockGetFileMetadata).toHaveBeenCalled());
+
+    // The refusal lands mid-verify; the subscriber's verify finds one in flight and returns.
+    mockWasRefusedAsAppTooOld.mockReturnValue(true);
+    await store.verifyPodAccess();
+    releaseMeta({ capabilities: { canEdit: true }, trashed: false });
+
+    expect(await first).toEqual({ ok: false, code: 'APP_TOO_OLD' });
+    expect(store.podAccessError).toEqual({ ok: false, code: 'APP_TOO_OLD' });
+    expect(store.appUpdateRequired).toBe(true);
+  });
+
+  it('a refusal latch does not touch a family whose home is not on Drive', async () => {
+    const store = useSyncStore();
+    mockGetProviderType.mockReturnValue('local');
+    mockWasRefusedAsAppTooOld.mockReturnValue(true);
+
+    expect(await store.verifyPodAccess()).toEqual({ ok: true });
+    expect(store.podAccessError).toBeNull();
   });
 
   it('maps a token expiry to CONSENT_EXPIRED', async () => {

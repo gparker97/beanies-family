@@ -93,6 +93,8 @@ describe('uiStrings', () => {
       'storageStall.',
       'auth.loadingSlow',
       'podLineage.',
+      // Stale-file repair notices (ADR-052): what an old copy overwrote and whether it all came back.
+      'staleFile.',
       'podMerge.',
       'podUnreadable.',
       'podTooLarge.',

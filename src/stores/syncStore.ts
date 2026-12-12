@@ -4,6 +4,7 @@ import type {
   CachePersistFailureDetail,
   SnapshotLoadResult,
 } from '@/services/automerge/worker/protocol';
+import { RECORD_REVOCATIONS_OP } from '@/services/automerge/worker/protocol';
 import { decodeBaselinePayload, decodeHeadsFingerprint } from '@/services/sync/remoteBaseline';
 import type { ChangeResult, ReadTicket } from '@/services/sync/remoteBaseline';
 import { ref, computed, shallowRef, nextTick, watch, onScopeDispose, effectScope } from 'vue';
@@ -74,6 +75,7 @@ import {
   getValidTokenSilent,
   onTokenPermanentlyExpired,
   onTokenAcquired,
+  onAppUpdateRequired,
   fetchGoogleUserEmail,
   isSilentRefreshPending,
   isInteractiveOAuthPending,
@@ -81,6 +83,7 @@ import {
   isUserCancellation,
   whenRedirectAuthSettled,
   tryGetSilentToken,
+  wasRefusedAsAppTooOld,
   getGoogleAccountEmail,
   getVerifiedGoogleAccountEmail,
 } from '@/services/google/googleAuth';
@@ -145,16 +148,24 @@ import {
   mergeEnvelopes,
   mergeRevokedKeys,
   memberHasKeyMaterial,
+  credentialsRevokedByDocument,
   monotonicCreatedAt,
   revocationKey,
+  revocationTombstonesForCredential,
   revocationTombstonesForMember,
   sameFamily,
+  stampPastEpochs,
   withoutPayload,
 } from '@/services/sync/envelopeMerge';
+import { documentRevocationsFor } from '@/services/sync/documentRevocations';
 import { summarizeRecoveryKits } from '@/services/auth/recoveryKit';
 import type { EnvelopeTombstone } from '@/types/syncFileV4';
-import { logRecoveryKitsExhausted, logRevokedEntriesFiltered } from '@/services/sync/revocationLog';
-import type { EnvelopeKeyDictField } from '@/services/sync/envelopeMerge';
+import {
+  logRecoveryKitsExhausted,
+  logRevokedCredentialRefused,
+  logRevokedEntriesFiltered,
+} from '@/services/sync/revocationLog';
+import type { EnvelopeKeyDictField, OpeningCredential } from '@/services/sync/envelopeMerge';
 import { generateFamilyKey } from '@/services/crypto/familyKeyService';
 import { wrapFamilyKeyWithSecret } from '@/services/crypto/secretWrap';
 import * as docClient from '@/services/automerge/worker/docClient';
@@ -568,8 +579,16 @@ export const useSyncStore = defineStore('sync', () => {
         context: { action: 'cross-family-local-ignored' },
       });
     }
-    const { envelope: mergedFull, needsPublish, filtered } = mergeEnvelopes(incoming, local);
-    logRevokedEntriesFiltered(filtered, 'merge');
+    // R5.23: the document's revocation mirror, as the worker merge before this adoption read
+    // it, joins the tombstone union, so a tombstone a stale envelope lost comes back.
+    const {
+      envelope: mergedFull,
+      needsPublish,
+      ...drops
+    } = mergeEnvelopes(incoming, local, {
+      documentRevocations: documentRevocationsFor(incoming.familyId),
+    });
+    logRevokedEntriesFiltered(drops, 'merge');
     logRecoveryKitsExhausted(mergedFull, 'merge');
     // Stripped: this is the long-lived copy, and nothing reads the payload back
     // off it (verified — the only readers are worker-side, fed a freshly-parsed
@@ -588,10 +607,57 @@ export const useSyncStore = defineStore('sync', () => {
    * dropped here, or they would still open the pod on a fresh device.
    */
   function stagePendingFile(pending: NonNullable<(typeof pendingEncryptedFile)['value']>): void {
-    const { envelope: clean, filtered } = applyRevokedKeys(pending.envelope);
-    logRevokedEntriesFiltered(filtered, 'pending');
+    const { envelope: clean, ...drops } = applyRevokedKeys(pending.envelope);
+    logRevokedEntriesFiltered(drops, 'pending');
     logRecoveryKitsExhausted(clean, 'pending');
     pendingEncryptedFile.value = { ...pending, envelope: clean };
+  }
+
+  /** What both decrypts return when the document revokes the credential that opened the file. */
+  const REVOKED_CREDENTIAL = {
+    success: false,
+    error: 'Credential revoked',
+    errorKey: 'password.credentialRevoked',
+    credentialRevoked: true,
+  } as const;
+
+  /**
+   * Stale-file protection R5.23: THE sign-in refusal. A credential the DOCUMENT revokes is
+   * refused even when the file's envelope lost the tombstone, so the wrap was there and opened.
+   * Both decrypts of a staged file call it (`decryptPendingFile` for a password,
+   * `decryptPendingFileWithKey` for every other credential, which must name its credential), so
+   * no sign-in route can miss it.
+   *
+   * Called twice per decrypt, with the same question: BEFORE the key reaches the worker, which
+   * refuses with nothing to undo whenever main already knows the document's revocations (an
+   * unlocked session, a retry), and AFTER the worker merge, which is the moment a cold device
+   * first learns them. Either way nothing has been adopted yet: no envelope, active family,
+   * provider, cached key or session. On refusal it logs once and the guard forgets whatever the
+   * worker took (`beginPendingDecrypt`'s `refuse`); the staged file stays, so the person can
+   * still try a credential that stands.
+   *
+   * Returns the credentials still standing, or `null` when the document revokes every one.
+   * Another member's revocation never blocks: only the credentials that opened this file are
+   * asked about, and two members sharing a password are refused only when both are revoked.
+   */
+  async function admitOpeningCredentials(
+    pending: NonNullable<(typeof pendingEncryptedFile)['value']>,
+    famId: string | null,
+    credentials: readonly OpeningCredential[],
+    guard: ReturnType<typeof beginPendingDecrypt>
+  ): Promise<OpeningCredential[] | null> {
+    const revoked = credentialsRevokedByDocument(
+      pending.envelope,
+      credentials,
+      documentRevocationsFor(famId || pending.envelope.familyId)
+    );
+    if (revoked.length === 0 || revoked.length < credentials.length) {
+      return credentials.filter((c) => !revoked.includes(c));
+    }
+    const first = revoked[0];
+    if (first?.kind === 'wrap') logRevokedCredentialRefused(first.field);
+    await guard.refuse();
+    return null;
   }
 
   /**
@@ -635,16 +701,40 @@ export const useSyncStore = defineStore('sync', () => {
     crossFamily: boolean;
     postKey: (fk: CryptoKey, famId: string) => Promise<void>;
     succeeded: () => void;
+    /**
+     * The sign-in was refused after the key reached the worker (R5.23). Same family with no key
+     * unlocked before (a cold boot, a fresh device): the worker forgets the key and the merged
+     * document, so nothing of the refused open lingers. Same family already unlocked: the
+     * session is someone's legitimate one, so nothing changes. Cross-family: `finish()` puts the
+     * previous family back, as for any failure past the swap.
+     */
+    refuse: () => Promise<void>;
     finish: () => Promise<void>;
   } {
     const incoming = pending.envelope.familyId;
     const held = authoritativeEnvelope()?.familyId ?? syncService.getProviderFamilyId();
     const crossFamily = !!incoming && !!held && incoming !== held;
     if (!crossFamily) {
+      const unlockedBefore = familyKey.value !== null;
       return {
         crossFamily: false,
         postKey: (fk, famId) => docClient.setFamilyKey(fk, famId),
         succeeded: () => {},
+        refuse: async () => {
+          if (unlockedBefore) return;
+          try {
+            await forgetUnlockedKey();
+          } catch (e) {
+            // The refusal stands (nothing was adopted); only the worker's copy may linger.
+            reportError({
+              surface: 'envelope-revocation',
+              message: 'revoked sign-in refused; the worker could not forget the key',
+              error: e,
+              severity: 'warning',
+              context: { action: 'revoked_credential_cleanup_failed' },
+            });
+          }
+        },
         finish: async () => {},
       };
     }
@@ -678,6 +768,7 @@ export const useSyncStore = defineStore('sync', () => {
         done = true;
         release();
       },
+      refuse: async () => {}, // `finish()` restores the previous family
       finish: async () => {
         if (done) return;
         done = true;
@@ -720,15 +811,22 @@ export const useSyncStore = defineStore('sync', () => {
    * the login screen) is not a failure: the worker is reset so the failed family's key and
    * document do not linger, the bindings are put back best-effort, and the hold may release.
    */
+  /**
+   * Forget a family key that nothing had unlocked before this decrypt: syncService first (a
+   * later save or merge would encrypt with it), then the worker's key, document and projection,
+   * then main's ref. The family's encrypted cache is kept, as on every sign-out. Throws.
+   */
+  async function forgetUnlockedKey(): Promise<void> {
+    syncService.clearFamilyKey();
+    await docClient.reset();
+    familyKey.value = null;
+  }
+
   async function restorePreviousFamily(prev: PreviousFamily): Promise<boolean> {
     if (!prev.key) {
       let errorCode = 'ok';
       try {
-        // Before the worker reset: the failed family's key must not outlive it in syncService
-        // (a later save or merge would encrypt with it).
-        syncService.clearFamilyKey();
-        await docClient.reset();
-        familyKey.value = null;
+        await forgetUnlockedKey();
         if (envelope.value !== prev.envelope) {
           envelope.value = prev.envelope;
           syncService.setEnvelope(prev.envelope); // the worker cache is closed: nothing persists
@@ -864,9 +962,48 @@ export const useSyncStore = defineStore('sync', () => {
   ): { committed: boolean; previous: EnvelopeEntryOf<F> | undefined } {
     const base = authoritativeEnvelope();
     if (!base) return { committed: false, previous: undefined };
-    const { next, previous } = withEntry(base, dict, key, stampNewestWins(base, dict, key, value));
+    const { next, previous } = withEntry(base, dict, key, stampMint(base, dict, key, value));
     commitEnvelope(next);
     return { committed: true, previous };
+  }
+
+  /**
+   * Every stamp a mint gets, in order: `stampNewestWins` (past the entry it replaces), then
+   * `stampPastEpochs` (stale-file protection R5.21: a `createdAt` on every member-attributed
+   * wrap, strictly after the latest revocation epoch that names it, so a re-claim after an
+   * unclaim survives the epoch). Both clamps log the same `clock-behind-peer` event; `detail`
+   * tells the epoch clamp apart.
+   */
+  function stampMint<F extends EnvelopeKeyDictField>(
+    base: BeanpodFileV4,
+    dict: F,
+    key: string,
+    value: EnvelopeEntryOf<F> | null
+  ): EnvelopeEntryOf<F> | null {
+    const newest = stampNewestWins(base, dict, key, value);
+    if (newest === null) return null;
+    const { value: stamped, clamped } = stampPastEpochs(
+      base,
+      dict,
+      key,
+      newest as EnvelopeEntryOf<F> & { wrapped: string }
+    );
+    if (clamped) logEpochClamp(dict, 'mint stamped at or before a revocation epoch; clamped');
+    return stamped;
+  }
+
+  /**
+   * The `clock-behind-peer` warn for an epoch clamp (R5.21): a mint stamped past an epoch, or
+   * an epoch stamped past an entry minted on a clock ahead of this one. `detail: 'epoch'` tells
+   * it apart from the newest-wins clamp in `stampNewestWins`.
+   */
+  function logEpochClamp(kind: string, message: string): void {
+    logEvent({
+      level: 'warn',
+      surface: 'sync-envelope',
+      message,
+      context: { action: 'clock-behind-peer', kind, detail: 'epoch' },
+    });
   }
 
   /**
@@ -1066,6 +1203,13 @@ export const useSyncStore = defineStore('sync', () => {
    * and double every future copy change.
    */
   const podAccessError = ref<PodAccessFailure | null>(null);
+
+  /**
+   * The proxy refused this build (stale-file protection R1), as the pod-access state says it.
+   * Derived, never written: the save status and Settings' Family Data slab read it so neither
+   * claims a save or offers a reconnect that cannot happen.
+   */
+  const appUpdateRequired = computed(() => podAccessError.value?.code === 'APP_TOO_OLD');
 
   // ─── Banner precedence, declared once ────────────────────────────────────
   //
@@ -1339,6 +1483,11 @@ export const useSyncStore = defineStore('sync', () => {
   // missing key. `needsPermission` is intentionally NOT a distinct state: a
   // stale Drive permission surfaces through the ordinary failure escalation.
   const saveStatus = computed<SaveStatus>(() => {
+    // FIRST: the proxy refused this build (R1), so nothing can reach Drive until the app is
+    // updated. One failed save alone reads "saved" by design (the one-retry debounce below), and
+    // nothing retries a refused save, so without this the row said "Saved" while every edit
+    // stayed on this device. Read from the one pod-access state, never a flag of its own.
+    if (appUpdateRequired.value) return 'critical';
     if (isSyncing.value) return 'saving';
     if (saveFailureLevel.value === 'critical') return 'critical';
     if (consecutiveSaveFailures.value >= 2) return 'degraded';
@@ -2891,6 +3040,8 @@ export const useSyncStore = defineStore('sync', () => {
      * where the caller's own fallback applies.
      */
     errorKey?: UIStringKey;
+    /** The document revokes the credential that opened the file (R5.23). Render `errorKey`. */
+    credentialRevoked?: boolean;
     memberIds?: string[];
     /** True when the FAMILY RECOVERY PASSPHRASE (not a member password) unlocked the
      *  file — identity is NOT established; callers must route to a person pick/prove. */
@@ -2946,6 +3097,17 @@ export const useSyncStore = defineStore('sync', () => {
       // BEFORE the worker gets the new key: from this line the worker may hold the new
       // family's document while the old family's provider is still bound.
       decryptGuard = beginPendingDecrypt(pending);
+      // R5.23: the members whose password wrap opened the file. The family recovery passphrase
+      // opens none (`memberIds` is empty): it is no member's credential, and no revocation
+      // names it.
+      const opened: OpeningCredential[] = memberIds.map((id) => ({
+        kind: 'wrap',
+        field: 'wrappedKeys',
+        key: id,
+      }));
+      if (!(await admitOpeningCredentials(pending, famId, opened, decryptGuard))) {
+        return REVOKED_CREDENTIAL;
+      }
       // Post the just-unwrapped key + the stable actor so it can decrypt + merge. Cross-family,
       // this first waits for any save or merge still running under the old family.
       await decryptGuard.postKey(fk, famId ?? '');
@@ -2965,6 +3127,12 @@ export const useSyncStore = defineStore('sync', () => {
           kind: 'no-local-document',
         });
       }
+
+      // R5.23, after the merge that hands main the document's revocation mirror.
+      const standing = await admitOpeningCredentials(pending, famId, opened, decryptGuard);
+      if (!standing) return REVOKED_CREDENTIAL;
+      // Two members sharing a password, one of them revoked: only the other is "who you are".
+      const liveMemberIds = standing.flatMap((c) => (c.kind === 'wrap' ? [c.key] : []));
 
       // Set the family key and envelope. `replaceEnvelope` is the safe path
       // (merges any local-only entries); at this point `envelope.value` is
@@ -3082,9 +3250,9 @@ export const useSyncStore = defineStore('sync', () => {
       // binding to get ahead of.
       const switchedAwayFromAFamily =
         familyIdBeforeAdoption !== null && adoptedFamilyId !== familyIdBeforeAdoption;
-      if (switchedAwayFromAFamily && memberIds?.length === 1) {
+      if (switchedAwayFromAFamily && liveMemberIds.length === 1) {
         const { useFamilyStore } = await import('@/stores/familyStore');
-        useFamilyStore().preselectSessionMember(memberIds[0]!);
+        useFamilyStore().preselectSessionMember(liveMemberIds[0]!);
       }
 
       // Reload all stores. It restores any publish the merge armed, so a
@@ -3094,7 +3262,7 @@ export const useSyncStore = defineStore('sync', () => {
       // Arm auto-sync
       setupAutoSync();
 
-      return { success: true, memberIds, viaRecoveryPassphrase };
+      return { success: true, memberIds: liveMemberIds, viaRecoveryPassphrase };
     } catch (e) {
       const errorMessage = (e as Error).message;
       // ⚠️ ANY BLOCKER. The lineage guard throws in the WORKER now, so a
@@ -4722,10 +4890,17 @@ export const useSyncStore = defineStore('sync', () => {
    * the `reason` → `uiStrings` mapping and its own `finishLoaded` call.
    */
   async function openPodWithFamilyKey(
-    familyKey: CryptoKey
+    familyKey: CryptoKey,
+    /** The envelope entry that yielded `familyKey` (R5.23): a kit, an approval. */
+    credential: OpeningCredential
   ): Promise<
     | { ok: true }
-    | { ok: false; reason: 'no-pending' | 'payload' | 'decrypt'; payloadError?: RemoteBlocker }
+    | {
+        ok: false;
+        /** `revoked`: the document revokes `credential` (render `password.credentialRevoked`). */
+        reason: 'no-pending' | 'payload' | 'decrypt' | 'revoked';
+        payloadError?: RemoteBlocker;
+      }
   > {
     if (!pendingEncryptedFile.value) {
       // A race, not a normal state — callers check `hasPendingEncryptedFile` first when
@@ -4739,12 +4914,16 @@ export const useSyncStore = defineStore('sync', () => {
       return { ok: false, reason: 'no-pending' };
     }
 
-    const dec = await decryptPendingFileWithKey(familyKey);
+    const dec = await decryptPendingFileWithKey(familyKey, credential);
     if (!dec.success) {
       // A payload failure is NOT a wrong credential — the key unwrapped fine and it was
       // the pod that would not fit. Saying "wrong code" there would be a lie, which is
-      // why the two are separate reasons rather than one.
-      const reason = dec.payloadError ? ('payload' as const) : ('decrypt' as const);
+      // why the two are separate reasons rather than one. A revoked one is neither.
+      const reason = dec.credentialRevoked
+        ? ('revoked' as const)
+        : dec.payloadError
+          ? ('payload' as const)
+          : ('decrypt' as const);
       logEvent({
         level: 'warn',
         surface: 'login-flow',
@@ -4766,8 +4945,24 @@ export const useSyncStore = defineStore('sync', () => {
   }
 
   async function decryptPendingFileWithKey(
-    fk: CryptoKey
-  ): Promise<{ success: boolean; error?: string; payloadError?: RemoteBlocker }> {
+    fk: CryptoKey,
+    /**
+     * What yielded `fk` (R5.23). REQUIRED, so every key route names its credential and none can
+     * bypass the sign-in refusal: an envelope wrap (magic link, joining link, recovery kit,
+     * device approval) is checked against the document's revocations; a key this device holds
+     * (PIN, biometric, trusted device) is `{ kind: 'device' }`, which member removal governs
+     * instead (see `OpeningCredential`).
+     */
+    credential: OpeningCredential
+  ): Promise<{
+    success: boolean;
+    error?: string;
+    /** The translated sentence for a refusal. Render this, never `error`. */
+    errorKey?: UIStringKey;
+    /** The document revokes `credential` (R5.23). */
+    credentialRevoked?: boolean;
+    payloadError?: RemoteBlocker;
+  }> {
     const pending = pendingEncryptedFile.value;
     if (!pending) return { success: false, error: 'No pending file' };
 
@@ -4777,6 +4972,11 @@ export const useSyncStore = defineStore('sync', () => {
       // Hoisted above the post so the actor can be derived for the RIGHT family
       // — a pure move, no behaviour change.
       const famId = pending.envelope.familyId || useFamilyContextStore().activeFamilyId;
+      // R5.23 (`admitOpeningCredentials`): before the key reaches the worker, and again after
+      // the merge below.
+      if (!(await admitOpeningCredentials(pending, famId, [credential], decryptGuard))) {
+        return REVOKED_CREDENTIAL;
+      }
       // Post the key + the stable actor so it can decrypt + merge/adopt (cross-family: after
       // any in-flight save or merge settles, round 3).
       await decryptGuard.postKey(fk, famId ?? '');
@@ -4798,6 +4998,11 @@ export const useSyncStore = defineStore('sync', () => {
         await docClient.mergeRemoteEnvelope(pending.envelope, pending.envelope.familyId, {
           kind: 'no-local-document',
         });
+      }
+
+      // R5.23, after the merge that hands main the document's revocation mirror.
+      if (!(await admitOpeningCredentials(pending, famId, [credential], decryptGuard))) {
+        return REVOKED_CREDENTIAL;
       }
 
       // A different family's envelope is cleared first (audit C3).
@@ -4977,12 +5182,16 @@ export const useSyncStore = defineStore('sync', () => {
         // wrap republishes it on its next save and the rotation silently un-happens — the
         // old password keeps opening the pod. VALUE-PINNED, so only that exact wrap dies
         // and the member's new one (and any later re-wrap) is untouched.
-        revokeEnvelopeEntries({
-          [revocationKey('wrappedKeys', memberId, previous.wrapped)]: {
-            revokedAt: new Date().toISOString(),
-            wrapped: previous.wrapped,
+        // Envelope only (`mirror: false`): the rollback above must be able to lift it.
+        revokeEnvelopeEntries(
+          {
+            [revocationKey('wrappedKeys', memberId, previous.wrapped)]: {
+              revokedAt: new Date().toISOString(),
+              wrapped: previous.wrapped,
+            },
           },
-        });
+          { mirror: false }
+        );
       }
     }
     // The entry is passed through WHOLE (never rebuilt as `{ wrapped, salt }`), so every
@@ -5365,7 +5574,9 @@ export const useSyncStore = defineStore('sync', () => {
       const { importFamilyKey } = await import('@/services/crypto/familyKeyService');
       const { base64ToBuffer } = await import('@/utils/encoding');
       const fk = await importFamilyKey(new Uint8Array(base64ToBuffer(cachedKeyB64)));
-      const result = await decryptPendingFileWithKey(fk);
+      // The trusted-device cache is a key this device holds, not an envelope wrap: member
+      // removal governs it, not the document's tombstones (`OpeningCredential`).
+      const result = await decryptPendingFileWithKey(fk, { kind: 'device' });
       // Carry the class out. This helper backs the MAIN cold-boot path (App.vue
       // path 1b's `needsPassword` branch), the background refresh and the
       // file-changed reload; returning a bare `false` sent all three to a
@@ -5415,6 +5626,15 @@ export const useSyncStore = defineStore('sync', () => {
       reconnectEscalationPending.value = false;
       if (isTokenValid()) return; // recovered via wake event; nothing to do
       if (showGoogleReconnect.value) return; // raced with the auth-layer escalation
+      // ⚠️ THE LOAD FAILED BECAUSE THE PROXY REFUSED THIS BUILD (stale-file protection R1), not
+      // because consent lapsed. The reconnect prompt would end in a code exchange refused the
+      // same way, and this surface's report is about consent. `verifyPodAccess` is the one
+      // writer of the pod-access banner and names this `APP_TOO_OLD` (the update action); it
+      // logs the result itself, at the registry's non-paging severity.
+      if (wasRefusedAsAppTooOld()) {
+        void verifyPodAccess();
+        return;
+      }
       showGoogleReconnect.value = true;
 
       // Diagnostic context for the silent-refresh failure mode. Added
@@ -6236,6 +6456,16 @@ export const useSyncStore = defineStore('sync', () => {
   }
 
   /**
+   * Settings "Clear Data" deletes the local copy and reloads without going through
+   * `resetState`, and the queue marker lives in sessionStorage, which a reload keeps. The
+   * person has already been asked about unsaved work, so the marker ends with the copy;
+   * left behind it reported unsaved work for a family this device no longer holds (L4).
+   */
+  function endQueuedSaveSession(): void {
+    clearQueue({ endSession: true });
+  }
+
+  /**
    * Reset all sync state (used on sign-out)
    */
   function resetState() {
@@ -6297,7 +6527,9 @@ export const useSyncStore = defineStore('sync', () => {
     lastSaveError.value = null;
     showSaveFailureBanner.value = false;
     pendingEncryptedFile.value = null;
-    clearQueue();
+    // The session ends: a save still in flight (a sign-out's timed-out final save) cannot
+    // write the marker back once it fails (L4). Clear Data ends it via `endQueuedSaveSession`.
+    clearQueue({ endSession: true });
   }
 
   function clearError(): void {
@@ -6353,8 +6585,10 @@ export const useSyncStore = defineStore('sync', () => {
     if (verifyInFlight) return podAccessError.value ?? { ok: true };
     verifyInFlight = true;
     try {
-      const result = await runPodAccessCheck();
-      replacePodAccessError(result.ok ? null : result);
+      const checked = await runPodAccessCheck();
+      // The state written, not the check's own answer: an ok check cannot clear a refusal that
+      // landed while it was in flight (see `replacePodAccessError`).
+      const result = replacePodAccessError(checked.ok ? null : checked);
       logPodAccessResult(result);
       // Fire-and-forget: a network round-trip the user must never wait on, and
       // which must never throw into the load path.
@@ -6382,10 +6616,24 @@ export const useSyncStore = defineStore('sync', () => {
    * banner would vanish for the rest of the session. Re-arming the latch here
    * means the verify's own ok-path check re-derives the mismatch from a fresh
    * registry answer, or correctly leaves it cleared if the registry was repaired.
+   *
+   * ⚠️ AN OK RESULT CANNOT CLEAR AN ACTIVE REFUSAL (R1, L2). `onAppUpdateRequired` fires once
+   * per session, and its verify returns early while another is in flight. That one may already
+   * hold a token the proxy issued before refusing, so its metadata read succeeds and would write
+   * `null`: no banner and no critical save status while every save is refused. The auth layer's
+   * latch is consulted HERE, the one writer every clear goes through (`verifyPodAccess`,
+   * `rebindPodFile`), and only for a Drive home, the one the proxy's tokens serve. A failure
+   * result is left as it is: its banner's retry re-runs the check, which reads the latch itself.
+   * Returns the state written.
    */
-  function replacePodAccessError(next: PodAccessFailure | null): void {
+  function replacePodAccessError(next: PodAccessFailure | null): PodAccessResult {
+    const settled: PodAccessFailure | null =
+      next === null && wasRefusedAsAppTooOld() && syncService.getProviderType() === 'google_drive'
+        ? { ok: false, code: 'APP_TOO_OLD' }
+        : next;
     if (podAccessError.value?.code === 'CANONICAL_MISMATCH') invalidateCanonicalCheck();
-    podAccessError.value = next;
+    podAccessError.value = settled;
+    return settled ?? { ok: true };
   }
 
   /** The decision itself, split out so `verifyPodAccess` owns only state + logging. */
@@ -6413,7 +6661,12 @@ export const useSyncStore = defineStore('sync', () => {
     // `tryGetSilentToken` — NEVER `requestAccessToken`. A background durability
     // check must not be able to pop a consent dialog in the middle of a load.
     const token = await tryGetSilentToken();
-    if (!token) return { ok: false, code: 'CONSENT_EXPIRED' };
+    // ⚠️ A MISSING TOKEN IS NOT ALWAYS AN EXPIRED CONSENT. When the OAuth proxy refused THIS
+    // BUILD (stale-file protection R1), a reconnect would end in a code exchange refused the same
+    // way, so the banner offers the update instead. `wasRefusedAsAppTooOld` is the auth layer's
+    // per-session refusal latch, cleared by a new session or any token acquisition.
+    if (!token)
+      return { ok: false, code: wasRefusedAsAppTooOld() ? 'APP_TOO_OLD' : 'CONSENT_EXPIRED' };
 
     try {
       // `capabilities/canEdit` is NESTED in the response — see `evaluatePodMetadata`.
@@ -7459,7 +7712,7 @@ export const useSyncStore = defineStore('sync', () => {
       clearPodUnopenable();
       driveFileNotFound.value = false;
       showSaveFailureBanner.value = false;
-      podAccessError.value = null;
+      replacePodAccessError(null); // the one clear, so it consults the refusal latch too
       error.value = null;
       syncService.resetSaveFailures();
       saveFailureLevel.value = 'none';
@@ -7550,6 +7803,7 @@ export const useSyncStore = defineStore('sync', () => {
 
   let tokenExpiryUnsub: (() => void) | null = null;
   let tokenAcquiredUnsub: (() => void) | null = null;
+  let appUpdateRequiredUnsub: (() => void) | null = null;
 
   /** Mirror the non-reactive verified session email into the reactive ref. */
   function refreshSessionAccountEmail(): void {
@@ -7723,7 +7977,13 @@ export const useSyncStore = defineStore('sync', () => {
           });
           // recovered === true → `tryReconnectSilently` fired notifyTokenAcquired,
           // which already cleared any banner + refreshed state. Nothing to do.
-          if (!recovered && storageProviderType.value === 'google_drive') {
+          // A probe the proxy refused as too old (R1) raised the update banner instead, and a
+          // reconnect would be refused the same way, as in the cold-start escalation.
+          if (
+            !recovered &&
+            storageProviderType.value === 'google_drive' &&
+            !wasRefusedAsAppTooOld()
+          ) {
             showGoogleReconnect.value = true;
           }
         } catch (e) {
@@ -7757,6 +8017,21 @@ export const useSyncStore = defineStore('sync', () => {
         attemptSilentSelfRecovery();
       });
     }
+    if (!appUpdateRequiredUnsub) {
+      // The proxy refused THIS BUILD mid-session (stale-file protection R1): a save's refresh, the
+      // poll's, or the scheduled pre-expiry one. Raise the update banner AT ONCE. Before, nothing
+      // here learned of it: the failure read as auth-transient, the save status stayed "Saved" and
+      // the banner waited for a cold start. `verifyPodAccess` is the one writer of the banner and
+      // derives `APP_TOO_OLD` from the refusal itself (no second flag); the auth layer has already
+      // logged the refusal once on `google-auth`, and the verify logs its result on `pod-access`.
+      appUpdateRequiredUnsub = onAppUpdateRequired(() => {
+        if (storageProviderType.value !== 'google_drive') return;
+        // A reconnect ends in a code exchange the proxy refuses the same way, and the reconnect
+        // toast outranks the pod-access banner, so the update banner must not sit behind it.
+        showGoogleReconnect.value = false;
+        void verifyPodAccess();
+      });
+    }
     if (!tokenAcquiredUnsub) {
       tokenAcquiredUnsub = onTokenAcquired(() => {
         // A token was just acquired → the verified session email may have changed.
@@ -7766,6 +8041,10 @@ export const useSyncStore = defineStore('sync', () => {
         // in-flight cold-start escalation before the banner ever appears.
         coldStartReconnectDefer.cancel();
         reconnectEscalationPending.value = false;
+        // A token means the proxy accepts this build again (an operator lowered the floor, R1;
+        // the acquisition also cleared the auth layer's refusal latch), so an `APP_TOO_OLD`
+        // banner is now untrue. Re-derive it from the one decision rather than clearing it here.
+        if (podAccessError.value?.code === 'APP_TOO_OLD') void verifyPodAccess();
 
         if (showGoogleReconnect.value) {
           handleGoogleReconnected().catch((e) => {
@@ -7988,6 +8267,19 @@ export const useSyncStore = defineStore('sync', () => {
     const observed = await observeRemote();
     const base = authoritativeEnvelope();
     if (!base) return false;
+    // Stale-file protection R5.22: a magic link is re-minted in the same member-keyed slot, so
+    // the builder writes a SLOT EPOCH (every link this member held until now, including an
+    // older copy a stale file carries), committed here and published by the one save below.
+    // The overwrite that follows stays for builds that do not read epochs.
+    const { tombstones, epochClamped } = revocationTombstonesForCredential(
+      base,
+      'memberLinkKeys',
+      memberId,
+      { now: new Date().toISOString() }
+    );
+    if (epochClamped)
+      logEpochClamp('memberLinkKeys', 'revocation epoch stamped past a newer entry');
+    revokeEnvelopeEntries(tombstones);
     // ⚠️ NOT `=== 'saved'`. A `'timeout'` here is NOT a failed revocation: `rollbackOnFailure`
     // is false, so the tombstone stays staged and rides the next save — the revocation WILL
     // land. Collapsing it to a boolean made familyStore fire a `severity: 'critical'` Slack
@@ -7998,6 +8290,8 @@ export const useSyncStore = defineStore('sync', () => {
       (await publishEnvelopeEntry({
         dict: 'memberLinkKeys',
         key: memberId,
+        // `base`, captured BEFORE the epoch dropped the live link: the overwrite must still be
+        // stamped past that link, or an older build (newest-wins only) keeps the link.
         value: memberLinkTombstone(base, memberId),
         // ⚠️ NEVER roll this back. See the option's own docstring: the default would restore
         // the live wrap this tombstone exists to kill, and `doSave` reports a merely QUEUED
@@ -8123,29 +8417,71 @@ export const useSyncStore = defineStore('sync', () => {
   }
 
   /**
-   * Record revocation tombstones in the envelope and drop what they name, IN MEMORY ONLY
-   * (tracker #77). Commit-only by design, like `setEnvelopeEntry`: the caller runs its own
-   * single publish (member removal's durable save; unclaim's `syncNowBounded`), so a
-   * removal is one save, not three.
+   * THE one function that performs a revocation (tracker #77; stale-file protection R5.23):
+   * record the tombstones in the envelope, drop what they name, and mirror them into the
+   * encrypted document. IN MEMORY ONLY. Commit-only by design, like `setEnvelopeEntry`: the
+   * caller runs its own single publish (member removal's durable save; unclaim's
+   * `syncNowBounded`), so a removal is one save, not three. The tombstones themselves come from
+   * the builders in `envelopeMerge.ts`, which pick the form by the kind of slot.
    *
    * Builds from `authoritativeEnvelope()`, never `envelope.value` (see that function). The
    * tombstones propagate because `mergeEnvelopes` unions them and filters on every merge —
    * a bare local delete would be restored by the next one.
    *
-   * `committed: false` means there was no envelope; the CALLER must report it.
+   * `mirror: false` only for a password rotation's supersession (`setMemberWrappedKey`): its
+   * rollback lifts the tombstone from this envelope (`liftLocalTombstone`), and a grow-only
+   * document map could not lift it again.
+   *
+   * `committed: false` means there was no envelope; the CALLER must report it. `filtered`
+   * counts the entries this revocation dropped (by tombstone or epoch; expiry is not counted).
    */
-  function revokeEnvelopeEntries(tombstones: Record<string, EnvelopeTombstone>): {
+  function revokeEnvelopeEntries(
+    tombstones: Record<string, EnvelopeTombstone>,
+    opts: { mirror?: boolean } = {}
+  ): {
     committed: boolean;
     filtered: number;
   } {
     const base = authoritativeEnvelope();
     if (!base) return { committed: false, filtered: 0 };
-    const { envelope: next, filtered } = applyRevokedKeys({
+    const {
+      envelope: next,
+      filtered,
+      epochDropped,
+    } = applyRevokedKeys({
       ...base,
       revokedKeys: mergeRevokedKeys(base.revokedKeys, tombstones),
     });
     commitEnvelope(next);
-    return { committed: true, filtered };
+    if (opts.mirror !== false) mirrorRevocations(tombstones);
+    return { committed: true, filtered: filtered + epochDropped };
+  }
+
+  /**
+   * The document half of `revokeEnvelopeEntries` (R5.23). Not awaited on purpose: the envelope
+   * half is already committed and is what the caller's save publishes, and the worker applies
+   * this write before any later save serialises the document. A failure leaves the envelope's
+   * tombstones as the only copy, which is exactly the behaviour before the mirror existed, so
+   * it is reported and never thrown into the caller's flow. `system`: a revocation must land in
+   * a read-only family too.
+   */
+  function mirrorRevocations(tombstones: Record<string, EnvelopeTombstone>): void {
+    void Promise.resolve()
+      .then(() =>
+        docClient.mutate(
+          { op: 'named', name: RECORD_REVOCATIONS_OP, args: { tombstones } },
+          { system: true }
+        )
+      )
+      .catch((e: unknown) => {
+        reportError({
+          surface: 'envelope-revocation',
+          message: 'revocation mirror write failed; the envelope tombstones still apply',
+          severity: 'warning',
+          error: e,
+          context: { action: 'revocation_mirror_failed', count: Object.keys(tombstones).length },
+        });
+      });
   }
 
   /**
@@ -8189,13 +8525,12 @@ export const useSyncStore = defineStore('sync', () => {
       (k) => k.status === 'live' && k.kitId !== kitId
     );
     if (!otherLive) return { committed: false, refusal: 'last_kit' };
-    const tombstone: EnvelopeTombstone = {
-      revokedAt: new Date().toISOString(),
+    // A kit id is single-use, so the builder writes the slot-wide `recoveryKeys:<kitId>` form.
+    const { tombstones } = revocationTombstonesForCredential(base, 'recoveryKeys', kitId, {
+      now: new Date().toISOString(),
       ...(revokedBy ? { revokedBy } : {}),
-    };
-    const { committed } = revokeEnvelopeEntries({
-      [revocationKey('recoveryKeys', kitId)]: tombstone,
     });
+    const { committed } = revokeEnvelopeEntries(tombstones);
     if (!committed) return { committed: false, refusal: 'no_envelope' };
     const outcome = await syncNowDurable(CREDENTIAL_PUBLISH_TIMEOUT_MS);
     // Counted AFTER the push on the authoritative envelope: the push may have merged a
@@ -8218,8 +8553,11 @@ export const useSyncStore = defineStore('sync', () => {
    *
    *  - `'remove'`: the member is leaving for good — `member:<id>` (every attributed wrap,
    *    including ones this device never saw) plus every invite, which cannot be attributed.
-   *  - `'unclaim'`: the member stays and may re-claim — VALUE-PINNED tombstones for their
-   *    current password and passkey wraps only, so the re-claim's new wrap survives.
+   *  - `'unclaim'`: the member stays and may re-claim, so a MEMBER EPOCH (stale-file protection
+   *    R5.21): every wrap attributed to them and minted before now, in every dict, including an
+   *    older copy of the slot a stale file carries. The re-claim's new wrap is stamped after the
+   *    epoch (`stampMint`) and survives. Plus, until the cutoff, the pre-epoch value-pinned
+   *    tombstones for their current password and passkey wraps (see the builder).
    *
    * Also clears this session's in-memory `passkeySecrets` for the member, which matter
    * because `effectivePasskeySecrets` lets the in-memory ref WIN over the envelope.
@@ -8267,12 +8605,14 @@ export const useSyncStore = defineStore('sync', () => {
 
     const {
       tombstones,
+      epochClamped,
       unattributedPasskeys,
       unattributedKits: kitsLeftLive,
     } = revocationTombstonesForMember(base, memberId, {
       mode,
       now: new Date().toISOString(),
     });
+    if (epochClamped) logEpochClamp('member', 'revocation epoch stamped past a newer entry');
     // Only a removal retires kits, so only a removal has unattributed ones worth a nudge.
     const unattributedKits = mode === 'remove' ? (kitsLeftLive ?? 0) : 0;
     const tombstonesWritten = Object.keys(tombstones).length;
@@ -8300,8 +8640,40 @@ export const useSyncStore = defineStore('sync', () => {
     };
   }
 
+  /**
+   * Passkey removal (Settings, after `passkeyService.removePasskey` retired the credential on
+   * this device): drop this session's secret for it AND revoke its envelope wrap (stale-file
+   * protection R5.22). A credential id is single-use, so the builder writes the slot-wide
+   * `passkeyWrappedKeys:<credId>` tombstone, which also blocks an older copy of the slot a stale
+   * file carries; without it the wrap stayed in the file and kept opening the pod. Only when the
+   * envelope holds a wrap for the credential (a native-keystore credential has none, and a
+   * tombstone for it would sit in the grow-only set for nothing). Rides the next save.
+   */
   function removePasskeySecretsForCredential(credentialId: string): void {
     passkeySecrets.value = passkeySecrets.value.filter((s) => s.credentialId !== credentialId);
+    const base = authoritativeEnvelope();
+    // eslint-disable-next-line security/detect-object-injection -- the credential id being removed
+    const wrap = base?.passkeyWrappedKeys?.[credentialId];
+    if (!base || !wrap?.wrapped) return;
+    const { tombstones } = revocationTombstonesForCredential(
+      base,
+      'passkeyWrappedKeys',
+      credentialId,
+      { now: new Date().toISOString() }
+    );
+    const { filtered } = revokeEnvelopeEntries(tombstones);
+    logEvent({
+      level: 'info',
+      surface: 'envelope-revocation',
+      message: 'entries_revoked',
+      context: {
+        action: 'entries_revoked',
+        kind: 'passkey_removed',
+        count: Object.keys(tombstones).length,
+        detail: `dropped=${filtered}`,
+      },
+    });
+    syncService.triggerDebouncedSave();
   }
 
   function clearAllPasskeySecrets(): void {
@@ -8591,6 +8963,7 @@ export const useSyncStore = defineStore('sync', () => {
     verifyPodAccess,
     checkCanonicalPod,
     podAccessError,
+    appUpdateRequired,
     shouldShowPodAccessBanner,
     migrateStorage,
     syncNow,
@@ -8651,6 +9024,7 @@ export const useSyncStore = defineStore('sync', () => {
     pauseFilePolling,
     resumeFilePolling,
     resetState,
+    endQueuedSaveSession,
     clearError,
     ensureRegistered,
     onOwnershipTransferred,

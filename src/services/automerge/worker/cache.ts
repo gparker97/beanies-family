@@ -324,10 +324,14 @@ function requireHandle(): IDBPDatabase<CacheDB> {
 
 function assertSameHandle(db: IDBPDatabase<CacheDB>, op: string): void {
   if (cacheDb === db) return;
+  throw handleChangedError(op);
+}
+
+function handleChangedError(op: string): Error {
   const err = new Error(`cache handle changed during ${op}; the write was abandoned`);
   // Literal: the prod build minifies class names. `applyAndProject.persistOnce` keys on it.
   err.name = 'CacheHandleChangedError';
-  throw err;
+  return err;
 }
 
 /** The next free increment seq (= max existing `inc:*` seq + 1, or 0) and the row count. */
@@ -445,6 +449,30 @@ export async function clearMetaCounter(name: CacheMetaCounter): Promise<void> {
 /** Round 3: read a meta counter without changing it (0 when absent). */
 export async function readMetaCounter(name: CacheMetaCounter): Promise<number> {
   return readMetaCount(requireHandle(), name);
+}
+
+/**
+ * Small plaintext bookkeeping RECORDS (a JSON string, no family data), beside the counters and
+ * under the same rules. `heal-scan`: the heal's pending history scan (stale-file protection R4,
+ * `healPending.ts`): attempts made and where an interrupted scan resumes.
+ */
+export type CacheMetaRecord = 'heal-scan';
+
+/** Read a meta record's payload, or `null` when absent. */
+export async function readMetaRecord(name: CacheMetaRecord): Promise<string | null> {
+  return (await readMetaRow(META_PREFIX + name, 'readMeta'))?.payload ?? null;
+}
+
+/** Write a meta record's payload. */
+export async function writeMetaRecord(name: CacheMetaRecord, payload: string): Promise<void> {
+  await writeMetaRow(META_PREFIX + name, payload, 'writeMeta');
+}
+
+/** Delete a meta record. No-op when the DB is closed. */
+export async function clearMetaRecord(name: CacheMetaRecord): Promise<void> {
+  const db = cacheDb;
+  if (!db) return;
+  await withIdbRetry('clearMeta', () => db.delete(STORE_NAME, META_PREFIX + name));
 }
 
 /**
@@ -653,10 +681,7 @@ export async function loadProjectionSnapshot(
  * zero-mock test coverage.
  */
 export async function readRemoteBaseline(): Promise<RemoteBaselineRow | null> {
-  if (!cacheDb) throw new Error('Cache DB not initialized. Call initPersistenceDB() first.');
-  const entry = (await withIdbRetry('loadRemoteBaseline', () =>
-    cacheDb!.get(STORE_NAME, REMOTE_BASELINE_KEY)
-  )) as { payload: string; updatedAt: string } | undefined;
+  const entry = await readMetaRow(REMOTE_BASELINE_KEY, 'loadRemoteBaseline');
   if (!entry || !entry.payload) return null;
   return { payload: entry.payload, checkedAt: entry.updatedAt };
 }
@@ -668,10 +693,71 @@ export async function readRemoteBaseline(): Promise<RemoteBaselineRow | null> {
  * `encodeBaselinePayload`; this function never inspects it.
  */
 export async function writeRemoteBaseline(payload: string): Promise<void> {
-  const db = requireHandle(); // C5g: a retry must not re-read a handle that moved
-  await withIdbRetry('writeRemoteBaseline', () =>
-    db.put(STORE_NAME, { id: REMOTE_BASELINE_KEY, payload, updatedAt: nowIso() })
-  );
+  await writeMetaRow(REMOTE_BASELINE_KEY, payload, 'writeRemoteBaseline');
+}
+
+/**
+ * The ONE private keyed pair behind every plaintext single-row record (the baseline, the meta
+ * records and the Drive floor): an exact-key `get`/`put` of `{ id, payload, updatedAt }`. The
+ * write captures the handle before its first await (C5g), so a retry never lands on a handle
+ * that moved to another family.
+ */
+async function readMetaRow(
+  key: string,
+  op: string
+): Promise<{ payload: string; updatedAt: string } | null> {
+  const db = requireHandle();
+  const row = (await withIdbRetry(op, () => db.get(STORE_NAME, key))) as
+    { payload?: unknown; updatedAt?: unknown } | undefined;
+  if (!row || typeof row.payload !== 'string') return null;
+  return { payload: row.payload, updatedAt: String(row.updatedAt ?? '') };
+}
+
+async function writeMetaRow(key: string, payload: string, op: string): Promise<void> {
+  const db = requireHandle();
+  await withIdbRetry(op, () => db.put(STORE_NAME, { id: key, payload, updatedAt: nowIso() }));
+}
+
+/**
+ * The Drive floor row (stale-file protection R2.8): facts only, its format owned by
+ * `driveFloor.ts` and opaque here. Its key sorts outside the increment range (`'d' < 'i'`) and
+ * is not the baseline's exact key, so neither the increment sweep nor the open guard's
+ * uncertainty clears (`clearRemoteBaseline`) can touch it; only `clearCache` (the whole
+ * database) removes it. Read and written only by the worker's two floor writers.
+ */
+const DRIVE_FLOOR_KEY = 'drive-floor';
+
+/** The floor row's payload and the family database it was read from, or null when absent. */
+export async function readDriveFloorRow(): Promise<{ payload: string; familyId: string } | null> {
+  const familyId = cacheDbFamilyId;
+  const row = await readMetaRow(DRIVE_FLOOR_KEY, 'readDriveFloor');
+  return row && familyId ? { payload: row.payload, familyId } : null;
+}
+
+/**
+ * Read, decide and write the floor row in ONE readwrite transaction, only while `familyId`'s
+ * database is the open one. `update` is synchronous and answers the new payload, or `null` to
+ * leave the row as it is. One transaction, because two tabs of a device share this database
+ * and each has its own worker: a read and a later write could otherwise interleave with the
+ * other tab's raise and lower it. A family switch before the transaction abandons the write
+ * (`CacheHandleChangedError`), so one family's floor can never land in another's database.
+ */
+export async function updateDriveFloorRow(
+  familyId: string,
+  update: (payload: string | null) => string | null
+): Promise<void> {
+  const db = requireHandle();
+  if (cacheDbFamilyId !== familyId) throw handleChangedError('updateDriveFloor');
+  await withIdbRetry('updateDriveFloor', async () => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const row = (await store.get(DRIVE_FLOOR_KEY)) as { payload?: unknown } | undefined;
+    const next = update(typeof row?.payload === 'string' ? row.payload : null);
+    if (next !== null) {
+      await store.put({ id: DRIVE_FLOOR_KEY, payload: next, updatedAt: nowIso() });
+    }
+    await tx.done;
+  });
 }
 
 /** Delete the open-guard baseline row (#61). No-op if the DB is closed/absent. */

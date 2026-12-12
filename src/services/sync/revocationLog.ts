@@ -1,22 +1,50 @@
 import { logEvent } from '@/services/telemetry/logEvent';
 import { slotTombstoneEntryKey } from '@/services/sync/envelopeMerge';
+import type { EnvelopeKeyDictField, RevocationDrops } from '@/services/sync/envelopeMerge';
 import type { BeanpodFileV4 } from '@/types/syncFileV4';
 
 /**
  * Report that a merge (or a pending file) carried wraps the family has revoked
- * (tracker #77). The rate is the old-client resurrection metric: a client older than
+ * (tracker #77). `count` is the old-client resurrection metric: a client older than
  * the tombstone mechanism re-publishes revoked wraps from memory, and current clients
- * drop them again here. Silent at zero. Its own module, not the pure `envelopeMerge`
- * (the Automerge worker imports that one), and not `syncService` (both merge callers
- * need it, and one of them is `syncService` itself).
+ * drop them again here. Silent when nothing was dropped. Its own module, not the pure
+ * `envelopeMerge` (the Automerge worker imports that one), and not `syncService` (both merge
+ * callers need it, and one of them is `syncService` itself).
+ *
+ * The epoch and expiry drops (stale-file protection R5.22) ride the same event, as
+ * `detail: 'epoch=<n> expired=<n>'` (no new allowlisted key). An epoch drop is a stale wrap
+ * refused, so it warns like a tombstone drop; an expiry-only drop is housekeeping and is info.
  */
-export function logRevokedEntriesFiltered(filtered: number, stage: 'merge' | 'pending'): void {
-  if (filtered <= 0) return;
+export function logRevokedEntriesFiltered(
+  drops: Pick<RevocationDrops, 'filtered'> & Partial<RevocationDrops>,
+  stage: 'merge' | 'pending'
+): void {
+  const { filtered, epochDropped = 0, expiredDropped = 0 } = drops;
+  if (filtered <= 0 && epochDropped <= 0 && expiredDropped <= 0) return;
+  logEvent({
+    level: filtered > 0 || epochDropped > 0 ? 'warn' : 'info',
+    surface: 'envelope-revocation',
+    message: 'revoked_entries_filtered',
+    context: {
+      action: 'revoked_entries_filtered',
+      stage,
+      count: filtered,
+      detail: `epoch=${epochDropped} expired=${expiredDropped}`,
+    },
+  });
+}
+
+/**
+ * Sign-in refused because the credential that opened the file is revoked once the document's
+ * revocation mirror is unioned in (R5.23): the file's envelope had lost the tombstone. `kind`
+ * names the envelope dict (`field` in the plan; `kind` is the allowlisted key for it).
+ */
+export function logRevokedCredentialRefused(field: EnvelopeKeyDictField): void {
   logEvent({
     level: 'warn',
     surface: 'envelope-revocation',
-    message: 'revoked_entries_filtered',
-    context: { action: 'revoked_entries_filtered', stage, count: filtered },
+    message: 'revoked_credential_refused',
+    context: { action: 'revoked_credential_refused', kind: field },
   });
 }
 

@@ -11,7 +11,8 @@
  *   - Part keys: `'main'` (single), the child's member id (child split), a generated
  *     `label-<uuid>` (label split, so a rename keeps the part's history).
  *   - Move ids: `moveId(cardId, partKey, at)`.
- *   - Card state is always written WHOLE (`setState`), never patched.
+ *   - A `setState` carries the card's WHOLE target state (the repository writes it
+ *     patch-style, key by key, and deletes the keys it dropped; stale-file protection R4.20).
  *   - A builder that would change nothing returns `ops: []`; the store then skips the write.
  *   - The check-in cycle starts with a stored `'start'` record, appended by `withCycleStart`
  *     to the write that first puts something in an empty deck. The due date is derived

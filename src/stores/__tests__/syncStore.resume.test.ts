@@ -155,6 +155,7 @@ vi.mock('@/services/google/googleAuth', () => ({
   initializeAuth: vi.fn(async () => {}),
   requestAccessToken: vi.fn(async () => 'mock-token'),
   onTokenAcquired: vi.fn(() => () => {}),
+  onAppUpdateRequired: vi.fn(() => () => {}),
   onTokenPermanentlyExpired: vi.fn(() => () => {}),
   fetchGoogleUserEmail: vi.fn(async () => 'owner@example.com'),
   isTokenValid: vi.fn(() => true),
@@ -1209,7 +1210,7 @@ describe('syncStore — restoring from a backup file', () => {
     const syncStore = useSyncStore();
     preload(syncStore);
 
-    await syncStore.decryptPendingFileWithKey({} as CryptoKey);
+    await syncStore.decryptPendingFileWithKey({} as CryptoKey, { kind: 'device' });
 
     expect(basisOfFirstMerge()).toMatchObject({ kind: 'baseline' });
   });

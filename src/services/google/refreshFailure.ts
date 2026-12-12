@@ -63,6 +63,36 @@ export function googleOAuthErrorCode(errOrMessage: unknown): string | null {
   return GOOGLE_OAUTH_ERROR_CODES.find((c) => message.includes(c)) ?? null;
 }
 
+/**
+ * The OAuth proxy's refusal code for a build below its app version floor (stale-file protection,
+ * plan 2026-12-11 R1; `APP_UPDATE_REQUIRED_ERROR` in `infrastructure/lambda/oauth/index.mjs`,
+ * pinned equal by `utils/__tests__/oauthVersionFloorDrift.test.ts`).
+ */
+export const APP_UPDATE_REQUIRED_CODE = 'app_update_required';
+
+/**
+ * Whether an OAuth proxy failure is the proxy refusing THIS BUILD as too old to save safely
+ * (HTTP 426 `app_update_required`), rather than anything about the grant or the network.
+ *
+ * Neither permanent nor transient: the refresh token is fine (never delete it), retrying cannot
+ * help (the same build is refused again), and reconnecting cannot help either (the code exchange
+ * is refused the same way). The only fix is updating the app. Read by `googleAuth` first, at
+ * both of its classification sites, and by `podAccess.classifyDriveFailure`.
+ *
+ * Message substring, like its siblings here: `oauthProxy` puts `<error>: <error_description>`
+ * in both throw sites, so the code travels the way Google's codes do (no error class, see
+ * `podAccess.ts` on the mock factories that class identity would break).
+ */
+export function isAppUpdateRequired(errOrMessage: unknown): boolean {
+  const message =
+    errOrMessage instanceof Error
+      ? errOrMessage.message
+      : typeof errOrMessage === 'string'
+        ? errOrMessage
+        : '';
+  return message.includes(APP_UPDATE_REQUIRED_CODE);
+}
+
 export function isPermanentRefreshFailure(errOrMessage: unknown): boolean {
   const message =
     errOrMessage instanceof Error
@@ -96,6 +126,11 @@ export function isRefreshRejection(errOrMessage: unknown): boolean {
       : typeof errOrMessage === 'string'
         ? errOrMessage
         : '';
+  // ⚠️ THE 426 IS NOT A REFUSAL OF THE GRANT. Its message reads `HTTP 426 — app_update_required`,
+  // which the 4xx match below would count toward the reconnect escalation, and reconnecting
+  // cannot fix an outdated build. Answering it here keeps this predicate and
+  // `isAppUpdateRequired` from ever disagreeing.
+  if (isAppUpdateRequired(message)) return false;
   const m = /HTTP (4\d\d)/.exec(message);
   if (!m) return false;
 

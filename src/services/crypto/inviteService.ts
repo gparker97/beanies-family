@@ -280,7 +280,9 @@ function decodeBase64(input: string): string | null {
 
 // ── Expiry check ────────────────────────────────────────────────────
 
-/** Check whether an invite package has expired. */
-export function isInviteExpired(expiresAt: string): boolean {
-  return new Date(expiresAt).getTime() <= Date.now();
-}
+/**
+ * Check whether an invite package has expired. ONE definition, shared with the envelope
+ * merge's expiry drop (stale-file protection R5.22), so it lives in the pure, eagerly loaded
+ * `envelopeMerge` module and is re-exported here for the redeem paths that already import it.
+ */
+export { isInviteExpired } from '@/services/sync/envelopeMerge';

@@ -1029,8 +1029,9 @@ export interface CardPart {
 /**
  * A family's decision about one card. The id is the static card id for a built-in card
  * (DETERMINISTIC, so two devices keeping the same card converge on one record) or
- * `custom-<uuid>` for a card the family made. Always written whole (a record `set`,
- * never a field patch), so a concurrent write can only ever leave a complete record.
+ * `custom-<uuid>` for a card the family made. Every write carries the whole target state and
+ * lands key by key (`responsibilityRepository`: a patch that deletes dropped keys and creates
+ * a missing card from every key), so a record is never partial and never replaced whole.
  */
 export interface ResponsibilityCardState {
   id: string;

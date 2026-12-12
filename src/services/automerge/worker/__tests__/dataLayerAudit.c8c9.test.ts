@@ -309,4 +309,36 @@ describe('C10: a restore cannot un-remove a member', () => {
     expect(out.removedMembers.m1).toEqual(tomb);
     expect(out.podLineage.seq).toBe(3); // still a new generation
   });
+
+  it('carries the document revocations written since the chosen file (R5.23)', async () => {
+    const both = ['member:m1', 'passkeyWrappedKeys:cred-old'];
+    // The chosen file: an older generation that already held one tombstone.
+    const older = Automerge.change(seeded(), (d) => {
+      (d as Any).revocations['passkeyWrappedKeys:cred-old'] = {
+        revokedAt: '2026-09-01T00:00:00.000Z',
+      };
+      (d as Any).podLineage = { id: 'L1', seq: 1 };
+    });
+    // This device: a newer generation that revoked m1's access after that file.
+    const mine = Automerge.change(Automerge.clone(older), (d) => {
+      (d as Any).revocations['member:m1'] = {
+        revokedAt: '2026-10-02T00:00:00.000Z',
+        revokedBy: 'm0',
+      };
+      (d as Any).podLineage = { id: 'L2', seq: 2 };
+    });
+    ap.loadSnapshot(Automerge.save(mine));
+    const res = await ap.mergeRemoteEnvelope(await envelopeFor(older, key), 'fam', {
+      kind: 'user-file',
+      heads: null,
+    });
+    expect(res.action).toBe('adopted');
+    const out = js(Automerge.load(ap.exportSnapshot().binary));
+    expect(Object.keys(out.revocations).sort()).toEqual(both);
+    expect(out.revocations['member:m1']).toEqual({
+      revokedAt: '2026-10-02T00:00:00.000Z',
+      revokedBy: 'm0',
+    });
+    expect(Object.keys(res.revocations?.revocations ?? {}).sort()).toEqual(both);
+  });
 });

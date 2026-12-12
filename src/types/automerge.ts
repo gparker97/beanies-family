@@ -43,6 +43,7 @@ import type {
   Settings,
   PodLineage,
 } from './models';
+import type { EnvelopeTombstone } from './syncFileV4';
 
 /**
  * Automerge CRDT document schema.
@@ -206,6 +207,34 @@ export interface FamilyDocument {
    * `Automerge.from`).
    */
   foldedCounters?: Record<string, number | { v: number; s: number }>;
+  /**
+   * The encrypted mirror of the envelope's `revokedKeys` (stale-file protection R5.23): the
+   * same tombstone key strings and values, grow-only, so it merges as a plain union with no
+   * conflict rule of its own. A stale envelope can lose a tombstone; this map, merged as part
+   * of the document, cannot, and every envelope adoption unions it back in
+   * (`services/sync/documentRevocations.ts`). Written only by the `recordRevocations` named op
+   * (`worker/revocationsMirror.ts`), never deleted from.
+   *
+   * Created by its stored migration change (`MIGRATED_ROOT_KEYS`), so every device writes into
+   * the SAME map object. Optional because a pod no current build has opened has none; builds
+   * older than the mirror ignore the root (an unknown root costs them one full projection on a
+   * merge that writes into it, as `counterDeltas` did).
+   */
+  revocations?: Record<string, EnvelopeTombstone>;
+  /**
+   * The heal ledger (stale-file protection R4.17): which displaced maps a device has healed,
+   * and at which heads. Keys are flat, `"<displacementId>|<actorId>"`, one per healing device
+   * per displacement; the value is that device's heads right after its heal, comma-joined. A
+   * later healer reads the union of every entry's heads for the displacement as its base, so a
+   * deliberate revert after a heal stays reverted and a late writer's value is still restored.
+   * Never a nested map per displacement: two devices creating that map at once would hide one
+   * entry in a conflict. Written only by `worker/healDisplaced.ts`, and only when its heal wrote
+   * a value; never deleted from.
+   *
+   * Created by its stored migration change (`MIGRATED_ROOT_KEYS`), so every device writes into
+   * the SAME map object. Optional for the same reason as `revocations`.
+   */
+  healLedger?: Record<string, string>;
 }
 
 /**
@@ -224,6 +253,8 @@ export const NON_COLLECTION_KEYS = [
   'podLineage',
   'counterDeltas',
   'foldedCounters',
+  'revocations',
+  'healLedger',
 ] as const satisfies readonly (keyof FamilyDocument)[];
 
 /** Collection names (excludes the singletons — see `NON_COLLECTION_KEYS`) */
@@ -299,16 +330,23 @@ export const COUNTER_COLLECTION_NAMES = [
 
 /**
  * Every root key `migrateDoc` creates with a stored, deterministic change when it is ABSENT
- * (#117, ADR-039 §10): each collection map, plus the Phase 2 `counterDeltas` map. The
- * `MIGRATION_CHANGES` table is typed `Record<MigratedRootKey, string>`, so a key listed here
- * without a stored change is a compile error.
+ * (#117, ADR-039 §10): each collection map, plus the Phase 2 `counterDeltas` map and the
+ * revocation mirror `revocations` (stale-file protection R5.23) and the heal ledger
+ * `healLedger` (R4.17). The `MIGRATION_CHANGES` table is typed `Record<MigratedRootKey, string>`,
+ * so a key listed here without a stored change is a compile error.
  *
- * ⚠️ `counterDeltas` IS HERE, `settings`/`podLineage`/`foldedCounters` ARE NOT. A map that two
- * devices write keys into must be ONE object on every device, or one device's keys vanish at
- * the merge; the singletons are written whole or only by `Automerge.from`, and seeding them
- * would emit a change into every legacy pod for nothing.
+ * ⚠️ `counterDeltas`, `revocations` and `healLedger` ARE HERE,
+ * `settings`/`podLineage`/`foldedCounters` ARE NOT. A map that two devices write keys into must
+ * be ONE object on every device, or one device's keys vanish at the merge; the singletons are
+ * written whole or only by `Automerge.from`, and seeding them would emit a change into every
+ * legacy pod for nothing.
  */
-export const MIGRATED_ROOT_KEYS = [...COLLECTION_NAMES, 'counterDeltas'] as const;
+export const MIGRATED_ROOT_KEYS = [
+  ...COLLECTION_NAMES,
+  'counterDeltas',
+  'revocations',
+  'healLedger',
+] as const;
 
 /** A root key with a stored migration change. See `MIGRATED_ROOT_KEYS`. */
 export type MigratedRootKey = (typeof MIGRATED_ROOT_KEYS)[number];

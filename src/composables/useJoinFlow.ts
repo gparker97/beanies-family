@@ -39,9 +39,11 @@ import {
 import {
   ensureRedirectAuthSettled,
   tryGetSilentToken,
+  wasRefusedAsAppTooOld,
   shouldUseRedirectAuth,
   getGoogleAccountEmail,
 } from '@/services/google/googleAuth';
+import { isAppUpdateRequired } from '@/services/google/refreshFailure';
 import { usePickBeanpodFile } from '@/composables/usePickBeanpodFile';
 import { getDeviceInfo, tail } from '@/utils/diagnostics';
 import { platformContext } from '@/utils/platformLabel';
@@ -51,6 +53,7 @@ import { severityFor } from '@/utils/pagingPolicy';
 import { logEvent } from '@/services/telemetry/logEvent';
 import type { FamilyMember, RegistryEntry } from '@/types/models';
 import type { InviteKeyPackage } from '@/types/syncFileV4';
+import type { OpeningCredential } from '@/services/sync/envelopeMerge';
 import { refuseMagicLink, type MagicLinkRefusal } from '@/services/auth/magicLink';
 import { emitLinkRedeemed } from '@/services/telemetry/loginFlowEvents';
 
@@ -120,7 +123,14 @@ export type JoinErrorCode =
   | 'NO_UNCLAIMED_MEMBERS'
   // C10: another joiner claimed the picked member first (`authStore.joinFamily` refused
   // the overwrite). The way out is picking again, so the step returns to the grid.
-  | 'MEMBER_ALREADY_CLAIMED';
+  | 'MEMBER_ALREADY_CLAIMED'
+  // The family's document revokes the link that opened the file, though the file's envelope
+  // still held it (stale-file protection R5.23). Nothing was opened.
+  | 'CREDENTIAL_REVOKED'
+  // THIS BUILD is too old: the OAuth proxy refused it a Drive token (HTTP 426
+  // `app_update_required`, stale-file protection R1). `recordError` names it from the error
+  // itself, whichever step the refusal surfaced in (code exchange, refresh, Picker auth).
+  | 'APP_TOO_OLD';
 
 /**
  * A failed decrypt, as the error `tryStep` should record.
@@ -176,12 +186,18 @@ const JOIN_CODE_FOR_KIND = {
 
 function asJoinDecryptError(result: {
   error?: string;
+  /** The document revokes the link (R5.23): its own code, never "ask for a new link". */
+  credentialRevoked?: boolean;
   // Any blocker: a lineage block reaches the join path too, and must not be
   // reported as a wrong password.
   payloadError?: RemoteBlocker;
 }): Error & { joinCode?: JoinErrorCode } {
   const err: Error & { joinCode?: JoinErrorCode } =
     result.payloadError ?? new Error(result.error ?? 'Decryption failed');
+  if (result.credentialRevoked) {
+    err.joinCode = 'CREDENTIAL_REVOKED';
+    return err;
+  }
   // ⚠️ Payload-family only. The join path can now also receive a lineage or
   // merge block, and neither is a decrypt problem: they carry their own copy
   // and must not be tagged `FILE_CORRUPT` (which tells a joiner the family's
@@ -381,6 +397,27 @@ export const JOIN_ERRORS = {
   /** The family file was saved by a newer beanies. Update, then reopen the link. */
   FILE_NEWER_VERSION: {
     messageKey: 'join.error.newerVersion',
+    recoveries: ['updateApp'],
+    severity: 'warning',
+    impact: 'degraded',
+  },
+  /**
+   * The proxy refused this build a Drive token (stale-file protection R1). The
+   * `FILE_NEWER_VERSION` shape: only an update fixes it, so the update is the one action, and it
+   * is degraded (no page) because the refusal is the server working as designed.
+   */
+  /**
+   * The document revokes this joining or magic link (R5.23). The same sentence as every other
+   * revoked sign-in; no button, because retrying the same link is refused the same way.
+   */
+  CREDENTIAL_REVOKED: {
+    messageKey: 'password.credentialRevoked',
+    recoveries: [],
+    severity: 'warning',
+    impact: 'degraded',
+  },
+  APP_TOO_OLD: {
+    messageKey: 'join.error.appTooOld',
     recoveries: ['updateApp'],
     severity: 'warning',
     impact: 'degraded',
@@ -605,17 +642,25 @@ export function useJoinFlow() {
    * maintainers don't have to chase the allowlist for every new field.
    */
   function recordError(
-    code: JoinErrorCode,
+    requested: JoinErrorCode,
     context: Record<string, unknown> = {},
     err?: unknown
   ): void {
-    currentError.value = { code, context };
-
     // Build a Slack-bound detail string from whatever the caller gave us.
     const detail =
       (typeof context.message === 'string' && context.message) ||
       (typeof context.error === 'string' && context.error) ||
       '';
+
+    // ⚠️ THE PROXY REFUSING THIS BUILD OUTRANKS THE STEP'S OWN CODE (stale-file protection R1).
+    // The refusal surfaces in whichever step asked for a token (the redirect's code exchange,
+    // the popup's, a Picker sign-in), and each of those codes offers a retry or a different
+    // account, which the proxy refuses the same way. Refined here, in the one recorder, so no
+    // step can miss it; read from the error itself and from the detail (some steps pass only a
+    // message).
+    const code: JoinErrorCode =
+      isAppUpdateRequired(err) || isAppUpdateRequired(detail) ? 'APP_TOO_OLD' : requested;
+    currentError.value = { code, context };
 
     reportError({
       // The registry's `impact` decides paging, paired with the per-code surface: only the
@@ -875,7 +920,16 @@ export function useJoinFlow() {
       return 'auth';
     }
     const silent = await tryGetSilentToken();
-    if (!silent) return 'auth';
+    if (!silent) {
+      // The refresh was refused because THIS BUILD is too old (R1), not because there is no
+      // grant. 'auth' would send the joiner through a sign-in whose code exchange the proxy
+      // refuses the same way; say so now, with the update action.
+      if (wasRefusedAsAppTooOld()) {
+        recordError('APP_TOO_OLD', { error: 'the OAuth proxy refused this build a token' });
+        return 'error';
+      }
+      return 'auth';
+    }
 
     // ⚠️ SHORT-CIRCUITS ONLY 'needs-pick', which is the one outcome decided by the HTTP status
     // alone and so is exact to replay. Every other exit consults `syncStore.error` /
@@ -1137,15 +1191,27 @@ export function useJoinFlow() {
    * magic-link resolver differ ONLY in how they find the wrap. Every error arm below is
    * unchanged from the invite-only version.
    */
-  async function decryptPendingWithWrap(pkg: InviteKeyPackage, token: string): Promise<boolean> {
+  async function decryptPendingWithWrap(
+    pkg: InviteKeyPackage,
+    token: string,
+    /** The envelope entry `pkg` is (R5.23): the store refuses it when the document revokes it. */
+    credential: OpeningCredential
+  ): Promise<boolean> {
     const decrypted = await tryStep('FILE_DECRYPT_FAILED', async () => {
       const fk = await redeemInviteToken(pkg, token);
-      const result = await syncStore.decryptPendingFileWithKey(fk);
+      const result = await syncStore.decryptPendingFileWithKey(fk, credential);
       if (!result.success) throw asJoinDecryptError(result);
       return true;
     });
     if (!decrypted && linkMode.value)
-      emitLinkRedeemed({ kind: linkKind(), ok: false, errorCode: 'decrypt-failed' });
+      emitLinkRedeemed({
+        kind: linkKind(),
+        ok: false,
+        errorCode:
+          currentError.value?.code === 'CREDENTIAL_REVOKED'
+            ? 'credential-revoked'
+            : 'decrypt-failed',
+      });
     return decrypted ?? false;
   }
 
@@ -1176,7 +1242,11 @@ export function useJoinFlow() {
     }
 
     // Non-null: `refuseMagicLink` returns 'no-entry' when the package is missing.
-    return decryptPendingWithWrap(pkg!, inviteToken.value);
+    return decryptPendingWithWrap(pkg!, inviteToken.value, {
+      kind: 'wrap',
+      field: 'memberLinkKeys',
+      key: memberId,
+    });
   }
 
   async function tryInviteTokenDecrypt(): Promise<boolean> {
@@ -1203,7 +1273,11 @@ export function useJoinFlow() {
       return false;
     }
 
-    return decryptPendingWithWrap(pkg, inviteToken.value);
+    return decryptPendingWithWrap(pkg, inviteToken.value, {
+      kind: 'wrap',
+      field: 'inviteKeys',
+      key: tokenHash,
+    });
   }
 
   /**
@@ -1309,7 +1383,7 @@ export function useJoinFlow() {
       return;
     }
 
-    if (autoResult === 'error') return; // FILE_READ_FAILED already set
+    if (autoResult === 'error') return; // FILE_READ_FAILED (or APP_TOO_OLD) already set
 
     // 'auth' or 'needs-pick' — both require an interactive Picker tap.
     if (!triggeredByGesture) {

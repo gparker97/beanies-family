@@ -33,6 +33,8 @@
 import { PayloadLoadError, payloadErrorKind, type PayloadErrorKind } from '@/types/sync';
 import type { StructuredErrorEntry } from '@/utils/structuredError';
 import { isGoogleStorageQuotaReason, isGoogleThrottleReason } from '@/utils/googleApiError';
+// A leaf module (no imports), so this keeps the no-class-identity rule above.
+import { isAppUpdateRequired } from '@/services/google/refreshFailure';
 
 export type PodAccessErrorCode =
   | 'OFFLINE'
@@ -50,7 +52,12 @@ export type PodAccessErrorCode =
   // the opposite sentence: telling someone to update would send them looking for
   // a fix that does not exist. It reached `VERIFY_UNAVAILABLE` before, which is
   // a RETRYABLE warning, i.e. endless retry on a file no retry can open.
-  | 'FILE_OLDER_VERSION';
+  | 'FILE_OLDER_VERSION'
+  // THIS BUILD is too old: the OAuth proxy refused it a Drive token (HTTP 426
+  // `app_update_required`, stale-file protection R1). Saving to Drive stops; the data on
+  // this device stays readable and editable. `updateApp` is the one fix: a reconnect would be
+  // refused the same way, so `reconnectAccount` must never be offered for it.
+  | 'APP_TOO_OLD';
 
 /**
  * The recovery actions. Every one restores access to the ORIGINAL file.
@@ -148,6 +155,15 @@ export const POD_ACCESS_ERRORS = {
   FILE_OLDER_VERSION: {
     messageKey: 'podOlderVersion.inline',
     recoveries: [],
+    severity: 'warning',
+    impact: 'degraded',
+  },
+  // The `FILE_NEWER_VERSION` shape: one button, `updateApp` (`runAppUpdateAction`, which never
+  // rejects and reports its own failures). The banner stays up after a failed update so the
+  // action can be retried.
+  APP_TOO_OLD: {
+    messageKey: 'podAccess.error.appTooOld',
+    recoveries: ['updateApp'],
     severity: 'warning',
     impact: 'degraded',
   },
@@ -258,6 +274,11 @@ export function classifyDriveFailure(e: unknown): PodAccessErrorCode {
     const versionCode = VERSION_CODE_FOR_KIND[payloadErrorKind(e)];
     if (versionCode) return versionCode;
   }
+  // ⚠️ ABOVE `navigator.onLine` AND ABOVE `isTokenExpiredError`. The OAuth proxy answered, so
+  // "offline" is provably wrong; and the getters throw this as a `TokenExpiredError` (keeping
+  // that class's contract), which the token arm below would send to a reconnect the proxy
+  // refuses the same way. Message-matched, like the rest of this module's duck typing.
+  if (isAppUpdateRequired(e)) return 'APP_TOO_OLD';
   // ⚠️ AN HTTP STATUS OUTRANKS `navigator.onLine`, AND THAT IS A PROOF, NOT A
   // PREFERENCE. Receiving a status means the request REACHED Google and Google
   // answered, so `onLine === false` is provably wrong in this branch. It used to

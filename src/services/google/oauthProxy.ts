@@ -12,6 +12,8 @@
  * Path-B self-hosters typically set only `VITE_OAUTH_PROXY_URL`.
  */
 
+import { APP_VERSION } from '@/constants/appVersion';
+
 export interface TokenResponse {
   access_token: string;
   refresh_token?: string;
@@ -114,6 +116,10 @@ export async function exchangeCodeForTokens(params: {
       ...(params.codeVerifier ? { code_verifier: params.codeVerifier } : {}),
       redirect_uri: params.redirectUri,
       client_id: params.clientId,
+      // Stale-file protection (plan 2026-12-11 R1): the proxy can refuse a build below its
+      // optional version floor with HTTP 426 `app_update_required`. A JSON body field, not a
+      // header, so no CORS change. Never forwarded to Google.
+      app_version: APP_VERSION,
     }),
   });
 
@@ -162,6 +168,8 @@ export async function refreshAccessToken(params: {
     body: JSON.stringify({
       refresh_token: params.refreshToken,
       client_id: params.clientId,
+      // See the exchange above: the proxy's optional version floor (R1).
+      app_version: APP_VERSION,
     }),
   });
 

@@ -6,7 +6,7 @@
  * Presentational. The host owns the message (`createDriveFailureMessage`) and the
  * three handlers that change its own state (`retry`, `chooseAccount`, `useLocal`); the registry
  * (`createDriveRecoveries`) decides which recoveries apply on this device; this component owns
- * their labels, the two that need no host state (`getApp`, the help link), and the one tap event
+ * their labels, the three that need no host state (`getApp`, `updateApp`, the help link), and the one tap event
  * per recovery. It also owns the per-code illustration, and `consent-denied` is the only code
  * that has one: a drawn copy of Google's file-access checkbox row (`GoogleConsentRow`).
  *
@@ -29,6 +29,7 @@ import type { UIStringKey } from '@/services/translation/uiStrings';
 import { HELP_PATHS, openHelpArticle } from '@/utils/helpLinks';
 import { MARKETING_URL } from '@/utils/marketing';
 import { openExternal } from '@/utils/openExternal';
+import { runAppUpdateAction } from '@/utils/appUpdateAction';
 
 const props = defineProps<{
   code: CreateDriveErrorCode;
@@ -52,6 +53,7 @@ const LABELS: Record<CreateDriveRecovery, UIStringKey> = {
   chooseAccount: 'join.recovery.signInDifferentAccount',
   useLocal: 'storage.useLocalInstead',
   getApp: 'createPod.driveError.getApp',
+  updateApp: 'join.recovery.updateApp',
 };
 
 /** Which recoveries apply is the registry's decision (`createDriveRecoveries`); this only renders. */
@@ -83,6 +85,12 @@ function handleRecovery(action: CreateDriveRecovery) {
       // browser cannot. Absolute and through `openExternal`, as every cross-origin link must be.
       openExternal(`${MARKETING_URL}/download`);
       return;
+    case 'updateApp':
+      // The proxy refused this build (stale-file protection R1). Reload on web, the store on
+      // native; `runAppUpdateAction` never rejects and reports its own failures, and the stack
+      // stays on screen so the tap can be repeated.
+      void runAppUpdateAction();
+      return;
   }
 }
 
@@ -97,7 +105,7 @@ function handleHelp() {
     <BaseButton
       v-for="action in recoveries"
       :key="action"
-      :variant="action === 'retry' ? 'primary' : 'outline'"
+      :variant="action === 'retry' || action === 'updateApp' ? 'primary' : 'outline'"
       class="w-full"
       :disabled="disabled"
       :data-recovery="action"

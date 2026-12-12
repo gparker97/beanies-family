@@ -32,6 +32,18 @@ describe('Settings Clear Data (C6)', () => {
     expect(teardown).toBeLessThan(del);
   });
 
+  it('ends the queued-save session after the delete and before the reload', () => {
+    // The marker is in sessionStorage, which the reload keeps: found in a browser, where it
+    // survived Clear Data and reported unsaved work for a family the device no longer held.
+    const fn = handler();
+    const del = fn.indexOf('deleteFamilyDatabase(');
+    const end = fn.indexOf('syncStore.endQueuedSaveSession()');
+    const reload = fn.indexOf('window.location.reload()');
+    for (const at of [del, end, reload]) expect(at).toBeGreaterThan(-1);
+    expect(del).toBeLessThan(end);
+    expect(end).toBeLessThan(reload);
+  });
+
   it('a declined discard returns before anything is cleared', () => {
     expect(handler()).toMatch(
       /if \(!\(await confirmDiscardUnsavedWork\(unsaved, 'clear-data'\)\)\) return;/

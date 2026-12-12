@@ -9,9 +9,17 @@
  * builders that emit `deleteState` / `deleteMove` plus this file.
  *
  * Load-bearing rules:
- *   - Card state is always written WHOLE (`set`), never patched. Two adults dealing the
- *     same card at once resolve to one complete version (last writer wins per card), and a
- *     delete racing a deal on another device can only resurrect a complete record.
+ *   - A builder's card state is the card's WHOLE target state, written PATCH-STYLE (stale-file
+ *     protection R4.20): `patchOp` writes it key by key against the projection's record (its
+ *     base, so a peer's concurrent change to another key is kept), deletes the keys the new
+ *     state dropped, and creates a missing card from every key (`onMissing: 'create'`: the worker
+ *     writes a created record whole, whatever its base), so a record is never partial; an edit
+ *     that reaches the worker after a merge deleted the card resurrects it complete, as the
+ *     whole-record `set` did. Never a whole-record `set` over an existing card: that assigns a
+ *     new map over the old one and orphans a concurrent per-key write. Parts are matched by
+ *     their `key` (`KEY_FIELDS.parts`), so two adults changing one part's holder converge on
+ *     one part. A delete racing a deal on another device now wins (the deal's writes land in
+ *     the deleted record).
  *   - Moves and check-ins are WRITE-ONCE. There is no update path; do not add one.
  *   - The ONLY paths that delete moves are `deleteCustom` (that card's moves),
  *     `restoreDefaults` (every move) and `undo` of a move the same session just created.
@@ -21,7 +29,12 @@
  * NOTE the caller cannot read success from the return value: a batch mutation resolves to
  * `undefined`. The store verifies with `isDeckOpApplied` (a projection read) instead.
  */
-import { createAutomergeRepository, stripUndefined, toPlain } from '../automergeRepository';
+import {
+  createAutomergeRepository,
+  patchOp,
+  stripUndefined,
+  toPlain,
+} from '../automergeRepository';
 import { getById } from '../projection';
 import { mutate } from '../worker/docClient';
 import type { MutationOp } from '../worker/protocol';
@@ -48,14 +61,19 @@ export const getAllCheckIns = checkInRepo.getAll;
 
 function toMutation(op: DeckOp): MutationOp {
   switch (op.op) {
-    case 'setState':
-      return {
-        op: 'set',
-        collection: 'responsibilityCards',
-        id: op.state.id,
-        // Automerge rejects `undefined`; `toPlain` also drops it from nested parts.
-        entity: toPlain(stripUndefined(op.state)),
-      };
+    case 'setState': {
+      // Automerge rejects `undefined`; `toPlain` also drops it from nested parts.
+      const state = toPlain(stripUndefined(op.state)) as unknown as Record<string, unknown>;
+      const current = getById('responsibilityCards', op.state.id) as
+        Record<string, unknown> | undefined;
+      // eslint-disable-next-line security/detect-object-injection -- own keys of the stored card
+      const deleteKeys = Object.keys(current ?? {}).filter((key) => state[key] === undefined);
+      return patchOp('responsibilityCards', op.state.id, state, {
+        onMissing: 'create',
+        ...(current ? { current } : {}),
+        ...(deleteKeys.length ? { deleteKeys } : {}),
+      });
+    }
     case 'deleteState':
       return { op: 'delete', collection: 'responsibilityCards', id: op.id };
     case 'setMove':

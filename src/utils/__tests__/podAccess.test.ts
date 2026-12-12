@@ -31,6 +31,7 @@ const ALL_CODES: PodAccessErrorCode[] = [
   'NO_HOME',
   'FILE_NEWER_VERSION',
   'FILE_OLDER_VERSION',
+  'APP_TOO_OLD',
 ];
 
 function setOnline(value: boolean): void {
@@ -308,5 +309,45 @@ describe('classifyDriveFailure — the version arms', () => {
     expect(classifyDriveFailure(new CorruptPayloadError('bad', 'materialize', null))).toBe(
       'VERIFY_UNAVAILABLE'
     );
+  });
+});
+
+// Stale-file protection, plan 2026-12-11 R1.4: the OAuth proxy refused THIS BUILD a token.
+describe('classifyDriveFailure and a build the OAuth proxy refuses (APP_TOO_OLD)', () => {
+  // What `googleAuth.getValidTokenSilent` throws after a refusal: a TokenExpiredError that keeps
+  // the class's "silent refresh failed" contract and carries the proxy's code.
+  const getterError = () =>
+    new TokenExpiredError(
+      'Google token refused by the OAuth proxy (app_update_required: this app version is too old to save); silent refresh failed'
+    );
+
+  it('names it APP_TOO_OLD, not CONSENT_EXPIRED (a reconnect would be refused the same way)', () => {
+    expect(isTokenExpiredError(getterError())).toBe(true);
+    expect(classifyDriveFailure(getterError())).toBe('APP_TOO_OLD');
+  });
+
+  it('outranks navigator.onLine: the proxy answered, so the device is online', () => {
+    setOnline(false);
+    expect(classifyDriveFailure(getterError())).toBe('APP_TOO_OLD');
+  });
+
+  it("reads the proxy's raw refusal messages too", () => {
+    expect(
+      classifyDriveFailure(new Error('Token refresh failed: HTTP 426 — app_update_required: x'))
+    ).toBe('APP_TOO_OLD');
+    expect(classifyDriveFailure(new Error('Token exchange failed: app_update_required: x'))).toBe(
+      'APP_TOO_OLD'
+    );
+  });
+
+  it('offers only the update action, never a reconnect, and does not page', () => {
+    expect(POD_ACCESS_ERRORS.APP_TOO_OLD.recoveries).toEqual(['updateApp']);
+    expect(POD_ACCESS_ERRORS.APP_TOO_OLD.severity).toBe('warning');
+    expect(POD_ACCESS_ERRORS.APP_TOO_OLD.impact).toBe('degraded');
+    expect(POD_ACCESS_ERRORS.APP_TOO_OLD.messageKey).toBe('podAccess.error.appTooOld');
+  });
+
+  it('leaves an ordinary token lapse on CONSENT_EXPIRED', () => {
+    expect(classifyDriveFailure(new TokenExpiredError())).toBe('CONSENT_EXPIRED');
   });
 });

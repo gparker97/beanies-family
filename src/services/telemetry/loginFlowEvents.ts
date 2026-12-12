@@ -389,7 +389,14 @@ export function emitDeviceApprovalRequested(): void {
  * with it.
  */
 export type RequesterErrorCode =
-  'no_pending' | 'payload' | 'decrypt' | 'poll_failed' | 'qr_unavailable' | 'request_failed';
+  | 'no_pending'
+  | 'payload'
+  | 'decrypt'
+  // The family's document revokes the approval (stale-file protection R5.23).
+  | 'revoked'
+  | 'poll_failed'
+  | 'qr_unavailable'
+  | 'request_failed';
 
 export type ApproverErrorCode =
   | 'no_family_key'

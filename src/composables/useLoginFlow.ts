@@ -355,7 +355,9 @@ export function useLoginFlow(opts: {
       const { importFamilyKey } = await import('@/services/crypto/familyKeyService');
       const { base64ToBuffer } = await import('@/utils/encoding');
       const fk = await importFamilyKey(new Uint8Array(base64ToBuffer(cachedKeyB64)));
-      const result = await syncStore.decryptPendingFileWithKey(fk);
+      // A key this device holds: member removal governs it, not a tombstone (the prove that
+      // follows runs the #77 roster gate).
+      const result = await syncStore.decryptPendingFileWithKey(fk, { kind: 'device' });
       return result.success;
     } catch {
       return false;
@@ -951,7 +953,9 @@ export function useLoginFlow(opts: {
       }
 
       if (syncStore.hasPendingEncryptedFile) {
-        const dec = await syncStore.decryptPendingFileWithKey(unlock.familyKey);
+        // The PIN's wrap is held by this device, not the envelope: member removal governs it
+        // (`gateProvenMember` below), and an unclaim has already invalidated it.
+        const dec = await syncStore.decryptPendingFileWithKey(unlock.familyKey, { kind: 'device' });
         if (dec.payloadError) {
           // NOT a credential failure: the PIN unwrapped the key correctly and
           // the pod would not open. `auth.signInFailed` reads as a wrong PIN,

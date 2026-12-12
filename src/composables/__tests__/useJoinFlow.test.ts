@@ -102,10 +102,12 @@ const mockGoogleAuth = {
   silent: vi.fn(async () => null as string | null),
   email: 'actual@example.com' as string | null,
   redirectAuth: false,
+  refusedAsTooOld: false,
 };
 vi.mock('@/services/google/googleAuth', () => ({
   ensureRedirectAuthSettled: () => mockGoogleAuth.completeRedirect(),
   tryGetSilentToken: () => mockGoogleAuth.silent(),
+  wasRefusedAsAppTooOld: () => mockGoogleAuth.refusedAsTooOld,
   getGoogleAccountEmail: () => mockGoogleAuth.email,
   shouldUseRedirectAuth: () => mockGoogleAuth.redirectAuth,
 }));
@@ -165,6 +167,7 @@ function reset(): void {
   mockGoogleAuth.silent = vi.fn(async () => null);
   mockGoogleAuth.email = 'actual@example.com';
   mockGoogleAuth.redirectAuth = false;
+  mockGoogleAuth.refusedAsTooOld = false;
   setUrl('/');
 }
 
@@ -200,6 +203,8 @@ const ALL_ERROR_CODES: JoinErrorCode[] = [
   'INVITE_LINK_UNPARSEABLE',
   'NO_UNCLAIMED_MEMBERS',
   'MEMBER_ALREADY_CLAIMED',
+  'CREDENTIAL_REVOKED',
+  'APP_TOO_OLD',
 ];
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
@@ -1223,6 +1228,97 @@ describe('useJoinFlow', () => {
     });
   });
 
+  // Stale-file protection R5.23: the file's envelope still held the link, the family's document
+  // revokes it. The store refuses; the join flow names its credential and shows the refusal.
+  describe('CREDENTIAL_REVOKED (the document revokes the link)', () => {
+    const REFUSED = {
+      success: false,
+      error: 'Credential revoked',
+      errorKey: 'password.credentialRevoked',
+      credentialRevoked: true,
+    };
+
+    async function openLink(params: { magicLink?: boolean; memberId?: string }, envelope: object) {
+      const { buildInviteLink } = await import('@/services/crypto/inviteService');
+      setUrl(
+        buildInviteLink({
+          familyId: 'fam',
+          token: 'tok',
+          provider: 'google_drive',
+          fileId: 'drive-1',
+          ...params,
+        }).replace('http://localhost:3000', '')
+      );
+      mockGoogleAuth.silent = vi.fn(async () => 'silent-token');
+      mockSyncStore.loadFromGoogleDrive = vi.fn(async () => ({
+        success: false,
+        needsPassword: true,
+      }));
+      mockSyncStore.pendingEncryptedFile = { envelope };
+      vi.mocked(mockSyncStore.decryptPendingFileWithKey).mockResolvedValueOnce(REFUSED as never);
+
+      const { useJoinFlow } = await import('../useJoinFlow');
+      const flow = useJoinFlow();
+      await flow.init();
+      return flow;
+    }
+
+    it('a joining link names its inviteKeys entry, and the refusal is shown at warning', async () => {
+      const flow = await openLink(
+        {},
+        { inviteKeys: { 'hash:tok': { wrapped: 'w', salt: 's', expiresAt: 'never' } } }
+      );
+
+      expect(mockSyncStore.decryptPendingFileWithKey).toHaveBeenCalledWith('family-key', {
+        kind: 'wrap',
+        field: 'inviteKeys',
+        key: 'hash:tok',
+      });
+      expect(flow.currentError.value?.code).toBe('CREDENTIAL_REVOKED');
+      expect(mockReportError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'warning',
+          context: expect.objectContaining({ error_code: 'CREDENTIAL_REVOKED' }),
+        })
+      );
+    });
+
+    it('a magic link names its memberLinkKeys entry', async () => {
+      const flow = await openLink(
+        { magicLink: true, memberId: 'mem-7' },
+        {
+          keyId: 'k',
+          memberLinkKeys: {
+            'mem-7': {
+              wrapped: 'w',
+              salt: 's',
+              expiresAt: 'never',
+              tokenHash: 'hash:tok',
+              keyId: 'k',
+              createdAt: '2026-09-01T00:00:00.000Z',
+            },
+          },
+        }
+      );
+
+      expect(mockSyncStore.decryptPendingFileWithKey).toHaveBeenCalledWith('family-key', {
+        kind: 'wrap',
+        field: 'memberLinkKeys',
+        key: 'mem-7',
+      });
+      expect(flow.currentError.value?.code).toBe('CREDENTIAL_REVOKED');
+    });
+
+    it('renders the shared revoked-sign-in sentence, with no button', async () => {
+      const { JOIN_ERRORS } = await import('../useJoinFlow');
+      expect(JOIN_ERRORS.CREDENTIAL_REVOKED).toMatchObject({
+        messageKey: 'password.credentialRevoked',
+        recoveries: [],
+        impact: 'degraded',
+      });
+    });
+  });
+
   describe('NO_UNCLAIMED_MEMBERS', () => {
     it('fires when every member is already claimed', async () => {
       const { buildInviteLink } = await import('@/services/crypto/inviteService');
@@ -1517,6 +1613,106 @@ describe('useJoinFlow', () => {
 
       expect(flow.currentError.value?.code).toBe('OAUTH_REDIRECT_FAILED');
       expect(flow.currentError.value?.context?.error).toContain('redirect oh no');
+    });
+  });
+
+  // Stale-file protection R1: the OAuth proxy refuses THIS BUILD a token. Every join step that
+  // asks for one must show the update, never a retry or a different account.
+  describe('APP_TOO_OLD (the proxy refused this build)', () => {
+    const REFUSAL =
+      'Token exchange failed: HTTP 426 \u2014 app_update_required: This version of beanies.family is too old to save your family\u2019s data safely.';
+
+    it('offers exactly the Update action and does not page', async () => {
+      const { JOIN_ERRORS } = await import('../useJoinFlow');
+      expect(JOIN_ERRORS.APP_TOO_OLD).toMatchObject({
+        messageKey: 'join.error.appTooOld',
+        recoveries: ['updateApp'],
+        impact: 'degraded',
+      });
+    });
+
+    it('a refused redirect code exchange is recorded as APP_TOO_OLD, at warning', async () => {
+      const { buildInviteLink } = await import('@/services/crypto/inviteService');
+      setUrl(
+        buildInviteLink({ familyId: 'fam', provider: 'google_drive' }).replace(
+          'http://localhost:3000',
+          ''
+        )
+      );
+      mockGoogleAuth.completeRedirect = vi.fn(async () => {
+        throw new Error(REFUSAL);
+      });
+
+      const { useJoinFlow } = await import('../useJoinFlow');
+      const flow = useJoinFlow();
+      await flow.init();
+
+      expect(flow.currentError.value?.code).toBe('APP_TOO_OLD');
+      expect(mockReportError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          severity: 'warning',
+          context: expect.objectContaining({ error_code: 'APP_TOO_OLD' }),
+        })
+      );
+    });
+
+    it('a Picker sign-in the proxy refused is APP_TOO_OLD, not PICKER_AUTH_FAILED', async () => {
+      const { buildInviteLink } = await import('@/services/crypto/inviteService');
+      setUrl(
+        buildInviteLink({ familyId: 'fam', provider: 'google_drive' }).replace(
+          'http://localhost:3000',
+          ''
+        )
+      );
+      mockPick.mockResolvedValueOnce({ kind: 'failed', reason: 'auth', message: REFUSAL });
+
+      const { useJoinFlow } = await import('../useJoinFlow');
+      const flow = useJoinFlow();
+      await flow.init();
+      await flow.handleAuthTap();
+
+      expect(flow.currentError.value?.code).toBe('APP_TOO_OLD');
+    });
+
+    it('a refused silent refresh stops before a sign-in the proxy would refuse too', async () => {
+      const { buildInviteLink } = await import('@/services/crypto/inviteService');
+      setUrl(
+        buildInviteLink({
+          familyId: 'fam',
+          provider: 'google_drive',
+          fileId: 'drive-1',
+        }).replace('http://localhost:3000', '')
+      );
+      mockGoogleAuth.silent = vi.fn(async () => null);
+      mockGoogleAuth.refusedAsTooOld = true;
+
+      const { useJoinFlow } = await import('../useJoinFlow');
+      const flow = useJoinFlow();
+      await flow.init();
+
+      expect(flow.currentError.value?.code).toBe('APP_TOO_OLD');
+      expect(flow.currentStep.value).not.toBe('awaiting-auth');
+      expect(mockSyncStore.loadFromGoogleDrive).not.toHaveBeenCalled();
+      expect(mockPick).not.toHaveBeenCalled();
+    });
+
+    it('an ordinary failure keeps its own code', async () => {
+      const { buildInviteLink } = await import('@/services/crypto/inviteService');
+      setUrl(
+        buildInviteLink({ familyId: 'fam', provider: 'google_drive' }).replace(
+          'http://localhost:3000',
+          ''
+        )
+      );
+      mockGoogleAuth.completeRedirect = vi.fn(async () => {
+        throw new Error('Token exchange failed: HTTP 400 \u2014 invalid_grant');
+      });
+
+      const { useJoinFlow } = await import('../useJoinFlow');
+      const flow = useJoinFlow();
+      await flow.init();
+
+      expect(flow.currentError.value?.code).toBe('OAUTH_REDIRECT_FAILED');
     });
   });
 

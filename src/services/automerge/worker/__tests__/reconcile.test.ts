@@ -538,6 +538,7 @@ describe('copies and helpers', () => {
       exchangeRates: ['from', 'to'],
       categories: ['categoryId'],
       repeatLog: ['date'],
+      parts: ['key'],
     });
     expect([...MERGE_FIELDS].sort()).toEqual([
       'aiApiKeys',
@@ -546,6 +547,7 @@ describe('copies and helpers', () => {
       'helpfulHintLeadDays',
       'leftBoardOn',
       'loan',
+      'reminders',
     ]);
   });
 });

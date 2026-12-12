@@ -13,6 +13,7 @@ import {
   mergeRevokedKeys,
   revocationKey,
   revocationTombstonesForMember,
+  stampPastEpochs,
 } from '../envelopeMerge';
 
 const NOW = '2026-09-23T00:00:00.000Z';
@@ -161,7 +162,7 @@ describe('removal tombstones', () => {
   });
 });
 
-describe('unclaim tombstones are value-pinned', () => {
+describe('unclaim tombstones: a member epoch, plus the pre-epoch value-pinned forms', () => {
   it('revoke the current wraps but not a later re-wrap of the same slot', () => {
     const before = withGone();
     const { tombstones } = revocationTombstonesForMember(before, 'gone', {
@@ -171,10 +172,16 @@ describe('unclaim tombstones are value-pinned', () => {
     const unclaimed = applyRevokedKeys({ ...before, revokedKeys: tombstones }).envelope;
     expect(unclaimed.wrappedKeys.gone).toBeUndefined();
 
-    // Re-claim: a NEW wrap in the same slot must survive every later merge.
+    // Re-claim: a NEW wrap in the same slot must survive every later merge. It is written
+    // through the store's one write chokepoint, which stamps it after the epoch
+    // (`stampPastEpochs`, R5.21); an unstamped wrap would count as older than the epoch.
+    const { value: rewrap } = stampPastEpochs(unclaimed, 'wrappedKeys', 'gone', {
+      salt: 's2',
+      wrapped: 'pw-new',
+    });
     const reclaimed = {
       ...unclaimed,
-      wrappedKeys: { ...unclaimed.wrappedKeys, gone: { salt: 's2', wrapped: 'pw-new' } },
+      wrappedKeys: { ...unclaimed.wrappedKeys, gone: rewrap },
     };
     expect(mergeEnvelopes(reclaimed, withGone()).envelope.wrappedKeys.gone?.wrapped).toBe('pw-new');
   });
@@ -307,5 +314,56 @@ describe('recovery kit tombstones (#99)', () => {
     const merged = mergeEnvelopes(env(), kits());
     expect(merged.envelope.recoveryKeys?.kitA?.createdBy).toBe('m1');
     expect(merged.envelope.recoveryKeys?.kitB?.createdBy).toBeUndefined();
+  });
+});
+
+// ── Stale-file protection R5.21: the unclaim refill hazard ──────────────────────────────────
+// Ported from the removed quarantine attempt
+// (`docs/investigations/2026-12-11-stale-writer-quarantine-attempt/mixed-files-before-removal.patch`,
+// in the ops repo), where it pinned the hazard as still OPEN. The unclaim's value-pinned
+// tombstone names only the wrap held at the time, so a file written before that (July) refilled
+// the emptied slot with an OLDER wrap of the same member. The member epoch closes it with the
+// ordinary merge, with no quarantine option.
+describe('the unclaim refill hazard (R5.21)', () => {
+  const JULY = '2026-07-01T00:00:00.000Z';
+  const july = () =>
+    env({
+      wrappedKeys: {
+        gone: { salt: 's', wrapped: 'pw-july' },
+        stay: { salt: 's', wrapped: 'pw-stay' },
+      },
+      inviteKeys: { oldInv: { salt: 's', wrapped: 'inv-july', expiresAt: JULY } },
+      revokedKeys: { [revocationKey('inviteKeys', 'olderInv')]: { revokedAt: JULY } },
+    });
+
+  function unclaimedNow(): BeanpodFileV4 {
+    const rewrapped = env({
+      wrappedKeys: {
+        gone: { salt: 's2', wrapped: 'pw-dec' },
+        stay: { salt: 's', wrapped: 'pw-stay' },
+      },
+    });
+    const { tombstones } = revocationTombstonesForMember(rewrapped, 'gone', {
+      mode: 'unclaim',
+      now: NOW,
+    });
+    return applyRevokedKeys({ ...rewrapped, revokedKeys: tombstones }).envelope;
+  }
+
+  it('the hazard: the ordinary merge no longer refills the emptied slot with the older wrap', () => {
+    expect(unclaimedNow().wrappedKeys.gone).toBeUndefined();
+    for (const { envelope } of [
+      mergeEnvelopes(july(), unclaimedNow()),
+      mergeEnvelopes(unclaimedNow(), july()),
+    ]) {
+      expect(envelope.wrappedKeys.gone).toBeUndefined();
+      // The epoch names one member: the other member's legacy wrap (no `createdAt`) stays.
+      expect(envelope.wrappedKeys.stay?.wrapped).toBe('pw-stay');
+      // The July invite expired months ago: dropped on its own `expiresAt`, no tombstone.
+      expect(envelope.inviteKeys.oldInv).toBeUndefined();
+      expect(envelope.revokedKeys?.[revocationKey('inviteKeys', 'oldInv')]).toBeUndefined();
+      // The file's own older tombstone rides along untouched.
+      expect(envelope.revokedKeys?.[revocationKey('inviteKeys', 'olderInv')]).toBeDefined();
+    }
   });
 });

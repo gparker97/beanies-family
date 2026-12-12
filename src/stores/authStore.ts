@@ -1,9 +1,6 @@
 import { defineStore } from 'pinia';
-import {
-  isRemoteBlocked,
-  docPushedAgainst,
-  getRemoteBaselineHeadsFp,
-} from '@/services/sync/syncService';
+import { isRemoteBlocked } from '@/services/sync/syncService';
+import { driveHoldsDevice } from '@/services/sync/staleFileRepair';
 import { PayloadLoadError, type RemoteBlocker } from '@/types/sync';
 import { ref, computed, watch } from 'vue';
 import { hashPassword, verifyPassword } from '@/services/auth/passwordService';
@@ -3152,20 +3149,9 @@ export const useAuthStore = defineStore('auth', () => {
     // password or a magic link leaves no device credential, so their unsaved edits could
     // be sitting in this cache. Measured the way sign-out measures it; an unknown answer
     // reads as dirty, which only ever DEFERS the eviction.
-    let hasUnpushedWork: boolean;
-    try {
-      hasUnpushedWork = (await docPushedAgainst(getRemoteBaselineHeadsFp())) === 'dirty';
-    } catch (e) {
-      // Unknown reads as dirty: it only turns an eviction into a lock (see runEviction).
-      reportError({
-        surface: 'device-eviction',
-        message: 'could not measure unpushed work; locking rather than forgetting the family',
-        error: e,
-        severity: 'warning',
-        context: { action: 'evict_unpushed_probe_failed', stage: trigger },
-      });
-      hasUnpushedWork = true;
-    }
+    // R2.11: the one delete predicate. It never throws; unknown reads as "keep" (logged as
+    // `keep_local_copy` with its reason), which only turns an eviction into a lock.
+    const hasUnpushedWork = !(await driveHoldsDevice()).holds;
     return {
       memberIsRemoved: onThisRoster && familyStore.memberStatus(memberId) === 'removed',
       liveMemberIdsWithDeviceCredential,
@@ -3337,16 +3323,11 @@ export const useAuthStore = defineStore('auth', () => {
         // guard passed straight through. `??` so a latch that already existed
         // is never overwritten.
         ctx.remoteWasUnreadable = ctx.remoteWasUnreadable ?? isRemoteBlocked();
-        // And the authoritative one: did the save actually push everything?
-        // `docPushedAgainst` probes the worker with `probe: true`, so it fails
-        // fast rather than dragging a teardown, and its failure answer is
-        // `dirty` — the safe direction.
-        try {
-          ctx.unpushedAtSignOut = await docPushedAgainst(getRemoteBaselineHeadsFp());
-        } catch (e) {
-          console.warn('[authStore] could not measure unpushed work at sign-out', e);
-          ctx.unpushedAtSignOut = 'dirty';
-        }
+        // And the authoritative one: does Drive hold everything this device has (R2.11)?
+        // `driveHoldsDevice` probes the worker with `probe: true`, so it fails fast rather
+        // than dragging a teardown, and every unknown answer is "keep" (`dirty`), the safe
+        // direction. It never throws; it logs `keep_local_copy` with the reason.
+        ctx.unpushedAtSignOut = (await driveHoldsDevice()).holds ? 'clean' : 'dirty';
         // C6: leave the answer where "forget family" can read it after this session is
         // gone. Any tier that ends dirty KEEPS this family's database (trusted: always;
         // untrusted: by the guard in `deleteFamilyDb`), and the picker's forget has no

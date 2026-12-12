@@ -73,6 +73,7 @@ describe('PAGING_SURFACES', () => {
         "review-demo",
         "delete-family",
         "file-delivery",
+        "stale-file",
       ]
     `);
   });
@@ -186,5 +187,18 @@ describe('registry table: every non-degraded entry maps to an allowlisted surfac
     ]);
     expect(paging(POD_ACCESS_ERRORS)).toEqual(['CANONICAL_MISMATCH']);
     expect(paging(CREATE_DRIVE_ERRORS)).toEqual(['drive-api-disabled', 'unknown']);
+  });
+});
+
+describe('stale-file paging (ADR-052, R6.25)', () => {
+  it('data-at-risk events page critical; a degraded one stays a warning', () => {
+    expect(severityFor('stale-file', 'data-at-risk')).toEqual({
+      severity: 'critical',
+      surface: 'stale-file',
+    });
+    expect(severityFor('stale-file', 'degraded')).toEqual({
+      severity: 'warning',
+      surface: 'stale-file',
+    });
   });
 });

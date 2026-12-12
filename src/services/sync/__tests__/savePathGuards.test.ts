@@ -134,6 +134,24 @@ beforeEach(() => {
   syncService.reset();
 });
 
+// L4 (browser re-walk, 2026-12-12): a startup flush ran the save with no family key (the family's
+// data had been cleared, or the device was not unlocked yet) and reported "resave declined".
+describe("the offline queue's resave", () => {
+  it("defers as 'no-key' when no family key is installed, and never reaches the provider", async () => {
+    const { setResaveHandler } = await import('@/services/sync/offlineQueue');
+    const p = drive({ probe: 'ver:1', ack: 'ver:2' });
+    syncService.setProvider(p as never, 'fam');
+
+    const resave = vi.mocked(setResaveHandler).mock.calls.at(-1)![0]!;
+    expect(await resave()).toBe('no-key');
+    expect(p.read).not.toHaveBeenCalled();
+    expect(p.write).not.toHaveBeenCalled();
+
+    syncService.setFamilyKey(KEY, envelope());
+    await expect(resave()).resolves.toBe(true); // with a key it is the ordinary save
+  });
+});
+
 describe('write race detection (audit C4)', () => {
   it('WITHOUT a content id, a revision that jumped by MORE than one is logged as write-raced and re-merged once', async () => {
     const p = drive({ probe: 'ver:10', ack: 'ver:13' });

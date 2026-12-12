@@ -67,6 +67,9 @@ export const KEY_FIELDS: Readonly<Record<string, readonly string[]>> = {
   exchangeRates: ['from', 'to'],
   categories: ['categoryId'],
   repeatLog: ['date'],
+  // A responsibility card's parts (stale-file R4.20: cards are patched, not set): a part is its
+  // `key`, so a holder change is one per-key write and two adults changing it converge on one part.
+  parts: ['key'],
 };
 
 /** Map-like nested objects patched per key. Every other nested object is a value. */
@@ -81,6 +84,9 @@ export const MERGE_FIELDS: ReadonlySet<string> = new Set([
   // #163 a one-time special reward's child id → the day it left the board for good: two grown-ups
   // marking different kids as given both keep their mark, and an Undo removes only its own key.
   'leftBoardOn',
+  // A responsibility card's reminders, part key → reminder (#123): two adults setting reminders
+  // for different parts both keep theirs (stale-file R4.20: the card is patched, its map too).
+  'reminders',
 ]);
 
 /**

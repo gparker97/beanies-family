@@ -255,6 +255,11 @@ export const PAGING_SURFACES = {
     impact: 'data-at-risk',
     why: 'a requested data export could not be delivered (only when the caller marks it critical)',
   },
+  // ── Stale-file protection (ADR-052) ──────────────────────────────────────
+  'stale-file': {
+    impact: 'data-at-risk',
+    why: 'a restore or heal could not bring everything back, or a discard was confirmed while Drive is behind; detections and completed repairs are warnings and never page',
+  },
 } as const satisfies Record<string, { impact: Exclude<Impact, 'degraded'>; why: string }>;
 
 /** A surface that may page. */

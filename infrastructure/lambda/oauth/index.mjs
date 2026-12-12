@@ -40,6 +40,211 @@ const ALLOWED_REDIRECT_URIS = new Set([
 
 const SUPPORTED_PROVIDERS = ['google'];
 
+// ── App version floor (stale-file protection, plan 2026-12-11 R1) ────────────
+//
+// A build too old to save a family file safely must not get a Drive token, because
+// every Drive token is issued here: no build has a path around this proxy. Clients
+// from the stale-file fix onward send `app_version` on both requests.
+//
+// OFF BY DEFAULT, and that is the self-hosting contract. With OAUTH_MIN_APP_VERSION
+// unset or empty, nothing below runs and every request is handled exactly as before.
+// With a floor set and OAUTH_MIN_APP_VERSION_ENFORCE anything but exactly 'true',
+// the proxy only LOGS what it would refuse (`app_version_would_refuse`, the soak
+// signal) and issues the token anyway: the `AI_ALLOWANCE_ENFORCE` dry-run convention.
+// Read at module load like the rest of this file's settings (one value per cold start).
+const MIN_APP_VERSION = (process.env.OAUTH_MIN_APP_VERSION || '').trim();
+const MIN_APP_VERSION_ENFORCED = process.env.OAUTH_MIN_APP_VERSION_ENFORCE === 'true';
+
+/** The refusal's machine code. Clients match it as a substring of the error message. */
+export const APP_UPDATE_REQUIRED_ERROR = 'app_update_required';
+
+/**
+ * Text in a refusal that makes an installed build do the wrong thing, and so must never appear in
+ * `APP_UPDATE_REQUIRED_DESCRIPTION` (compared with both sides lowercased). The handler test pins
+ * every entry. From spike S2, verified against 0.9.6R1 (`cdf2a347`), 0.9.9R6 (`2b0dd4e2`) and
+ * 1.8.2: each entry is a substring one of those builds matches a failure message on. The ones
+ * that matter most:
+ *   - `invalid_grant`, `expired or revoked`: the permanent-failure rule, which DELETES the
+ *     stored refresh token (`refreshFailure.isPermanentRefreshFailure`);
+ *   - `silent refresh failed`, `timed out`, `fetch`, `network`, `HTTP 4`, `HTTP 5`: the
+ *     auth-transient, network and rejection classifiers, which reroute the failure;
+ *   - `cancel`, `dismiss`, `popup`: the user-cancellation rule, which swallows the failure as
+ *     "the person backed out" and never shows the text;
+ *   - Google's OAuth codes, which would read as a fleet-wide client outage in telemetry.
+ * Digits are avoided altogether (the `HTTP [45]\d\d` and status matchers); the test pins that too.
+ */
+export const REFUSAL_BANNED_SUBSTRINGS = Object.freeze([
+  'invalid_grant',
+  'expired or revoked',
+  'silent refresh failed',
+  'token refresh failed',
+  'timed out',
+  'timeout',
+  'AbortError',
+  'Failed to fetch',
+  'Load failed',
+  'NetworkError',
+  'fetch',
+  'network',
+  'HTTP 4',
+  'HTTP 5',
+  'OAuth refresh failed',
+  'cancel',
+  'dismiss',
+  'popup',
+  'user_cancel',
+  'access_denied',
+  'unsupported_grant_type',
+  'unauthorized_client',
+  'invalid_request',
+  'invalid_client',
+  'invalid_scope',
+  'admin_policy_enforced',
+  'org_internal',
+  'JSON',
+  'not a google account',
+  'no google account',
+  'invitee',
+  'invalid email',
+  'not found',
+  'offline',
+  'connect',
+  'dynamically imported module',
+  'ResizeObserver loop',
+  'indexed',
+  'database',
+]);
+
+/**
+ * The phrase old builds keep. Builds before 2026-09-23 drop the `error` code whenever a
+ * description is present, so any matching that must work on their text keys on this phrase; it
+ * sits inside the first 98 characters of the description, which survive their 120-character
+ * truncation of `silent_refresh_attempts[].errorMessage`. The telemetry Lambda's twin
+ * (`APP_UPDATE_REFUSAL_PHRASE`) is pinned equal by `oauthVersionFloorDrift.test.ts`.
+ */
+export const APP_UPDATE_REQUIRED_PHRASE = 'too old to save';
+
+/**
+ * What a build may show a person: old builds surface it verbatim on desktop interactive
+ * exchanges (the login page, Settings), after a `Token exchange failed: ` prefix. Plain language,
+ * under 200 characters, no digits: why data cannot save, and what to do. Wording from spike S2.
+ */
+export const APP_UPDATE_REQUIRED_DESCRIPTION =
+  "This version of beanies.family is too old to save your family's data safely. Please reload the page or update the app to keep saving.";
+
+/**
+ * Log prefixes a CloudWatch metric filter in the ops repo's `modules/oauth` keys on (pinned by
+ * its `infrastructure/__tests__/alarm-prefixes.test.mjs`). Each line is the prefix followed by a
+ * JSON object, so the text match stays exact and the fields stay readable in Logs Insights.
+ */
+export const ALARMING_PREFIXES = Object.freeze({
+  /** Enforce on: a request was refused (the sudden-rise alarm counts these). */
+  appVersionRefused: '[oauth] app_version_refused',
+  /** The floor setting is not a version: the proxy failed open (alarms on any). */
+  appVersionFloorInvalid: '[oauth] app_version_floor_invalid',
+});
+
+/** Report-only (enforce off): a request the floor would refuse. Counted, never alarmed. */
+export const APP_VERSION_WOULD_REFUSE_PREFIX = '[oauth] app_version_would_refuse';
+
+/** A client-sent version is logged, never trusted: cap what reaches the log line. */
+const MAX_LOGGED_VERSION_CHARS = 32;
+
+// ⚠️ INLINED COPY of `src/utils/compareAppVersions.ts` (a Lambda zip shares no module with
+// `src/`). `src/utils/__tests__/oauthVersionFloorDrift.test.ts` runs both over one table,
+// so a change to either grammar fails CI. Up to three dot-separated integers, optionally `R<n>`;
+// each field `0` or an unpadded number of at most six digits. Every group is separated by a
+// literal `.` or `R`, so there is nothing to backtrack over.
+/* eslint-disable security/detect-unsafe-regex -- linear, see the note above; a
+   `disable-next-line` does not survive Prettier wrapping this declaration. */
+const VERSION_RE =
+  /^(0|[1-9]\d{0,5})(?:\.(0|[1-9]\d{0,5}))?(?:\.(0|[1-9]\d{0,5}))?(?:R(0|[1-9]\d{0,5}))?$/;
+/* eslint-enable security/detect-unsafe-regex */
+
+/** Is this string something `compareAppVersions` can decide about? */
+export function isComparableVersion(s) {
+  return typeof s === 'string' && VERSION_RE.test(s.trim());
+}
+
+/** -1 older, 0 equal, 1 newer, null when either side is not version-shaped. Never throws. */
+export function compareAppVersions(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return null;
+  const left = VERSION_RE.exec(a.trim());
+  const right = VERSION_RE.exec(b.trim());
+  if (!left || !right) return null;
+  /* eslint-disable security/detect-object-injection -- `i` is a literal loop counter over a
+     fixed range, indexing a RegExpExecArray. */
+  for (let i = 1; i <= 4; i++) {
+    const l = Number(left[i] ?? '0');
+    const r = Number(right[i] ?? '0');
+    if (l !== r) return l < r ? -1 : 1;
+  }
+  /* eslint-enable security/detect-object-injection */
+  return 0;
+}
+
+let floorInvalidLogged = false;
+
+/**
+ * The ONE version gate, called for both actions before anything reaches Google. Returns the
+ * 426 refusal response, or null to carry on.
+ *
+ * - Floor unset: null, with no log line (today's behaviour, byte for byte).
+ * - Floor set but not a version (a typo, or Terraform validation bypassed): FAILS OPEN. A
+ *   hand-typed setting must never lock every family out; it logs
+ *   `app_version_floor_invalid` once per cold start, and a metric filter alarms on it.
+ * - Version missing, unreadable, or below the floor: logged (`would_refuse` in report-only,
+ *   `refused` under enforce); refused only when enforce is exactly 'true'.
+ */
+function checkAppVersion(body, action, event) {
+  if (!MIN_APP_VERSION) return null;
+  if (!isComparableVersion(MIN_APP_VERSION)) {
+    if (!floorInvalidLogged) {
+      floorInvalidLogged = true;
+      console.error(
+        `${ALARMING_PREFIXES.appVersionFloorInvalid} ${JSON.stringify({
+          floor: MIN_APP_VERSION.slice(0, MAX_LOGGED_VERSION_CHARS),
+          remediation:
+            'OAUTH_MIN_APP_VERSION must look like 1.9 or 1.9.0 or 1.9R1; tokens are being issued with no version check until it is fixed',
+        })}`
+      );
+    }
+    return null;
+  }
+
+  const raw = body?.app_version;
+  const missing = raw === undefined || raw === null || raw === '';
+  let reason = null;
+  if (missing) {
+    reason = 'missing';
+  } else {
+    const cmp = compareAppVersions(raw, MIN_APP_VERSION);
+    if (cmp === null) reason = 'unreadable';
+    else if (cmp < 0) reason = 'below';
+  }
+  if (!reason) return null;
+
+  const prefix = MIN_APP_VERSION_ENFORCED
+    ? ALARMING_PREFIXES.appVersionRefused
+    : APP_VERSION_WOULD_REFUSE_PREFIX;
+  // eslint-disable-next-line no-console -- structured decision line, read by CloudWatch
+  console.log(
+    `${prefix} ${JSON.stringify({
+      action,
+      reason,
+      version: missing ? null : String(raw).slice(0, MAX_LOGGED_VERSION_CHARS),
+      floor: MIN_APP_VERSION,
+      origin: event?.headers?.origin ?? null,
+    })}`
+  );
+  if (!MIN_APP_VERSION_ENFORCED) return null;
+  return response(
+    426,
+    { error: APP_UPDATE_REQUIRED_ERROR, error_description: APP_UPDATE_REQUIRED_DESCRIPTION },
+    event
+  );
+}
+
 function getHeaders(event) {
   const origin = event?.headers?.origin;
   const allowedOrigin = origin && ALLOWED_ORIGINS.includes(origin) ? origin : '';
@@ -105,6 +310,10 @@ export async function handler(event) {
   } catch {
     return response(400, { error: 'Invalid JSON body' }, event);
   }
+
+  // Before either handler, so a refused build never reaches Google on either action.
+  const refusal = checkAppVersion(body, action, event);
+  if (refusal) return refusal;
 
   try {
     if (action === 'token') {

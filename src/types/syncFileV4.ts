@@ -23,6 +23,14 @@ export interface WrappedMemberKey {
    * with `recordedIterations(entry)`, never a constant.
    */
   iterations?: number;
+  /**
+   * When this wrap was minted (stale-file protection R5.21). ADDITIVE OPTIONAL: absent on
+   * every wrap written before it existed and on every wrap a build older than it writes. An
+   * absent stamp sorts OLDEST, so a revocation epoch that names this member drops it, and
+   * nothing else ever reads it. Stamped at the one envelope write chokepoint
+   * (`syncStore.setEnvelopeEntry`, via `stampPastEpochs`), never by a caller.
+   */
+  createdAt?: ISODateString;
 }
 
 /** A family key wrapped with a passkey's PRF-derived AES-KW key. */
@@ -33,6 +41,8 @@ export interface WrappedPasskeyKey {
   hkdfSalt: string;
   /** Member who owns this passkey (optional for backward compat with older envelopes) */
   memberId?: string;
+  /** When this wrap was minted. Same contract as `WrappedMemberKey.createdAt`. */
+  createdAt?: ISODateString;
 }
 
 /** A family key wrapped for an invite link (token-derived AES-KW, time-limited). */
@@ -168,16 +178,33 @@ export interface DeviceApprovalPackage {
  * One revocation in `BeanpodFileV4.revokedKeys` (tracker #77).
  *
  * Envelope dicts merge by union and cannot express a deletion, so a revoked wrap is
- * recorded here instead and filtered out of every merge (`applyRevokedKeys`). Three key
- * shapes, all built by `revocationKey` / `memberRevocationKey` in `envelopeMerge.ts`:
+ * recorded here instead and filtered out of every merge (`applyRevokedKeys`). Five key
+ * shapes, all built in `envelopeMerge.ts` (`revocationKey`, `memberRevocationKey`,
+ * `epochRevocationKey`). Which one a revocation writes is decided there, by the kind of slot,
+ * never by a call site:
  *
- *  - `member:<memberId>` — every entry attributed to that member, in every dict that can
+ *  - `member:<memberId>`: every entry attributed to that member, in every dict that can
  *    attribute one, including entries the revoking device never saw. Removal only: a
  *    removed member's id never comes back.
- *  - `<dictField>:<entryKey>` — one slot, whatever it holds.
- *  - `<dictField>:<entryKey>:<wrapped>` — VALUE-PINNED: only the entry whose `wrapped`
- *    equals the pinned value. Unclaim uses this, because the same member id is re-wrapped
- *    when they re-claim, and a slot-wide tombstone would lock them out for good.
+ *  - `<dictField>:<entryKey>`: one slot, whatever it holds. For SINGLE-USE slots (a passkey
+ *    credential id, an invite token hash and a recovery kit id are never issued twice).
+ *  - `<dictField>:<entryKey>:<wrapped>`: VALUE-PINNED, only the entry whose `wrapped`
+ *    equals the pinned value. The pre-epoch form of an unclaim (still written beside the
+ *    epoch for builds that do not read epochs) and a password rotation's supersession.
+ *  - `epoch:member:<memberId>:<revokedAtMs>`: a MEMBER EPOCH (unclaim). Every entry
+ *    attributed to the member, in every attributing dict, whose `createdAt` is not after
+ *    `revokedAtMs`; an entry with no `createdAt` counts as oldest. A re-claim's new wrap is
+ *    stamped after the epoch and survives, which a slot-wide tombstone could not allow.
+ *  - `epoch:<dictField>:<memberId>:<revokedAtMs>`: a SLOT EPOCH, the same for one member's
+ *    slot in one dict (revoking a magic link or a device approval, which are re-minted in
+ *    the same member-keyed slot).
+ *
+ * The time is epoch milliseconds, so no component of the key ever contains `:`. There is no
+ * whole-field (`*`) epoch on purpose: an epoch names exactly one member, so it can never lock
+ * anyone else out. Builds that predate epochs union these keys like any other tombstone and
+ * match none of them (pinned in `envelopeRevocation.test.ts` against a frozen copy of that
+ * code), so to them an epoch is inert; that is why the pre-epoch forms are still written
+ * beside it until the cutoff.
  */
 export interface EnvelopeTombstone {
   revokedAt: ISODateString;

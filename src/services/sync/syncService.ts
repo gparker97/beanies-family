@@ -63,6 +63,9 @@ import { DriveApiError } from '@/services/google/driveService';
 import { TokenExpiredError } from '@/services/google/googleAuth';
 import type { BeanpodFileV4 } from '@/types/syncFileV4';
 import { envelopeFingerprint, mergeEnvelopes, withoutPayload } from './envelopeMerge';
+import { documentRevocationsFor } from './documentRevocations';
+import { cancelRestoreResumes, noteConfirmedWrite, writeStampFor } from './staleFileRepair';
+import { noteSavedRevision } from './restorePoints';
 import {
   evaluateCleanSkip,
   type CleanSkipDecision,
@@ -77,6 +80,7 @@ import {
   noteSaveLanded,
   setFlushProvider,
   setResaveHandler,
+  type ResaveResult,
 } from './offlineQueue';
 import { classifyTransientFailure, type TransientFailure } from '@/utils/transientFailure';
 import { createTrailingSingleFlight } from '@/utils/trailingSingleFlight';
@@ -1174,7 +1178,7 @@ export function setProvider(provider: StorageProvider, familyId?: string | null)
   // bytes to write; resuming means re-running THIS save, which reads the
   // remote, merges it and consults the lineage guard. A flush target without a
   // resave handler cannot write anything, by design — see `flushQueue`.
-  setResaveHandler(save);
+  setResaveHandler(resaveQueued);
   startPollingIfApplicable(provider);
   updateState({
     isConfigured: true,
@@ -1320,6 +1324,9 @@ export function reset(): void {
   discardOpenReads();
   cancelPendingSave();
   stopPolling();
+  // A deferred restore's wake-up belongs to this family's session (L3): the next family's
+  // cache open resumes its own.
+  cancelRestoreResumes();
   currentProvider = null;
   currentProviderFamilyId = null;
   currentFamilyKey = null;
@@ -1842,7 +1849,7 @@ export async function initialize(): Promise<boolean> {
         // init path sets currentProvider directly instead of via setProvider,
         // so it must register explicitly.
         setFlushProvider(currentProvider);
-        setResaveHandler(save);
+        setResaveHandler(resaveQueued);
         startPollingIfApplicable(currentProvider);
         updateState({
           isInitialized: true,
@@ -2045,6 +2052,21 @@ export function save(opts: SaveOptions = {}): Promise<boolean> {
   return mapped;
 }
 const savedOf = new WeakMap<Promise<SaveResult>, Promise<boolean>>();
+
+/**
+ * The offline queue's resave (registered with the flush target): the ordinary `save()`, or
+ * `'no-key'` when there is no family key to save with yet (a cold start before unlock, or a
+ * family whose data this device no longer holds). That is a deferral the queue records at info
+ * (L4), never a declined resave: `setFamilyKey` re-arms the save noted here, and its landing
+ * clears the marker.
+ */
+function resaveQueued(): Promise<ResaveResult> {
+  if (!currentFamilyKey || !currentEnvelope) {
+    noteSaveDeferredNoKey('flush');
+    return Promise.resolve('no-key');
+  }
+  return save();
+}
 
 /** `save()` with the reason it did not land (see `SaveOutcome`). Same single flight. */
 export function saveDetailed(opts: SaveOptions = {}): Promise<SaveResult> {
@@ -2299,12 +2321,16 @@ async function fetchAndMergeRemoteOnce(opts: FetchMergeOptions): Promise<FetchMe
    * family member out on whichever branch was not updated.
    */
   const adoptRemoteEnvelopeKeys = (): boolean => {
+    // R5.23: the document's revocation mirror, which the worker merge above just handed to
+    // `documentRevocations`, joins the tombstone union.
     const {
       envelope: adopted,
       needsPublish,
-      filtered,
-    } = mergeEnvelopes(remoteEnvelope, currentEnvelope);
-    logRevokedEntriesFiltered(filtered, 'merge');
+      ...drops
+    } = mergeEnvelopes(remoteEnvelope, currentEnvelope, {
+      documentRevocations: documentRevocationsFor(remoteEnvelope.familyId),
+    });
+    logRevokedEntriesFiltered(drops, 'merge');
     logRecoveryKitsExhausted(adopted, 'merge');
     setEnvelope(adopted);
     return needsPublish;
@@ -2757,7 +2783,8 @@ async function doSaveRun(opts: SaveOptions = {}): Promise<boolean> {
     // C14b: the write returns its own resulting revision IN the response. Narrow
     // the `WriteAck | void` union explicitly at this ONE site.
     at.writeStartMs = performance.now();
-    const ack = await providerAtWrite.write(fileContent);
+    // R2.10: the stamp rides with the content (null, the plain upload, while the flag is off).
+    const ack = await providerAtWrite.write(fileContent, writeStampFor(exportedHeads, lineage));
     // ⚠️ AFTER THE ACK, NOT BEFORE. Emitting beside the derivation logged a
     // version that had not landed, and committed the transition memo with it —
     // so a failed first post-compaction save reported a 5.0 write that never
@@ -2806,6 +2833,21 @@ async function doSaveRun(opts: SaveOptions = {}): Promise<boolean> {
     // committed. Same hazard C1 guards for the provider below.
     noteWrittenVersion(versionDetail, familyIdAtWrite);
     recordPersistedBytes(fileBytes); // capture size for the registry usage signal
+    // R2.9: the write terminus. A landed write raises the Drive floor (the worker refuses
+    // another family's database, or heads its document lacks).
+    noteConfirmedWrite({
+      familyId: familyIdAtWrite,
+      heads: exportedHeads,
+      lineage,
+      contentId: ack?.contentId,
+    });
+    // R3.13: a restore point, at most daily, from THIS save's own revision (fire-and-forget;
+    // inert while the flag is off or the provider keeps no revisions).
+    noteSavedRevision({
+      provider: providerAtWrite,
+      familyId: familyIdAtWrite,
+      headRevisionId: ack?.headRevisionId,
+    });
 
     // ⚠️ DID ANOTHER WRITER LAND INSIDE OUR WINDOW? (audit C4) Drive has no write
     // precondition, so a peer's upload between our probe and our write is overwritten with

@@ -390,6 +390,20 @@ export const ALLOWED_CONTEXT_KEYS = new Set<string>([
   'flight_state',
   'flight_match',
   'flight_fields',
+  // Stale-file protection R4 (surface 'stale-file', event `heal_applied`): how many keys of one
+  // displaced map the heal wrote back, and how many it left to the winner because both sides
+  // changed them. Bounded integers, never a key name or a value; the map's name rides `kind`.
+  // MIRRORED in infrastructure/lambda/telemetry/index.mjs (pinned by a Lambda test) and
+  // declared in ~/projects/beanies-ops/docs/runbooks/native-store-submission.md.
+  'keys_restored',
+  'keys_conflicted',
+  // Stale-file protection R3 (surface 'stale-file', `restore_completed` / `restore_failed` /
+  // `restore_deferred`): how many downloaded revisions a restore could not use (gone, another
+  // family or lineage, unreadable). A bounded integer, never a revision id. The revisions tried
+  // ride `count`. MIRRORED in infrastructure/lambda/telemetry/index.mjs (pinned by a Lambda
+  // test) and declared in ~/projects/beanies-ops/docs/runbooks/native-store-submission.md
+  // (also `PrivacyInfo.xcprivacy` and `web/src/pages/privacy.astro`).
+  'revisions_skipped',
 ]);
 
 export const MAX_STRING_LEN = 200;

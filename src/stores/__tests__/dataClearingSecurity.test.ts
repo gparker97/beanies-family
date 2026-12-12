@@ -184,6 +184,8 @@ vi.mock('@/services/automerge/worker/docClient', () => ({
 
 // Sync service — uses shared auto-mock from __mocks__/syncService.ts
 vi.mock('@/services/sync/syncService');
+// R2.11: the delete decisions ask `driveHoldsDevice()` (default: Drive holds everything).
+vi.mock('@/services/sync/staleFileRepair');
 
 // Round 3: an untrusted sign-out whose person discarded the queued photos drops the queue
 // even when it keeps the database.
@@ -679,20 +681,20 @@ describe('Sensitive Data Clearing Security', () => {
     });
 
     it('leaves the unpushed marker when it KEEPS the database, for forget family to read', async () => {
-      const { docPushedAgainst } = await import('@/services/sync/syncService');
-      vi.mocked(docPushedAgainst).mockResolvedValue('dirty');
+      const { driveHoldsDevice } = await import('@/services/sync/staleFileRepair');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: false, reason: 'local_ahead' });
       const { auth } = populateAllStores();
 
       await auth.signOut();
 
       expect(mockDeleteFamilyDatabase).not.toHaveBeenCalled();
       expect(c6.markers.has('family-123')).toBe(true);
-      vi.mocked(docPushedAgainst).mockResolvedValue('clean');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: true, reason: 'drive_holds' });
     });
 
     it('round 3: a clean measurement never CLEARS a marker (only the cache delete spends it)', async () => {
-      const { docPushedAgainst } = await import('@/services/sync/syncService');
-      vi.mocked(docPushedAgainst).mockResolvedValue('clean');
+      const { driveHoldsDevice } = await import('@/services/sync/staleFileRepair');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: true, reason: 'drive_holds' });
       c6.markers.add('family-123');
       const { auth, settings } = populateAllStores();
       await settings.setTrustedDevice(true);
@@ -712,22 +714,22 @@ describe('Sensitive Data Clearing Security', () => {
     });
 
     it('round 3: ...even when the database is KEPT for unpushed work', async () => {
-      const { docPushedAgainst } = await import('@/services/sync/syncService');
-      vi.mocked(docPushedAgainst).mockResolvedValue('dirty');
+      const { driveHoldsDevice } = await import('@/services/sync/staleFileRepair');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: false, reason: 'local_ahead' });
       const { auth } = populateAllStores();
 
       await auth.signOut({ dropPhotoQueue: true });
 
       expect(mockDeleteFamilyDatabase).not.toHaveBeenCalled();
       expect(mockDeletePhotoQueueDatabase).toHaveBeenCalledWith('family-123');
-      vi.mocked(docPushedAgainst).mockResolvedValue('clean');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: true, reason: 'drive_holds' });
     });
   });
 
   describe('C10: other tabs are told the session ended, even when the cache was KEPT', () => {
     it('an untrusted sign-out that keeps the database still announces on the family channel', async () => {
-      const { docPushedAgainst } = await import('@/services/sync/syncService');
-      vi.mocked(docPushedAgainst).mockResolvedValue('dirty');
+      const { driveHoldsDevice } = await import('@/services/sync/staleFileRepair');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: false, reason: 'local_ahead' });
       const otherTab = new BroadcastChannel('beanies-session:family-123');
       const received = vi.fn();
       otherTab.onmessage = (e) => received(e.data);
@@ -741,14 +743,14 @@ describe('Sensitive Data Clearing Security', () => {
         expect.objectContaining({ type: 'session-ended', familyId: 'family-123' })
       );
       otherTab.close();
-      vi.mocked(docPushedAgainst).mockResolvedValue('clean');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: true, reason: 'drive_holds' });
     });
   });
 
   describe('C6: measureUnsavedWork (the probe every destructive delete asks first)', () => {
     it('saves first, then names the unpushed work and other families left dirty', async () => {
-      const { docPushedAgainst } = await import('@/services/sync/syncService');
-      vi.mocked(docPushedAgainst).mockResolvedValue('dirty');
+      const { driveHoldsDevice } = await import('@/services/sync/staleFileRepair');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: false, reason: 'local_ahead' });
       c6.registryFamilies = [{ id: 'family-other', name: 'Other' }];
       c6.markers.add('family-other');
       const { auth } = populateAllStores();
@@ -759,7 +761,7 @@ describe('Sensitive Data Clearing Security', () => {
       expect(report.unsavedFamilies).toBe(2);
       // The session is still live: the person may yet cancel.
       expect(auth.isAuthenticated).toBe(true);
-      vi.mocked(docPushedAgainst).mockResolvedValue('clean');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: true, reason: 'drive_holds' });
     });
 
     it('round 3: the probe save never cancels the autosave afterwards, and re-arms one it displaced', async () => {
@@ -1139,8 +1141,8 @@ describe('Sensitive Data Clearing Security', () => {
       // be rid of, and — seen in the field within minutes of the guard shipping
       // — it makes the one in-app escape from a wedged cache silently do
       // nothing, leaving the user stuck with no exit but DevTools.
-      const { docPushedAgainst } = await import('@/services/sync/syncService');
-      vi.mocked(docPushedAgainst).mockResolvedValue('dirty');
+      const { driveHoldsDevice } = await import('@/services/sync/staleFileRepair');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: false, reason: 'local_ahead' });
       const { auth } = populateAllStores();
 
       await auth.signOutAndClearData();
@@ -1179,8 +1181,8 @@ describe('Sensitive Data Clearing Security', () => {
       //     the save was refused and the guard was blind at the same time.
       // Measuring the DOCUMENT closes both: it does not care why the save did
       // not land, and it cannot be raced.
-      const { docPushedAgainst } = await import('@/services/sync/syncService');
-      vi.mocked(docPushedAgainst).mockResolvedValue('dirty');
+      const { driveHoldsDevice } = await import('@/services/sync/staleFileRepair');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: false, reason: 'local_ahead' });
       const { auth } = populateAllStores();
 
       await auth.signOut();
@@ -1191,8 +1193,8 @@ describe('Sensitive Data Clearing Security', () => {
     it('still deletes when the document is provably level with the remote', async () => {
       // The other direction: an over-cautious guard that never deletes would
       // quietly defeat the untrusted tier's whole purpose.
-      const { docPushedAgainst } = await import('@/services/sync/syncService');
-      vi.mocked(docPushedAgainst).mockResolvedValue('clean');
+      const { driveHoldsDevice } = await import('@/services/sync/staleFileRepair');
+      vi.mocked(driveHoldsDevice).mockResolvedValue({ holds: true, reason: 'drive_holds' });
       const { auth } = populateAllStores();
 
       await auth.signOut();

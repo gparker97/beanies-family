@@ -63,6 +63,21 @@
  *      bare `{ val }` the engine no longer recognises (the marker is the own symbol
  *      `Symbol.for('_am_immutableString')`); `firstJsonDifference` is type-strict; and today's
  *      `keyOf` could not match `str` ids (the old-client proof, an `it.fails` until Phase 2 R3).
+ *
+ * The heal of displaced maps (stale-file protection R4, `healDisplaced.ts`; spike S3, engine
+ * 3.5.0) reads through `@hidden` APIs, pinned here:
+ *  (r) a whole-map assignment's decoded `makeMap` op names the displaced map in `pred` (a key
+ *      write names no object); `getBackend(doc).objInfo` of the displaced map answers its type
+ *      with NO `path` (orphaned), of the live one with its path, and THROWS for a scalar op id;
+ *      `materialize(id)` reads the orphan now, including a write into it that arrived in the
+ *      same merge (a `view` at the pre-merge heads misses it), `materialize(id, heads)` reads it
+ *      at those heads, and an object read at heads before it existed is `{}`; a change that
+ *      throws inside `Automerge.change` commits nothing and leaves the handle usable; two
+ *      concurrent replacements of one map: `getAll` lists every map value at the key (the
+ *      winner and the loser, by object id; empty at heads before any), `getWithType` at heads
+ *      answers the winner of then, the change metadata's `startOp..maxOp` is inclusive and
+ *      `getDecodedChangeByHash` returns the creating op at `counter - startOp`, and
+ *      `materialize(loser, [its creating hash])` reads the loser as that change wrote it.
  */
 import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
@@ -707,4 +722,117 @@ describe('automerge semantics (q): ImmutableString (#124)', () => {
   // Failed before Phase 2 R3 (`keyOf` read `typeof item.id`); passes now it compares `str(item.id)`.
   it('str ids: a tick patch matches the keyed items', () => expectTickMatched('str'));
   it('str ids: an additive patch inserts only the new item', () => expectAdditiveMatched('str'));
+});
+
+describe('automerge semantics (r): the hidden APIs the heal of displaced maps reads', () => {
+  type SettingsDoc = { settings: AnyRecord };
+  const origin = (): Automerge.Doc<SettingsDoc> =>
+    Automerge.change(Automerge.init<SettingsDoc>(), (d) => {
+      d.settings = { theme: 'light', aiApiKeys: { claude: 'k-0' } };
+    });
+
+  it('decodeChange: the replacing makeMap names the displaced map in pred; objInfo and materialize read it', () => {
+    const o = origin();
+    const displaced = Automerge.getObjectId(o, 'settings')!;
+    const { a, b } = fork(o);
+    const peer = Automerge.change(a, (d) => {
+      d.settings.planToken = 'tok-1'; // a per-key write into the map b will replace
+    });
+    const before = Automerge.getHeads(b);
+    const replaced = Automerge.change(b, (d) => {
+      d.settings = { theme: 'dark', weekStart: 1 };
+    });
+    const merged = Automerge.merge(Automerge.clone(replaced), peer);
+
+    const change = Automerge.decodeChange(Automerge.getChangesSince(replaced, before)[0]!);
+    const makeMap = change.ops.find((op) => op.action === 'makeMap' && op.key === 'settings')!;
+    expect(makeMap.obj).toBe('_root');
+    expect(makeMap.pred).toEqual([displaced]);
+    const winner = Automerge.getObjectId(merged, 'settings')!;
+    expect(winner).toBe(`${change.startOp + change.ops.indexOf(makeMap)}@${change.actor}`);
+
+    const backend = Automerge.getBackend(merged);
+    expect(backend.objInfo(displaced)).toEqual({ id: displaced, type: 'map' }); // no path
+    expect(backend.objInfo(winner)).toMatchObject({ type: 'map', path: ['settings'] });
+    // A key write names no object in pred; a string value is a text object (objInfo answers
+    // `text`), a scalar's op id is no object at all (objInfo throws).
+    const opId = (i: number) => `${change.startOp + i}@${change.actor}`;
+    const text = change.ops.findIndex((op) => op.action === 'makeText' && op.key === 'theme');
+    expect(change.ops[text]!.pred).toEqual([]);
+    expect(backend.objInfo(opId(text))).toMatchObject({ type: 'text' });
+    const scalar = change.ops.findIndex((op) => op.action === 'set' && op.key === 'weekStart');
+    expect(change.ops[scalar]!.pred).toEqual([]);
+    expect(() => backend.objInfo(opId(scalar))).toThrow();
+
+    // Ours now (the peer's write arrived in this merge), and at the replacing writer's heads.
+    expect(plain(backend.materialize(displaced))).toEqual({
+      theme: 'light',
+      aiApiKeys: { claude: 'k-0' },
+      planToken: 'tok-1',
+    });
+    expect(
+      plain((Automerge.view(merged, before) as SettingsDoc).settings).planToken
+    ).toBeUndefined();
+    expect(plain(backend.materialize(displaced, change.deps))).toEqual({
+      theme: 'light',
+      aiApiKeys: { claude: 'k-0' },
+    });
+    expect(plain(backend.materialize(winner, before))).toEqual({});
+  });
+
+  it('a change that throws commits nothing, and the handle stays usable', () => {
+    const o = origin();
+    const heads = Automerge.getHeads(o);
+    expect(() =>
+      Automerge.change(o, (d) => {
+        d.settings.theme = 'dark';
+        throw new Error('boom');
+      })
+    ).toThrow('boom');
+    expect(Automerge.getHeads(o)).toEqual(heads);
+    expect(o.settings.theme).toBe('light');
+    const next = Automerge.change(o, (d) => {
+      d.settings.theme = 'dark';
+    });
+    expect(next.settings.theme).toBe('dark');
+  });
+
+  it('two replacements of one map: getAll, getWithType at heads, the creating change by op id', () => {
+    const o = origin();
+    const displaced = Automerge.getObjectId(o, 'settings')!;
+    const loserSide = Automerge.change(Automerge.clone(o, '0a'.repeat(16)), (d) => {
+      d.settings = { theme: 'dark' };
+    });
+    const loser = Automerge.getObjectId(loserSide, 'settings')!;
+    const written = Automerge.change(loserSide, (d) => {
+      d.settings.planToken = 'tok-1'; // a per-key write into the map that will lose
+    });
+    const before = Automerge.getHeads(written);
+    const winnerSide = Automerge.change(Automerge.clone(o, 'fb'.repeat(16)), (d) => {
+      d.settings = { theme: 'blue' };
+    });
+    const merged = Automerge.merge(Automerge.clone(written), winnerSide);
+    const winner = Automerge.getObjectId(merged, 'settings')!;
+    expect(winner).not.toBe(loser);
+
+    const backend = Automerge.getBackend(merged);
+    expect(backend.getAll('_root', 'settings').map((v) => v[1])).toEqual(
+      expect.arrayContaining([winner, loser])
+    );
+    expect(backend.getAll('_root', 'settings', [])).toEqual([]);
+    expect(backend.getAll('_root', 'settings', before).map((v) => v[1])).toEqual([loser]);
+    expect(backend.getWithType('_root', 'settings', before)).toEqual(['map', loser]);
+
+    const [counter, actor] = loser.split('@') as [string, string];
+    const meta = Automerge.getChangesMetaSince(merged, []).find(
+      (m) => m.actor === actor && m.startOp <= +counter && +counter <= m.maxOp
+    )!;
+    const change = backend.getDecodedChangeByHash(meta.hash)!;
+    const op = change.ops[+counter - change.startOp]!;
+    expect(op).toMatchObject({ action: 'makeMap', obj: '_root', key: 'settings' });
+    expect(op.pred).toEqual([displaced]);
+    expect(meta.maxOp).toBe(change.startOp + change.ops.length - 1); // inclusive
+    expect(plain(backend.materialize(loser, [meta.hash]))).toEqual({ theme: 'dark' });
+    expect(plain(backend.materialize(loser))).toEqual({ theme: 'dark', planToken: 'tok-1' });
+  });
 });

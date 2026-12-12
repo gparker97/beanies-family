@@ -2033,6 +2033,8 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'password.incorrect': '密码不正确，请重试。',
   'password.decryptionError':
     '未能打开你的家庭文件。如果你确定输入无误，请先让一位家庭成员打开它，你下次登录时我们会自动修复这个问题。',
+  'password.credentialRevoked':
+    '这种登录方式的访问权限已被移除。请向家里的大人要一个新的加入链接或魔法链接。',
 
   // Setup (kept: keys used by CreatePodView.vue)
   'setup.yourName': '你的名字',
@@ -2110,6 +2112,18 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'auth.unsavedCauseError': '上次保存失败。继续之前，请先在设置中导出备份。',
   'auth.unsavedDiscard': '放弃未保存的更改',
   'auth.unsavedKeep': '保留我的更改',
+  'auth.unsavedReasonDriveBehind':
+    '你的家庭数据文件缺少此设备上的部分更改。请保留它们，以便此设备重新保存。',
+  'auth.unsavedReasonDriveChanged':
+    '自此设备上次保存后，你的家庭数据文件已发生变化，因此无法确认它包含此设备上的所有内容。请先保留更改，让此设备完成同步。',
+  'auth.unsavedReasonNotRecorded':
+    '此设备尚未确认已保存到你的家庭数据文件。请先保留更改，让它完成保存。',
+  'auth.unsavedReasonUnreachable':
+    '我们无法连接到你的家庭数据文件，因此无法确认它包含此设备上的所有内容。请检查网络连接，或先导出备份。',
+  'auth.unsavedExportThenDiscard': '先导出备份，再放弃',
+  'auth.unsavedDiscardWithoutBackup': '不备份直接放弃',
+  'auth.unsavedExportCheckMsg':
+    '请检查你的文件，确认备份确实存在。继续后，尚未保存到家庭数据文件的更改将从此设备上删除，这份备份将是它们仅有的副本。',
   'settings.familyData.signedInAs': '登录账户',
   'settings.familyData.switchAccount': '切换 Google 账户',
   'settings.familyData.switchAccountFailed': '无法切换账户，请重试。',
@@ -2372,6 +2386,8 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
     '我们这边出了点问题，导致 Google Drive 无法连接。我们已收到通知。请稍后再试。',
   'createPod.driveError.unknown':
     '中途出了点状况。请重试；如果一直这样，帮助文章里介绍了常见原因。',
+  'createPod.driveError.appTooOld':
+    '这个版本的 beanies.family 太旧，无法连接 Google Drive。请更新 beanies，然后重试。',
   'createPod.driveError.getApp': '获取 beanies 应用',
   'createPod.driveError.help': 'Google Drive 为什么没有连接？',
   'createPod.driveConsentDenied': '文件框没有勾选。请重试，并勾选这一项：',
@@ -2507,12 +2523,16 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'appUpdate.prompt.notNow': '以后再说',
   'appUpdate.openStore': '更新 beanies',
   'appUpdate.alreadyCurrent': 'beanies 已是最新版本。',
+  'appUpdate.noNewerVersion':
+    '暂时还没有更新的版本。beanies.family 会继续检查，一旦可以就会自动恢复保存。',
   'settings.importFailed': '这个文件无法导入。',
   'settings.importNeedsPassword': '这个文件已加密。请输入它的密码后导入。',
   'podAccess.error.newerVersion':
     '这个家庭文件是用更新版本的 beanies 保存的。请先在此设备上更新 beanies 再打开。此设备上的内容不会丢失。',
   'join.error.newerVersion':
     '这个家庭文件是用更新版本的 beanies 保存的。请先在此设备上更新 beanies，然后重新打开邀请链接。此设备上的内容不会丢失。',
+  'join.error.appTooOld':
+    '这个版本的 beanies.family 太旧，无法打开你的家庭文件。请先在此设备上更新 beanies，然后重新打开链接。',
   'compaction.refused.not-owner': '只有创建这个家庭的人才能压缩家庭文件。',
   'compaction.dueBecauseLarge': '你的家庭文件已经变得很大，建议现在压缩一下。',
   'compaction.dueBecauseFailed': '家里有一台设备打不开家庭文件，压缩一下就能解决。',
@@ -2540,6 +2560,12 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'podLineage.useFileCta': '加载家庭文件',
   'podLineage.useFileBusy': '正在打开…',
   'podLineage.useFileDone': '此设备现在使用的是家庭文件。',
+  'staleFile.repaired.title': '家庭数据已刷新',
+  'staleFile.repaired.message':
+    '一份较旧的家庭文件副本覆盖了较新的副本。没有丢失任何内容，所有数据都已恢复原状。',
+  'staleFile.partial.title': '近期的一些更改可能缺失',
+  'staleFile.partial.message':
+    '一份较旧的家庭文件副本覆盖了较新的副本，我们未能把所有内容找回来。请让此设备保持登录状态，并联系 support@beanies.family，我们会帮你找回更改。',
   'podLineage.useFileFailed': 'beanies 没能打开家庭文件。请检查网络连接后重试。',
   'podLineage.unsyncedInline':
     '你的家庭文件已在另一台设备上更新，此设备上所做的更改无法合并到其中。加载家庭文件可能会移除这些更改。',
@@ -3027,6 +3053,8 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
     '你正在使用家庭数据文件的副本，所以你的更改无法同步给其他家人。请切换回你的家庭文件，这台设备上的更改会一并带过去。',
   'podAccess.error.noHome':
     '这个家庭还没有关联数据文件，所以什么都不会保存。选择你的家庭文件来关联它。',
+  'podAccess.error.appTooOld':
+    '这个版本的 beanies.family 太旧，无法保存到你的家庭数据文件。这台设备上的内容都很安全，你可以继续使用。更新后即可恢复保存。',
   'podAccess.recovery.retry': '重试',
   'podAccess.recovery.reconnectAccount': '重新连接 Google',
   'podAccess.recovery.pickFamilyFile': '选择你的家庭文件',

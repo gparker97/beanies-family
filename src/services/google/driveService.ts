@@ -156,7 +156,26 @@ export async function createFile(
   };
 
   // Use multipart upload for metadata + content in one request.
-  // Build a Blob so binary content passes through unmangled.
+  const { body, contentType } = multipartBody(metadata, content, contentMimeType);
+  const res = await driveRequest(
+    token,
+    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name`,
+    { method: 'POST', headers: { 'Content-Type': contentType }, body }
+  );
+
+  const data = await res.json();
+  return { fileId: data.id, name: data.name };
+}
+
+/**
+ * The one multipart body (metadata part + content part) for `createFile` and the stamped
+ * `updateFile`. A Blob, so binary content passes through unmangled.
+ */
+function multipartBody(
+  metadata: object,
+  content: string | Blob | Uint8Array,
+  contentMimeType: string
+): { body: Blob; contentType: string } {
   const boundary = '---beanies-upload-boundary';
   const metadataPart =
     `--${boundary}\r\n` +
@@ -168,19 +187,15 @@ export async function createFile(
   // Cast content to BlobPart — TS's Uint8Array generic (ArrayBufferLike vs ArrayBuffer)
   // is stricter than the runtime Blob constructor actually requires.
   const body = new Blob([metadataPart, content as BlobPart, trailer]);
+  return { body, contentType: `multipart/related; boundary=${boundary}` };
+}
 
-  const res = await driveRequest(
-    token,
-    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
-      body,
-    }
-  );
-
-  const data = await res.json();
-  return { fileId: data.id, name: data.name };
+/** What a content update's response says about the write (best-effort, never a guess). */
+export interface UpdateFileAck {
+  version: string | null;
+  md5Checksum: string | null;
+  /** The new head revision's id (the revision a restore point pins, R3.13), when returned. */
+  headRevisionId?: string;
 }
 
 /**
@@ -195,22 +210,37 @@ export async function updateFile(
   token: string,
   fileId: string,
   content: string,
-  contentMimeType: string = 'application/octet-stream'
-): Promise<{ version: string | null; md5Checksum: string | null }> {
+  contentMimeType: string = 'application/octet-stream',
+  /**
+   * Private app properties to write WITH the content (the stale-file stamp, R2.10): the update
+   * becomes one multipart request, which Drive applies atomically, so a refused property
+   * writes no content either. Absent: the plain media upload, byte for byte as before. A
+   * `null` value deletes that key (updates merge key by key).
+   */
+  appProperties?: Record<string, string | null>
+): Promise<UpdateFileAck> {
   // Ask for the resulting revision counter IN the write response (#61 C14b),
   // so there is no separate post-write metadata read for a peer's write to race.
   // `md5Checksum` (requirement 11) identifies the bytes Drive stored for THIS
   // write: `version` keeps advancing on Drive's side after an upload, the
   // checksum does not.
-  const res = await driveRequest(
-    token,
-    `${DRIVE_UPLOAD_API}/files/${fileId}?uploadType=media&fields=version,headRevisionId,md5Checksum`,
-    {
+  const url = (uploadType: 'media' | 'multipart') =>
+    `${DRIVE_UPLOAD_API}/files/${fileId}?uploadType=${uploadType}&fields=version,headRevisionId,md5Checksum`;
+  let res: Response;
+  if (appProperties) {
+    const { body, contentType } = multipartBody({ appProperties }, content, contentMimeType);
+    res = await driveRequest(token, url('multipart'), {
+      method: 'PATCH',
+      headers: { 'Content-Type': contentType },
+      body,
+    });
+  } else {
+    res = await driveRequest(token, url('media'), {
       method: 'PATCH',
       headers: { 'Content-Type': contentMimeType },
       body: content,
-    }
-  );
+    });
+  }
   // The write has already SUCCEEDED (driveRequest resolved). Parsing the ack
   // body is best-effort ONLY: a malformed/empty response must never turn a
   // successful 2-3MB save into a failure — and because googleDriveProvider wraps
@@ -218,10 +248,20 @@ export async function updateFile(
   // parse failure degrades to { version: null } => the next open re-reads
   // (safe direction), never a lost or duplicated save.
   try {
-    const data = (await res.json()) as { version?: string | null; md5Checksum?: unknown };
+    const data = (await res.json()) as {
+      version?: string | null;
+      md5Checksum?: unknown;
+      headRevisionId?: unknown;
+    };
     // A non-string checksum is "no content id", which keeps the version basis.
     const md5Checksum = typeof data.md5Checksum === 'string' ? data.md5Checksum : null;
-    return { version: data.version ?? null, md5Checksum };
+    const headRevisionId =
+      typeof data.headRevisionId === 'string' && data.headRevisionId ? data.headRevisionId : null;
+    return {
+      version: data.version ?? null,
+      md5Checksum,
+      ...(headRevisionId ? { headRevisionId } : {}),
+    };
   } catch (err) {
     console.warn(
       '[driveService.updateFile] write succeeded but ack body was unparseable; baseline not advanced (next open re-reads, no data at risk)',
@@ -251,15 +291,110 @@ export async function patchFileMetadata(
 }
 
 /**
- * Read a file's content.
+ * Read a file's content, or (with `revisionId`) the content one of its revisions stored
+ * (`revisions.get?alt=media`, byte-identical to that write, spike S1; restore points R3.14).
  */
-export async function readFile(token: string, fileId: string): Promise<string | null> {
+export async function readFile(
+  token: string,
+  fileId: string,
+  revisionId?: string
+): Promise<string | null> {
   // Cache-bust with timestamp to avoid Google CDN serving stale content
   // (critical for invite flows where file was just updated by another session)
   const cb = `_cb=${Date.now()}`;
-  const res = await driveRequest(token, `${DRIVE_API}/files/${fileId}?alt=media&${cb}`);
+  const path = revisionId
+    ? `${DRIVE_API}/files/${fileId}/revisions/${encodeURIComponent(revisionId)}`
+    : `${DRIVE_API}/files/${fileId}`;
+  const res = await driveRequest(token, `${path}?alt=media&${cb}`);
   const text = await res.text();
   return text || null;
+}
+
+// ─── Revisions (restore points, stale-file protection R3; request shapes from spike S1) ───
+
+/** One `revisions.list` entry, as the provider contract wants it (`RevisionInfo`). */
+export interface DriveRevision {
+  id: string;
+  modifiedTime: string | null;
+  keepForever: boolean;
+  size: number | null;
+}
+
+/** Pages read at most: 5 x 200 revisions. Drive keeps unpinned revisions only for a while. */
+const REVISION_LIST_MAX_PAGES = 5;
+
+/**
+ * Every revision of a file, OLDEST FIRST (the order Drive lists them in, spike S1). A 403 or
+ * 404 arrives as `DriveFileNotFoundError` like any other file call; the caller classifies it.
+ */
+export async function listRevisions(token: string, fileId: string): Promise<DriveRevision[]> {
+  const out: DriveRevision[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < REVISION_LIST_MAX_PAGES; page++) {
+    const params = new URLSearchParams({
+      fields: 'nextPageToken,revisions(id,modifiedTime,keepForever,size)',
+      pageSize: '200',
+    });
+    if (pageToken) params.set('pageToken', pageToken);
+    const res = await driveRequest(token, `${DRIVE_API}/files/${fileId}/revisions?${params}`);
+    const data = (await res.json()) as { nextPageToken?: unknown; revisions?: unknown };
+    for (const r of Array.isArray(data.revisions) ? data.revisions : []) {
+      const rev = r as {
+        id?: unknown;
+        modifiedTime?: unknown;
+        keepForever?: unknown;
+        size?: unknown;
+      };
+      if (typeof rev.id !== 'string' || !rev.id) continue;
+      const size = Number(rev.size);
+      out.push({
+        id: rev.id,
+        modifiedTime: typeof rev.modifiedTime === 'string' ? rev.modifiedTime : null,
+        keepForever: rev.keepForever === true,
+        size: Number.isFinite(size) && size >= 0 ? size : null,
+      });
+    }
+    if (typeof data.nextPageToken !== 'string' || !data.nextPageToken) break;
+    pageToken = data.nextPageToken;
+  }
+  return out;
+}
+
+/** `revisions.update`: today only `{ keepForever: true }` (a pin). */
+export async function updateRevision(
+  token: string,
+  fileId: string,
+  revisionId: string,
+  fields: { keepForever: true }
+): Promise<void> {
+  await driveRequest(
+    token,
+    `${DRIVE_API}/files/${fileId}/revisions/${encodeURIComponent(revisionId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(fields),
+    }
+  );
+}
+
+/**
+ * `revisions.delete`, permanent. ⚠️ On the HEAD revision Drive answers 204 and the file's
+ * content silently reverts to the previous revision (spike S1); the only caller is the prune,
+ * whose decision can never name the head (`restorePoints.decidePrune`).
+ */
+export async function deleteRevision(
+  token: string,
+  fileId: string,
+  revisionId: string
+): Promise<void> {
+  await driveRequest(
+    token,
+    `${DRIVE_API}/files/${fileId}/revisions/${encodeURIComponent(revisionId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
 }
 
 /**
@@ -823,6 +958,14 @@ async function driveRequest(token: string, url: string, init?: RequestInit): Pro
       throw new DriveApiError(message, status, reason);
     }
 
+    // A refused APP PROPERTY is not a missing file either (spike S1, 2026-12-11): a stamped
+    // update over Drive's per-property or per-file limit answers 403 with one of these two
+    // reasons, and writes nothing. The provider lands that save with the plain media upload
+    // (`isDrivePropertyLimit`); read as "file missing" it would start a relink instead.
+    if (status === 403 && isDrivePropertyLimitReason(reason)) {
+      throw new DriveApiError(message, status, reason);
+    }
+
     // 404 Not Found or a genuine 403 Forbidden both mean "the file isn't accessible
     // to this caller" — photoStore treats these identically (flags the photo as
     // unresolved). `reason` rides along so telemetry can still name the refusal.
@@ -837,6 +980,20 @@ async function driveRequest(token: string, url: string, init?: RequestInit): Pro
   }
 
   return res;
+}
+
+const PROPERTY_LIMIT_REASONS = new Set([
+  'propertyLengthLimitExceeded',
+  'propertyCountLimitExceeded',
+]);
+
+function isDrivePropertyLimitReason(reason: string | undefined): boolean {
+  return reason !== undefined && PROPERTY_LIMIT_REASONS.has(reason);
+}
+
+/** Drive refused a write's app properties (a stamp over its limits); the content was not written. */
+export function isDrivePropertyLimit(e: unknown): boolean {
+  return e instanceof DriveApiError && e.status === 403 && isDrivePropertyLimitReason(e.reason);
 }
 
 /**

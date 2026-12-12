@@ -87,7 +87,7 @@ The first time you connect, Google's OAuth screen warns you that the app is unve
 
 You have two options here — pick whichever matches your infrastructure.
 
-**Option 1 — AWS Lambda (in-tree reference).** The Lambda code lives at [`infrastructure/lambda/oauth/`](../infrastructure/lambda/oauth/) — about 175 lines of Node.js 20, no dependencies beyond the standard runtime. Step-by-step AWS deploy guide at [`infrastructure/lambda/oauth/README.md`](../infrastructure/lambda/oauth/README.md). The runtime-agnostic API contract is at [`infrastructure/lambda/oauth/SPEC.md`](../infrastructure/lambda/oauth/SPEC.md) — implement it on Cloudflare Workers, Vercel Edge, or any Node host if AWS isn't your thing.
+**Option 1 — AWS Lambda (in-tree reference).** The Lambda code lives at [`infrastructure/lambda/oauth/`](../infrastructure/lambda/oauth/) — about 400 lines of Node.js 20 with comments, no dependencies beyond the standard runtime. Step-by-step AWS deploy guide at [`infrastructure/lambda/oauth/README.md`](../infrastructure/lambda/oauth/README.md). The runtime-agnostic API contract is at [`infrastructure/lambda/oauth/SPEC.md`](../infrastructure/lambda/oauth/SPEC.md) — implement it on Cloudflare Workers, Vercel Edge, or any Node host if AWS isn't your thing.
 
 **Option 2 — Node side-car via Docker / Dokploy / Coolify (community reference).** Sam Ledoux maintains [`Snaxilla/beanies-oauth-proxy`](https://github.com/Snaxilla/beanies-oauth-proxy), a clean, dependency-free Node implementation of the same SPEC, designed to run as a side-car alongside other Docker services. If you already run a VPS with Dokploy, Coolify, Railway, or even a Raspberry Pi at home, this is usually the easier path — no AWS account required. It's a community project (not maintained by the beanies.family team), but conforms to [`infrastructure/lambda/oauth/SPEC.md`](../infrastructure/lambda/oauth/SPEC.md) and is suitable for production family use.
 
@@ -95,6 +95,8 @@ Either option needs two env vars:
 
 - `GOOGLE_CLIENT_SECRET` — from Step 1
 - `CORS_ORIGIN` — your SPA's origin (the proxy allowlists this for CORS)
+
+The in-tree proxy also understands an optional app version floor (`OAUTH_MIN_APP_VERSION` and `OAUTH_MIN_APP_VERSION_ENFORCE`), which the hosted service uses to stop builds too old to save a family file safely. It is off by default: leave both unset and every request is handled exactly as before. See "App version floor" in [`SPEC.md`](../infrastructure/lambda/oauth/SPEC.md) if you ever want it.
 
 Once deployed, copy the proxy's URL (API Gateway URL for AWS, your Dokploy domain for the Node side-car, etc.) → `VITE_OAUTH_PROXY_URL` in your SPA's `.env.local`.
 

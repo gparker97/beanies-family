@@ -15,6 +15,7 @@ import { confirm as showConfirm } from '@/composables/useConfirm';
 import { useTranslation } from '@/composables/useTranslation';
 import { formatDate as formatDateUtil } from '@/utils/date';
 import { raceTimeout } from '@/utils/timing';
+import { reportError } from '@/utils/errorReporter';
 import type { PasskeyRegistration } from '@/types/models';
 
 const { t } = useTranslation();
@@ -81,12 +82,28 @@ async function handleRegister() {
 
 async function handleRemove(credentialId: string) {
   if (
-    await showConfirm({ title: 'confirm.removePasskeyTitle', message: 'passkey.removeConfirm' })
+    !(await showConfirm({ title: 'confirm.removePasskeyTitle', message: 'passkey.removeConfirm' }))
   ) {
-    await removePasskey(credentialId);
-    syncStore.removePasskeySecretsForCredential(credentialId);
-    await loadPasskeys();
+    return;
   }
+  // ⚠️ THE FAMILY-WIDE REVOCATION FIRST, through the one store writer (the slot-wide
+  // tombstone, mirrored into the document, R5.21). It used to run after this device's own
+  // cleanup, so a `removePasskey` that threw (a keystore or IndexedDB failure) skipped the
+  // revocation the person had just confirmed, and the rejection escaped unhandled.
+  syncStore.removePasskeySecretsForCredential(credentialId);
+  try {
+    await removePasskey(credentialId);
+  } catch (e) {
+    reportError({
+      surface: 'passkey-settings',
+      message: 'removing a passkey from this device failed; its envelope wrap is revoked',
+      error: e,
+      severity: 'warning',
+      context: { action: 'remove_passkey_failed' },
+    });
+    statusMessage.value = { text: t('error.generic'), type: 'error' };
+  }
+  await loadPasskeys();
 }
 
 function startEditing(passkey: PasskeyRegistration) {

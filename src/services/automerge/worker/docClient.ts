@@ -38,6 +38,7 @@ import { PayloadLoadError, isRemoteBlocker, LocalDocUnreadableError } from '@/ty
 // correctly bans outside the worker. Reading a flag off a thrown error is
 // not making a lineage decision.
 import { PodLineageError } from '@/services/sync/podLineage';
+import { noteDocumentRevocations } from '@/services/sync/documentRevocations';
 import type { DriveConnection } from '@/types/models';
 import { deviceMemoryScalar } from '@/utils/diagnostics';
 import { getPlatform } from '@/services/sync/capabilities';
@@ -75,6 +76,13 @@ import {
   type SetDataPolicyArgs,
   type SetDataPolicyResult,
   type PastPlanTokensResult,
+  type HealReport,
+  type MergeDriveMeta,
+  type ConfirmedWrite,
+  type ConfirmedWriteResult,
+  type DriveFloorSnapshot,
+  type FloorRecordRequest,
+  type FloorRecordResult,
   emptyDataPolicy,
 } from './protocol';
 import type { ReconcileNote } from './reconcile';
@@ -1014,6 +1022,18 @@ const RETRYABLE_METHODS = new Set([
   // C12: a pure read, and an idempotent re-stream of the projection.
   'hasHeads',
   'pushProjection',
+  // Stale-file protection R2.9 / R2.11. The floor read is a pure read. The write-terminus
+  // raise is idempotent and refuses heads the document lacks, so a replay against a respawned
+  // worker whose rehydrated document is behind records nothing it should not (unlike
+  // `noteRemoteBaseline`, C17). Neither is JSON_SAFE (plain strings and arrays built here),
+  // HEAVY (one row), ENVELOPE or USER_ACTION (no edit is in doubt; a failure is logged).
+  'noteConfirmedWrite',
+  'readDriveFloor',
+  // Restore points (R3): one floor-row sub-record. A read is pure; a write is a compare-and-set
+  // of a small record, so a replay whose first attempt landed finds the record changed and
+  // writes nothing (the caller re-reads). Not JSON_SAFE (plain values built in
+  // `restorePoints.ts`), HEAVY, ENVELOPE or USER_ACTION.
+  'floorRecord',
 ]);
 
 // Methods where a USER-VISIBLE edit is in doubt when they fail: the user tapped
@@ -1555,8 +1575,9 @@ const SYSTEM_COLLECTIONS: ReadonlySet<CollectionName> = new Set<CollectionName>(
   'driveConnections',
 ]);
 
-/** Named ops that always pass. `setSettings` is every settings write: theme, language, text
- * size, and the device sync bookkeeping that still lives in the shared doc. */
+/** Named ops that always pass: the settings writes. `patchSettings` is every production
+ * settings write (theme, language, text size, and the device sync bookkeeping that still lives
+ * in the shared doc); `setSettings` is the seed-only whole write (`seedDocument`). */
 const SYSTEM_NAMED_OPS: ReadonlySet<string> = new Set(['setSettings', 'patchSettings']);
 
 /** The first collection (or named op) this op writes that is NOT system bookkeeping, walking
@@ -1812,6 +1833,8 @@ export async function initAndLoadCache(familyId: string): Promise<InitAndLoadRes
   const res = await request<InitAndLoadResult>('initAndLoadCache', { familyId });
   if (res.replay) logCacheReplay(res.replay, familyId);
   if (res.docStats) logDocLoad(res.docStats, familyId);
+  // R4: the live merge's heal, or the pending scan's, to the stale-file coordinator.
+  notifyMergeOutcome({ familyId, source: 'cache-open', heal: res.heal });
   const r = res.replay;
   cacheReplayedCleanFor =
     res.loaded &&
@@ -2091,6 +2114,119 @@ export function noteRemoteBaseline(payload: string): void {
   );
 }
 
+// ─── Stale-file protection: the one listener (Structure rule 3) ─────────────────
+
+/**
+ * What a merge (or a cache open) hands the stale-file coordinator. `docClient` stays a facade:
+ * it imports nothing from Drive or the UI, and only carries the listener's Drive metadata onto
+ * the merge request and the outcome back. `services/sync/staleFileRepair.ts` is the listener.
+ */
+export interface MergeOutcomeEvent {
+  familyId: string | null;
+  source: 'merge' | 'cache-open';
+  /** The heal's report (both sources). */
+  heal?: HealReport;
+  /** Merge only: the action, the floor check, and what the caller proved (`basis`). */
+  action?: MergeOutcome['action'];
+  staleFile?: MergeOutcome['staleFile'];
+  basis?: LineageBasis['kind'];
+  /** Merge only: the app version that wrote the remote file, when it says. */
+  writerVersion?: string;
+}
+
+export interface MergeOutcomeListener {
+  /** The Drive metadata read before the content read this envelope came from, if known. */
+  driveMetaFor(envelope: BeanpodFileV4): MergeDriveMeta | undefined;
+  onOutcome(event: MergeOutcomeEvent): void;
+}
+
+let mergeOutcomeListener: MergeOutcomeListener | null = null;
+
+/** Register (or clear) the one listener. The `setCacheReleasedListener` pattern. */
+export function setMergeOutcomeListener(listener: MergeOutcomeListener | null): void {
+  mergeOutcomeListener = listener;
+}
+
+function mergeEvent(
+  res: MergeOutcome,
+  familyId: string | null,
+  envelope: BeanpodFileV4,
+  basis: LineageBasis['kind']
+): MergeOutcomeEvent {
+  return {
+    familyId,
+    source: 'merge',
+    action: res.action,
+    basis,
+    ...(res.heal ? { heal: res.heal } : {}),
+    ...(res.staleFile ? { staleFile: res.staleFile } : {}),
+    ...(typeof envelope.writerVersion === 'string'
+      ? { writerVersion: envelope.writerVersion }
+      : {}),
+  };
+}
+
+/** A listener failure must never fail the merge it observes; it is reported instead. */
+function notifyMergeOutcome(event: MergeOutcomeEvent): void {
+  try {
+    mergeOutcomeListener?.onOutcome(event);
+  } catch (e) {
+    reportListenerFailure('onOutcome', e);
+  }
+}
+
+function driveMetaFor(envelope: BeanpodFileV4): MergeDriveMeta | undefined {
+  try {
+    return mergeOutcomeListener?.driveMetaFor(envelope);
+  } catch (e) {
+    // No metadata is "no evidence", the state of every non-Drive read.
+    reportListenerFailure('driveMetaFor', e);
+    return undefined;
+  }
+}
+
+function reportListenerFailure(stage: string, e: unknown): void {
+  reportError({
+    surface: 'stale-file',
+    message: 'merge outcome listener failed',
+    severity: 'error',
+    error: e,
+    context: { action: 'listener_failed', stage },
+  });
+}
+
+/**
+ * The write terminus (R2.9): raise the Drive floor after a confirmed write. Retryable: a
+ * respawned worker that has not caught up refuses heads it does not hold, so a replay cannot
+ * record more than the document contains.
+ */
+export async function noteConfirmedWrite(write: ConfirmedWrite): Promise<ConfirmedWriteResult> {
+  return request<ConfirmedWriteResult>('noteConfirmedWrite', { write }, { quiet: true });
+}
+
+/** The floor and the live document, for `driveHoldsDevice()` (R2.11). A pure read. */
+export async function readDriveFloor(): Promise<DriveFloorSnapshot> {
+  // `probe`: fail fast on a wedged worker, like `docPushedAgainst`'s heads probe. The worst
+  // honest answer is "unknown", which keeps the copy.
+  return request<DriveFloorSnapshot>('readDriveFloor', {}, { quiet: true, probe: true });
+}
+
+/** One floor-row sub-record, read or compare-and-set (restore points, Structure rule 4). */
+export async function floorRecord(req: FloorRecordRequest): Promise<FloorRecordResult> {
+  return request<FloorRecordResult>('floorRecord', { req }, { quiet: true });
+}
+
+/** Does the live document contain every change in `heads`? (A restore's target check, R3.14.) */
+export async function documentHoldsHeads(heads: Heads): Promise<boolean> {
+  if (heads.length === 0) return true;
+  const { has } = await request<{ has: boolean; loaded: boolean }>(
+    'hasHeads',
+    { heads: [...heads] },
+    { quiet: true }
+  );
+  return has;
+}
+
 /**
  * Decrypt + merge a fetched remote envelope. Returns heads plus two distinct
  * heads-derived booleans: `dirty` (local holds changes to push BACK to the file)
@@ -2108,7 +2244,13 @@ export async function mergeRemoteEnvelope(
    * replaced (`adopt`) was a second entry point that could be forgotten.
    */
   basis: LineageBasis,
-  opts?: RequestOpts
+  opts?: RequestOpts,
+  /**
+   * A restore point's revision (stale-file protection R3.14; only `restorePoints.ts` sets it).
+   * The worker merges the payload and skips the floor check and raise; no Drive metadata is
+   * attached; the docless re-issue below never turns it into a wholesale install.
+   */
+  payloadOnly = false
   // ⚠️ `MergeOutcome` from `protocol.ts`, the ONE declaration. The worker returns
   // it and this is the only boundary it crosses, so a second copy here could only
   // ever drift.
@@ -2128,8 +2270,14 @@ export async function mergeRemoteEnvelope(
   // place the fact is actually known, it is checked at the moment of the merge
   // rather than before it, and it covers all three docless routes instead of one.
   let res: MergeOutcome;
+  // R2.10: the Drive metadata read before this content, from the stale-file coordinator.
+  const meta = payloadOnly ? undefined : driveMetaFor(envelope);
   try {
-    res = await request<MergeOutcome>('mergeRemoteEnvelope', { envelope, familyId, basis }, opts);
+    res = await request<MergeOutcome>(
+      'mergeRemoteEnvelope',
+      { envelope, familyId, basis, meta, ...(payloadOnly ? { payloadOnly: true } : {}) },
+      opts
+    );
   } catch (err) {
     // ⚠️ THE OTHER HALF OF THE SAME SIGNAL. A rebase that could not run either
     // adopts (`user-file`) or throws (everything else), so reporting only the
@@ -2178,6 +2326,7 @@ export async function mergeRemoteEnvelope(
     // `RETRYABLE_METHODS`, so the worst case is two dispatches each with their
     // own single respawn replay — stated here so nobody has to derive it.
     if (
+      !payloadOnly &&
       err instanceof LocalDocUnreadableError &&
       err.cause === 'worker-holds-no-document' &&
       cacheProvenEmptyFor === familyId &&
@@ -2191,13 +2340,22 @@ export async function mergeRemoteEnvelope(
       });
       res = await request<MergeOutcome>(
         'mergeRemoteEnvelope',
-        { envelope, familyId, basis: { kind: 'no-local-document' } satisfies LineageBasis },
+        {
+          envelope,
+          familyId,
+          basis: { kind: 'no-local-document' } satisfies LineageBasis,
+          meta,
+        },
         opts
       );
       if (res.rebaseUnavailable)
         noteRebaseUnavailable(familyId, res.action, res.rebaseUnavailableDetail);
       noteRemovedMembersCarried(res, familyId);
       noteFenceDepsAfterMerge(res, familyId);
+      noteDocumentRevocations(familyId ?? envelope.familyId, res.revocations);
+      notifyMergeOutcome(
+        mergeEvent(res, familyId ?? envelope.familyId, envelope, 'no-local-document')
+      );
       noteDocInstalled();
       bumpOpenCycle('reconstruction');
       return res;
@@ -2210,6 +2368,10 @@ export async function mergeRemoteEnvelope(
   if (res.rebasePersistPending) noteRebasePersistPending(familyId);
   noteRemovedMembersCarried(res, familyId);
   noteFenceDepsAfterMerge(res, familyId);
+  // R5.23: the document's revocation mirror, for the envelope adoption that follows.
+  noteDocumentRevocations(familyId ?? envelope.familyId, res.revocations);
+  // R2.10 / R4: the floor check and the heal, to the one stale-file coordinator.
+  notifyMergeOutcome(mergeEvent(res, familyId ?? envelope.familyId, envelope, basis.kind));
   // The worker installed a document for this family, so whatever we knew about
   // an empty cache is stale. (`kept-local` too: it kept a document it holds.) A plain merge or
   // a kept-local leaves every acknowledged write in the document, so the anchor stays.

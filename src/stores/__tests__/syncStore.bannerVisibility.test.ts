@@ -24,6 +24,7 @@ const {
   saveFailureCallbackHolder,
   tokenAcquiredCallbackHolder,
   tokenPermanentlyExpiredCallbackHolder,
+  appUpdateRequiredCallbackHolder,
   stateChangeCallbackHolder,
   isSilentRefreshPendingMock,
   isInteractiveOAuthPendingMock,
@@ -35,6 +36,7 @@ const {
   loadMock,
   getStateMock,
   getLastSilentRefreshDiagnosticsMock,
+  wasRefusedAsAppTooOldMock,
 } = vi.hoisted(() => ({
   saveFailureCallbackHolder: {
     cb: null as ((level: string, error: string | null) => void) | null,
@@ -43,6 +45,9 @@ const {
     cb: null as (() => void) | null,
   },
   tokenPermanentlyExpiredCallbackHolder: {
+    cb: null as (() => void) | null,
+  },
+  appUpdateRequiredCallbackHolder: {
     cb: null as (() => void) | null,
   },
   stateChangeCallbackHolder: {
@@ -83,6 +88,7 @@ const {
         refreshTokenAgeMs?: number | null;
       }
   ),
+  wasRefusedAsAppTooOldMock: vi.fn(() => false),
 }));
 
 // Auto-mock for syncService — picked up via the shared __mocks__ defaults,
@@ -128,12 +134,19 @@ vi.mock('@/services/google/googleAuth', () => ({
     tokenAcquiredCallbackHolder.cb = cb;
     return () => {};
   }),
+  onAppUpdateRequired: vi.fn((cb: () => void) => {
+    appUpdateRequiredCallbackHolder.cb = cb;
+    return () => {};
+  }),
   fetchGoogleUserEmail: vi.fn(async () => null),
   getVerifiedGoogleAccountEmail: vi.fn(() => null),
   isSilentRefreshPending: isSilentRefreshPendingMock,
   isInteractiveOAuthPending: isInteractiveOAuthPendingMock,
   isTokenValid: isTokenValidMock,
   getLastSilentRefreshDiagnostics: getLastSilentRefreshDiagnosticsMock,
+  // `verifyPodAccess` (the APP_TOO_OLD escalation arm) asks for a silent token, never a popup.
+  tryGetSilentToken: vi.fn(async () => null),
+  wasRefusedAsAppTooOld: wasRefusedAsAppTooOldMock,
 }));
 
 // Minimal stubs for the rest of syncStore's import surface
@@ -251,6 +264,7 @@ describe('syncStore — save-failure banner visibility', () => {
     saveFailureCallbackHolder.cb = null;
     tokenAcquiredCallbackHolder.cb = null;
     tokenPermanentlyExpiredCallbackHolder.cb = null;
+    appUpdateRequiredCallbackHolder.cb = null;
     stateChangeCallbackHolder.cb = null;
     isSilentRefreshPendingMock.mockReturnValue(false);
     isInteractiveOAuthPendingMock.mockReturnValue(false);
@@ -262,6 +276,7 @@ describe('syncStore — save-failure banner visibility', () => {
     saveNowMock.mockResolvedValue(true);
     loadMock.mockResolvedValue(null);
     getLastSilentRefreshDiagnosticsMock.mockReturnValue(null);
+    wasRefusedAsAppTooOldMock.mockReturnValue(false);
     reportErrorMock.mockClear();
     getStateMock.mockReturnValue({
       isInitialized: true,
@@ -782,6 +797,131 @@ describe('syncStore — save-failure banner visibility', () => {
       const ctx = (coldStartCalls[0][0] as { context?: Record<string, unknown> }).context;
       expect(ctx?.error_code).toBe('silent-refresh:revoked');
       expect(ctx?.refresh_token_age_ms).toBe(604_800_000);
+    });
+
+    // Stale-file protection R1: the proxy refused THIS BUILD its token. A reconnect would end in
+    // a code exchange refused the same way, so the escalation raises the update banner instead,
+    // and files no consent report.
+    it('a load the proxy refused shows the APP_TOO_OLD banner, never the reconnect prompt', async () => {
+      const store = useSyncStore();
+      await store.initialize();
+      vi.mocked(syncServiceModule.getProvider).mockReturnValue({
+        getFileId: () => 'file-1',
+        getAccountEmail: () => null,
+      } as never);
+      vi.mocked(syncServiceModule.getProviderFamilyId).mockReturnValue('fam-1');
+      wasRefusedAsAppTooOldMock.mockReturnValue(true);
+
+      await triggerColdStartAuthTransient(store);
+      isTokenValidMock.mockReturnValue(false);
+      vi.advanceTimersByTime(4001);
+
+      await vi.waitFor(() =>
+        expect(store.podAccessError).toEqual({ ok: false, code: 'APP_TOO_OLD' })
+      );
+      expect(store.showGoogleReconnect).toBe(false);
+      expect(store.reconnectEscalationPending).toBe(false);
+      const coldStartCalls = reportErrorMock.mock.calls.filter(
+        (call) => (call[0] as { surface?: string })?.surface === 'cold-start-reconnect-escalation'
+      );
+      expect(coldStartCalls).toHaveLength(0);
+    });
+
+    it('a token acquired after the refusal re-derives the banner (the floor was lowered)', async () => {
+      const store = useSyncStore();
+      await store.initialize();
+      vi.mocked(syncServiceModule.getProvider).mockReturnValue({
+        getFileId: () => 'file-1',
+        getAccountEmail: () => null,
+      } as never);
+      vi.mocked(syncServiceModule.getProviderFamilyId).mockReturnValue('fam-1');
+      wasRefusedAsAppTooOldMock.mockReturnValue(true);
+      await triggerColdStartAuthTransient(store);
+      vi.advanceTimersByTime(4001);
+      await vi.waitFor(() => expect(store.podAccessError?.code).toBe('APP_TOO_OLD'));
+
+      // The proxy accepts this build again: no refusal, no token from the silent path here, so
+      // the re-derived answer is the ordinary one, and APP_TOO_OLD is gone.
+      wasRefusedAsAppTooOldMock.mockReturnValue(false);
+      tokenAcquiredCallbackHolder.cb?.();
+      await vi.waitFor(() => expect(store.podAccessError?.code).toBe('CONSENT_EXPIRED'));
+    });
+
+    // D1 (browser walk, 2026-12-12): refused MID-SESSION, no banner appeared and the save status
+    // read "Saved" for over a minute while a new edit never reached Drive. The auth layer now
+    // tells the store at the first refusal, and the store re-derives the banner from it.
+    it('a refusal mid-session raises the APP_TOO_OLD banner at once, and the status stops reading Saved', async () => {
+      const store = useSyncStore();
+      await store.initialize();
+      vi.mocked(syncServiceModule.getProvider).mockReturnValue({
+        getFileId: () => 'file-1',
+        getAccountEmail: () => null,
+      } as never);
+      vi.mocked(syncServiceModule.getProviderFamilyId).mockReturnValue('fam-1');
+      // A healthy Drive family that last saved a moment ago.
+      stateChangeCallbackHolder.cb?.({
+        isInitialized: true,
+        isConfigured: true,
+        fileName: 'test.beanpod',
+        isSyncing: false,
+        lastError: null,
+        saveQueued: false,
+      });
+      (store as unknown as { lastSync: string }).lastSync = '2026-12-12';
+      expect(store.saveStatus).toBe('saved');
+      expect(appUpdateRequiredCallbackHolder.cb).toBeTypeOf('function');
+
+      wasRefusedAsAppTooOldMock.mockReturnValue(true);
+      appUpdateRequiredCallbackHolder.cb?.();
+
+      await vi.waitFor(() =>
+        expect(store.podAccessError).toEqual({ ok: false, code: 'APP_TOO_OLD' })
+      );
+      expect(store.appUpdateRequired).toBe(true);
+      expect(store.shouldShowPodAccessBanner).toBe(true);
+      expect(store.showGoogleReconnect).toBe(false);
+      // The status row's attention state ("Having trouble saving"), never "Saved".
+      expect(store.saveStatus).toBe('critical');
+    });
+
+    it('a refusal takes down a reconnect prompt, which would hide the update banner', async () => {
+      const store = useSyncStore();
+      await store.initialize();
+      vi.mocked(syncServiceModule.getProvider).mockReturnValue({
+        getFileId: () => 'file-1',
+        getAccountEmail: () => null,
+      } as never);
+      vi.mocked(syncServiceModule.getProviderFamilyId).mockReturnValue('fam-1');
+      stateChangeCallbackHolder.cb?.({
+        isInitialized: true,
+        isConfigured: true,
+        fileName: 'test.beanpod',
+        isSyncing: false,
+        lastError: null,
+        saveQueued: false,
+      });
+      // The person tapped Reconnect on the toast; the exchange the proxy then refused latched it.
+      (store as unknown as { showGoogleReconnect: boolean }).showGoogleReconnect = true;
+      wasRefusedAsAppTooOldMock.mockReturnValue(true);
+
+      appUpdateRequiredCallbackHolder.cb?.();
+
+      await vi.waitFor(() => expect(store.podAccessError?.code).toBe('APP_TOO_OLD'));
+      expect(store.showGoogleReconnect).toBe(false);
+      expect(store.shouldShowPodAccessBanner).toBe(true);
+    });
+
+    it('a refusal on a family that does not save to Google Drive raises nothing', async () => {
+      const store = useSyncStore();
+      await store.initialize();
+      (store as unknown as { storageProviderType: string }).storageProviderType = 'local';
+      wasRefusedAsAppTooOldMock.mockReturnValue(true);
+
+      appUpdateRequiredCallbackHolder.cb?.();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.podAccessError).toBeNull();
+      expect(store.appUpdateRequired).toBe(false);
     });
 
     it('still emits Slack alert when hadRefreshToken=true (genuine silent-refresh failure)', async () => {

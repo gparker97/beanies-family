@@ -81,7 +81,11 @@ export function useBiometricSignIn(): {
           });
           return { ok: false, message: t('passkey.signInError') };
         }
-        const fkResult = await syncStore.decryptPendingFileWithKey(result.familyKey);
+        // The keystore key is held by this device, not the envelope: member removal governs it
+        // (`gateProvenMember` below), not the document's tombstones.
+        const fkResult = await syncStore.decryptPendingFileWithKey(result.familyKey, {
+          kind: 'device',
+        });
         if (!fkResult.success) {
           // Same gap as the password branch: nothing reported the corrupt half.
           // Payload-only reporter: a lineage/merge block is reported once by

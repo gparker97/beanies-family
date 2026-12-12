@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  isAppUpdateRequired,
   isPermanentRefreshFailure,
   isRefreshRejection,
   googleOAuthErrorCode,
@@ -108,5 +109,46 @@ describe('googleOAuthErrorCode — the code a CloudWatch filter can key on (2026
     expect(googleOAuthErrorCode('Failed to fetch')).toBeNull();
     expect(googleOAuthErrorCode(undefined)).toBeNull();
     expect(googleOAuthErrorCode(new Error('Token refresh failed: empty response'))).toBeNull();
+  });
+});
+
+// Stale-file protection, plan 2026-12-11 R1: the OAuth proxy's 426 for a build below its floor.
+describe('isAppUpdateRequired', () => {
+  const DESCRIPTION =
+    "This version of beanies.family is too old to save your family's data safely. Please reload the page or update the app to keep saving.";
+  // The real message shapes: `oauthProxy`'s two throw sites and the token getters' error.
+  const REFRESH = `Token refresh failed: HTTP 426 — app_update_required: ${DESCRIPTION}`;
+  const EXCHANGE = `Token exchange failed: app_update_required: ${DESCRIPTION}`;
+  const GETTER =
+    'Google token refused by the OAuth proxy (app_update_required: this app version is too old to save); silent refresh failed';
+
+  it.each([REFRESH, EXCHANGE, GETTER])('matches %s', (message) => {
+    expect(isAppUpdateRequired(message)).toBe(true);
+    expect(isAppUpdateRequired(new Error(message))).toBe(true);
+  });
+
+  it('is never a refresh rejection, though the message reads HTTP 426', () => {
+    // Otherwise the refusal counts toward the reconnect escalation, and a reconnect is refused too.
+    expect(isRefreshRejection(REFRESH)).toBe(false);
+    expect(isRefreshRejection(new Error(REFRESH))).toBe(false);
+    // Any other 426 is still a 4xx refusal: only the proxy's code is special.
+    expect(isRefreshRejection('Token refresh failed: HTTP 426 — upgrade_required')).toBe(true);
+  });
+
+  it('is never permanent, so the stored refresh token is never deleted for it', () => {
+    expect(isPermanentRefreshFailure(REFRESH)).toBe(false);
+    expect(isPermanentRefreshFailure(EXCHANGE)).toBe(false);
+    expect(googleOAuthErrorCode(REFRESH)).toBeNull();
+  });
+
+  it.each([
+    'Token refresh failed: HTTP 400 — invalid_grant',
+    'Failed to fetch',
+    'Google access token expired and silent refresh failed',
+    undefined,
+    null,
+    { error: 'app_update_required' },
+  ])('does not match %s', (value) => {
+    expect(isAppUpdateRequired(value)).toBe(false);
   });
 });

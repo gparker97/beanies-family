@@ -159,6 +159,20 @@ export const FLAG_REGISTRY = [
     description:
       'One-time import from the calendars on an iPhone or iPad (EventKit). iOS-only UI; web and Android show a pointer row.',
   },
+  {
+    // Stale-file protection (plan 2026-12-11), the release gate for spike S1. Gates the Drive
+    // stamp (written into the file's private app properties on every save, and read back by
+    // the merge) and, with WP3, the restore points. The Drive floor, the merge-time check and
+    // `driveHoldsDevice()` do NOT depend on it. Read ONLY inside the owning modules
+    // (`staleFileRepair.ts`; WP3 adds `restorePoints.ts`). Off, every Drive save is the plain
+    // media upload, byte for byte as before.
+    // ⚠️ MUST STAY OFF in production until greg's S1 check passes with the app's own clients
+    // and a second account (plan, Order and release step 5).
+    id: 'driveRestorePoints',
+    label: 'Drive stamp and restore points',
+    description:
+      'Stale-file protection: stamp each Drive save with its heads so any device can spot an old build overwriting newer data, and (WP3) pin restore points. Off in production until the S1 check passes.',
+  },
 ] as const;
 
 /** Union of all known flag ids — derived from the registry (single source of truth). */

@@ -325,6 +325,17 @@ A calendar file (`.ics`) is read entirely on the device (see [ADR-050](adr/050-c
 
 Every calendar capability (push, one-time import, file-import duplicate check, clash check, view-only reads) goes through one provider-neutral `CalendarClient` interface, with events expressed in iCalendar terms (see [ADR-051](adr/051-calendar-providers-behind-one-interface.md)). A provider is one module registered in `services/calendar/providers/registry.ts`; stores and utils reach it with `clientFor(record)` and `authFor(provider)`, chosen from the record they act on, and never import a provider directly (an ESLint zone enforces it). Google is the first provider, in `providers/google/`. A record from a provider this build does not register is skipped, not an error.
 
+### Stale-file protection
+
+An old copy of the family file must never overwrite newer data or bring back revoked access (full decision and rejected alternatives in [ADR-052](adr/052-stale-file-protection.md)). Drive has no conditional write, and a merge is a union, so the design is four layers and one response, "merge, restore, heal, republish", never "refuse the file":
+
+1. **Cutoff** (`infrastructure/lambda/oauth`): every build sends `app_version`; the proxy can refuse a build below a floor with HTTP 426 `app_update_required` before calling Google. Optional and off by default.
+2. **Floor and predicate** (`services/automerge/worker/driveFloor.ts`, `services/sync/staleFileRepair.ts`): one stored record of facts per family (heads Drive has held, lineage, last confirmed write marker); "Drive is behind" is computed at the worker merge, never stored. `driveHoldsDevice()` is the one keep-or-delete decision for sign-out, Clear Data and eviction. Saves stamp the document heads into the Drive file's private properties so a device with no floor can still tell a stale write (flag `driveRestorePoints`).
+3. **Restore points** (`services/sync/restorePoints.ts`, flag `driveRestorePoints`): the first save of each 24 hours pins a Drive revision; when no device holds the newer data, the coordinator merges revision payloads (never key dictionaries) newest first until the target heads are held.
+4. **Heal and revocation epochs** (`services/automerge/worker/healDisplaced.ts`, `services/sync/envelopeMerge.ts`): at the one document merge, values in a key-merged map that a remote change replaced wholesale are written back by a three-way rule; revocations of reused slots are epochs, mirrored into the encrypted document.
+
+`services/sync/staleFileRepair.ts` is the single main-thread coordinator: it receives every merge outcome through one listener on `docClient`, starts restores, logs every event on surface `stale-file`, and hands each repair to `services/sync/repairNotice.ts`, which shows the calm toast once per event per device (a repair that fell short shows a message that stays until dismissed and pages as critical). Operations: `~/projects/beanies-ops/docs/runbooks/stale-writer.md` and `stale-file-cutoff.md`.
+
 ## Observability & Diagnostics
 
 Two complementary telemetry surfaces share one enrichment/redaction core

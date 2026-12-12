@@ -5,6 +5,7 @@
  * implement this interface, making the sync engine backend-agnostic.
  */
 import type { TransientFailure } from '@/utils/transientFailure';
+import type { DriveStamp } from '@/services/automerge/worker/driveFloor';
 
 /**
  * Cheap metadata probe result (#61): a monotonic revision counter (null when the
@@ -18,7 +19,8 @@ export interface RemoteMarker {
    * The file's CONTENT identifier, namespaced (`md5:<hex>`, see
    * `toStoredContentId`), or absent/null when the backend has none. Only Drive
    * sets it. Opaque here: every comparison of it lives in `remoteBaseline.ts`
-   * (`compareMarkers`), and nothing else reads it.
+   * (`compareMarkers`) and, against the Drive floor's write marker, in
+   * `staleFileRepair.decideHoldsDevice`.
    */
   contentId?: string | null;
 }
@@ -28,6 +30,8 @@ export interface WriteAck {
   revision: string | null;
   /** The content id of the bytes Drive stored for this write (see {@link RemoteMarker}). */
   contentId?: string | null;
+  /** The new head revision's id (Drive only): the revision a restore point pins (R3.13). */
+  headRevisionId?: string | null;
   /**
    * The bytes did NOT reach the backend — they were queued for when the
    * connection returns.
@@ -64,8 +68,13 @@ export interface StorageProvider {
    * satisfies this, so the three non-Drive providers and every test double need
    * no change (#61 C14b). `doSave` is the ONLY reader and narrows the union
    * explicitly (`ack ? ack.revision : null`) — nothing else touches it.
+   *
+   * `stamp` (stale-file protection R2.10): the lineage and heads of the document being
+   * written, for the backend to keep beside the content. Only Drive stores one (in the
+   * file's private app properties); every other provider ignores it. `null` or absent: no
+   * stamp, and the upload is exactly the unstamped one.
    */
-  write(content: string): Promise<WriteAck | void>;
+  write(content: string, stamp?: DriveStamp | null): Promise<WriteAck | void>;
 
   /** Read content from the storage backend. Returns null if file is empty or missing. */
   read(): Promise<string | null>;
@@ -136,6 +145,65 @@ export interface StorageProvider {
   writeAux?(name: string, content: string): Promise<void>;
   /** Delete one aux object (compaction). A no-op if already absent. */
   deleteAux?(name: string): Promise<void>;
+
+  // ─── Restore points (stale-file protection R3) — optional revision API ──────
+  //
+  // A provider that keeps a version history of the family file (Google Drive) implements ALL
+  // FIVE to offer restore points; `getRevisionStore()` returns null for any other provider, so
+  // local, Capacitor and memory files have none. Called only from `restorePoints.ts`.
+
+  /** The file's revisions, OLDEST FIRST, as Drive lists them (spike S1). */
+  listRevisions?(): Promise<RevisionInfo[]>;
+  /** One revision's content (the bytes that write stored), or null when empty. */
+  readRevision?(revisionId: string): Promise<string | null>;
+  /** Keep this revision forever (`keepForever: true`): a restore point. */
+  pinRevision?(revisionId: string): Promise<void>;
+  /**
+   * Delete one revision, permanently. ⚠️ Deleting the HEAD revision reverts the file's content
+   * to the previous one (spike S1): only `restorePoints.decidePrune` may choose what goes here.
+   */
+  deleteRevision?(revisionId: string): Promise<void>;
+  /** A fresh metadata read of the file's head revision id (the prune's guard), or null. */
+  getHeadRevisionId?(): Promise<string | null>;
+}
+
+/** One entry of a file's revision list (restore points, R3). */
+export interface RevisionInfo {
+  id: string;
+  /** When that write landed (ISO, server clock), or null when not reported. */
+  modifiedTime: string | null;
+  /** Pinned: Drive keeps it until it is deleted. */
+  keepForever: boolean;
+  /** Stored bytes, when reported (used to bound a restore before downloading). */
+  size: number | null;
+}
+
+/** The five revision methods bound together, or null when the provider has no history. */
+export interface RevisionStore {
+  list(): Promise<RevisionInfo[]>;
+  read(revisionId: string): Promise<string | null>;
+  pin(revisionId: string): Promise<void>;
+  delete(revisionId: string): Promise<void>;
+  headRevisionId(): Promise<string | null>;
+}
+
+export function getRevisionStore(p: StorageProvider): RevisionStore | null {
+  if (
+    p.listRevisions &&
+    p.readRevision &&
+    p.pinRevision &&
+    p.deleteRevision &&
+    p.getHeadRevisionId
+  ) {
+    return {
+      list: () => p.listRevisions!(),
+      read: (id) => p.readRevision!(id),
+      pin: (id) => p.pinRevision!(id),
+      delete: (id) => p.deleteRevision!(id),
+      headRevisionId: () => p.getHeadRevisionId!(),
+    };
+  }
+  return null;
 }
 
 export type StorageProviderType = StorageProvider['type'];

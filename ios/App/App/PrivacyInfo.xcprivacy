@@ -25,6 +25,13 @@
       capture path was used plus two small counts — never a URL, page text,
       transcript or recipe content. Declared here under Other Diagnostic Data; no new
       NSPrivacyCollectedDataType is required.
+    - Stale-file protection (surface stale-file, ADR-052, 2026-12): whether an older
+      copy of the family file was found and repaired, a closed cause enum, and two bounded
+      counts (keys_restored, keys_conflicted): how many values of one map were written
+      back or left as they were, and for a restore one bounded count (revisions_skipped):
+      how many earlier versions of the file it could not use. Never a key name, a value,
+      a revision id or family content. Declared
+      here under Other Diagnostic Data; no new NSPrivacyCollectedDataType is required.
     - Set-up attempt id (create_attempt_id, 2026-10-08, #128): a random UUID per attempt
       to set up a pod, used to string one attempt's diagnostics together. Not linkable
       to a person; declared here under Other Diagnostic Data, no new

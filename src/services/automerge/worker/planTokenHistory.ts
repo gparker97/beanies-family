@@ -65,7 +65,7 @@ export function scanPastPlanTokens(
   const tokens: string[] = [];
   for (let i = changes.length - 1; i >= 0 && tokens.length < limit; i--) {
     const bytes = changes[i]!;
-    if (bytes[CHUNK_TYPE_AT] === CHANGE_CHUNK && !includesBytes(bytes, KEY_BYTES)) continue;
+    if (!changeMayHoldKey(bytes, [KEY_BYTES])) continue;
     const written = tokensWrittenBy(Automerge.decodeChange(bytes));
     // A change that wrote the key twice ends on its last value: newest first within it too.
     for (let j = written.length - 1; j >= 0 && tokens.length < limit; j--) {
@@ -117,6 +117,18 @@ function createdText(change: DecodedChange, textId: string): string | null {
     steps += 1;
   }
   return steps === ops && text ? text : null;
+}
+
+/**
+ * May this change chunk hold an op keyed by one of `keys` (UTF-8)? The byte filter of the method
+ * above, shared with the heal's history scan (`healDisplaced.ts`, stale-file protection R4.19):
+ * an uncompressed change chunk stores its map keys as plain UTF-8, so `false` is proof; any
+ * other chunk type answers `true` (decoded unconditionally: the filter can cost time, never
+ * miss a write). A value that merely contains the bytes answers `true` too, at one decode.
+ */
+export function changeMayHoldKey(bytes: Uint8Array, keys: readonly Uint8Array[]): boolean {
+  if (bytes[CHUNK_TYPE_AT] !== CHANGE_CHUNK) return true;
+  return keys.some((key) => includesBytes(bytes, key));
 }
 
 /** Does `hay` contain `needle` (non-empty) as a contiguous run of bytes? */

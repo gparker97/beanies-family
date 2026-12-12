@@ -682,6 +682,88 @@ describe('Telemetry Lambda handler', () => {
         );
       });
 
+      // Stale-file protection, plan 2026-12-11 R1.7: an outdated build refused a token by the
+      // OAuth proxy reports it as `critical` on the redirect completion. Written, never paged.
+      it("an old build's app_update_required refusal reaches CloudWatch and does not page", async () => {
+        const refusal = {
+          ...critical,
+          surface: 'app.redirectAuthCompletion',
+          message:
+            'Redirect-auth code exchange failed during app init: Token exchange failed: app_update_required: This version is too old to save.',
+          error_code: 'unknown',
+          family_id: undefined,
+          family_name: undefined,
+        };
+        assert.equal(mod.pageDecision(refusal, null, 0, new Set()), null);
+        await send([refusal]);
+        assert.equal(calls.length, 0, 'no Slack page');
+        const line = lines().find((l) => l.surface === 'app.redirectAuthCompletion');
+        assert.ok(line, 'the event is still written to the firehose');
+        assert.equal(line.severity, 'critical');
+
+        // Whichever sanitized field carries the code (spike S2 records which one each build uses).
+        for (const field of ['error_code', 'detail', 'stack']) {
+          const e = { ...critical, message: 'exchange failed', [field]: 'app_update_required' };
+          assert.equal(mod.pageDecision(e, null, 0, new Set()), null, field);
+        }
+        // Builds before 2026-09-23 drop the code and keep only the description (spike S2), so the
+        // phrase alone is enough, in any case.
+        const oldBuild = {
+          ...refusal,
+          message:
+            "Redirect-auth code exchange failed during app init: Token exchange failed: This version of beanies.family is too old to save your family's data safely.",
+        };
+        assert.equal(mod.pageDecision(oldBuild, null, 0, new Set()), null, 'description only');
+        assert.equal(
+          mod.pageDecision(
+            { ...oldBuild, message: oldBuild.message.toUpperCase() },
+            null,
+            0,
+            new Set()
+          ),
+          null,
+          'case'
+        );
+        // The refresh path: the refusal travels in the per-attempt errors, an array of objects
+        // the sanitizer passes through, while the message is only the token error.
+        const queue = {
+          ...critical,
+          surface: 'offline-queue-flush',
+          message:
+            'Offline queue flush failed: Google access token expired and silent refresh failed',
+          silent_refresh_attempts: [
+            {
+              attempt: 1,
+              classification: 'http',
+              errorMessage:
+                'Token refresh failed: HTTP 426 — app_update_required: This version of beanies.f…',
+            },
+          ],
+        };
+        assert.equal(mod.pageDecision(queue, null, 0, new Set()), null, 'attempts, code');
+        const oldQueue = {
+          ...queue,
+          silent_refresh_attempts: [
+            {
+              attempt: 1,
+              errorMessage:
+                'Token refresh failed: This version of beanies.family is too old to save your family…',
+            },
+          ],
+        };
+        assert.equal(mod.pageDecision(oldQueue, null, 0, new Set()), null, 'attempts, phrase');
+        // The same surfaces still page for anything else.
+        const other = { ...refusal, message: 'Redirect-auth code exchange failed: invalid_client' };
+        assert.equal(mod.pageDecision(other, null, 0, new Set())?.kind, 'page');
+        const otherQueue = {
+          ...queue,
+          silent_refresh_attempts: [{ attempt: 1, errorMessage: 'Failed to fetch' }],
+        };
+        assert.equal(mod.pageDecision(otherQueue, null, 0, new Set())?.kind, 'page');
+        assert.equal(mod.APP_UPDATE_REQUIRED_CODE, 'app_update_required');
+        assert.equal(mod.APP_UPDATE_REFUSAL_PHRASE, 'too old to save');
+      });
+
       it('late_s and sentAt are server-side only: a client-sent late_s is dropped', async () => {
         assert.equal(mod.ALLOWED_CONTEXT_KEYS.has('late_s'), false);
         assert.equal(mod.ALLOWED_CONTEXT_KEYS.has('sentAt'), false);
@@ -884,6 +966,8 @@ describe('Telemetry Lambda handler', () => {
         'ingredient_count',
         'invite_token_tail',
         'key_backing',
+        'keys_conflicted',
+        'keys_restored',
         'kind',
         'lost_siblings',
         'member_id_tail',
@@ -932,6 +1016,7 @@ describe('Telemetry Lambda handler', () => {
         'recur_unit',
         'refresh_token_age_ms',
         'registry_had_file_id',
+        'revisions_skipped',
         'route_name',
         'route_path',
         'save_failure_level',

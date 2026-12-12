@@ -28,6 +28,9 @@ const { loadFromNewFileMock } = vi.hoisted(() => ({
 vi.mock('@/composables/useTranslation', () => ({
   useTranslation: () => ({ t: (k: string) => k }),
 }));
+// The Family Data slab's update action (APP_TOO_OLD) reaches the router through webUpdate, which
+// this suite's vue-router mock cannot build; the action itself is pinned in SettingsPage.appTooOld.
+vi.mock('@/utils/appUpdateAction', () => ({ runAppUpdateAction: vi.fn(async () => {}) }));
 vi.mock('vue-router', () => ({
   useRoute: () => ({ path: '/settings', query: {}, name: 'Settings' }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),

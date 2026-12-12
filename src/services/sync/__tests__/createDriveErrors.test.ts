@@ -56,6 +56,7 @@ const ALL_CODES: readonly CreateDriveErrorCode[] = [
   'name-collision',
   'collision-check-unavailable',
   'unsupported-browser',
+  'app-update-required',
   'unknown',
 ];
 
@@ -259,6 +260,41 @@ describe('classifyCreateDriveFailure: the order is the logic', () => {
   it('onLine outranks a token expiry (the refresh failed because the network went)', () => {
     setOnline(false);
     expect(classifyCreateDriveFailure(err('x', { name: 'TokenExpiredError' }))).toBe('offline');
+  });
+});
+
+describe('classifyCreateDriveFailure: the proxy refusing this build (stale-file protection R1)', () => {
+  /** What `oauthProxy.exchangeCodeForTokens` throws for the proxy's 426. */
+  const EXCHANGE_REFUSAL =
+    'Token exchange failed: HTTP 426 \u2014 app_update_required: This version of beanies.family is too old to save your family\u2019s data safely.';
+  /** What a token getter throws after a refused refresh (`appTooOldTokenError`). */
+  const GETTER_REFUSAL = err(
+    'Google token refused by the OAuth proxy (app_update_required: this app version is too old to save); silent refresh failed',
+    { name: 'TokenExpiredError' }
+  );
+
+  it.each([
+    ['a refused code exchange', err(EXCHANGE_REFUSAL)],
+    ['a refused code exchange, as a string (the OAuthCallbackPage input)', EXCHANGE_REFUSAL],
+    ['a token getter after a refused refresh', GETTER_REFUSAL],
+  ])('%s is app-update-required', (_label, input) => {
+    expect(classifyCreateDriveFailure(input)).toBe('app-update-required');
+  });
+
+  it('outranks the token-expiry and offline rules it would otherwise fall into', () => {
+    // Without the rule a getter refusal reads `auth-expired` (a retry the proxy refuses again)
+    // and, offline, `offline`; the exchange refusal reads `unknown`, which pages Slack.
+    setOnline(false);
+    expect(classifyCreateDriveFailure(GETTER_REFUSAL)).toBe('app-update-required');
+    expect(classifyCreateDriveFailure(err(EXCHANGE_REFUSAL))).toBe('app-update-required');
+  });
+
+  it('offers only the update, and does not page', () => {
+    const entry = CREATE_DRIVE_ERRORS['app-update-required'];
+    expect(entry.recoveries).toEqual(['updateApp']);
+    expect(entry.impact).toBe('degraded');
+    expect(createDriveRecoveries('app-update-required', true)).toEqual(['updateApp']);
+    expect(createDriveRecoveries('app-update-required', false)).toEqual(['updateApp']);
   });
 });
 

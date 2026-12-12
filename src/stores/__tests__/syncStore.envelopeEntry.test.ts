@@ -393,9 +393,12 @@ describe('envelope writers build from the authoritative envelope (audit C2)', ()
 
     const after = live();
     expect(after.passkeyWrappedKeys).toEqual({ 'cred-peer': PEER_PASSKEY });
+    // `createdAt`: every member-attributed mint is stamped at the write chokepoint
+    // (stale-file protection R5.21, `stampPastEpochs`).
     expect((after.wrappedKeys as Record<string, unknown>).m1).toEqual({
       wrapped: 'NEW-w',
       salt: 'NEW-s',
+      createdAt: expect.any(String),
     });
     // The OLD wrap is tombstoned, value-pinned, BEFORE the new one is written: a peer still
     // holding OLD-w cannot republish it (see envelopeMerge.test.ts for the merge side).
@@ -414,6 +417,7 @@ describe('envelope writers build from the authoritative envelope (audit C2)', ()
     expect((after.wrappedKeys as Record<string, unknown>).m1).toEqual({
       wrapped: 'OLD-w',
       salt: 'OLD-s',
+      createdAt: expect.any(String),
     });
     expect(after.revokedKeys ?? {}).not.toHaveProperty(['wrappedKeys:m1:OLD-w']);
     // And the rolled-back NEW wrap is not tombstoned either: if the rotation did land
@@ -454,8 +458,9 @@ describe('envelope writers build from the authoritative envelope (audit C2)', ()
     await store.setMemberWrappedKey('m1', { wrapped: 'NEW-w', salt: 'NEW-s', iterations: 600_000 });
     await store.addMemberWrappedKey('m2', { wrapped: 'M2-w', salt: 'M2-s', iterations: 100_000 });
     const keys = live().wrappedKeys as Record<string, unknown>;
-    expect(keys.m1).toEqual({ wrapped: 'NEW-w', salt: 'NEW-s', iterations: 600_000 });
-    expect(keys.m2).toEqual({ wrapped: 'M2-w', salt: 'M2-s', iterations: 100_000 });
+    const stamped = { createdAt: expect.any(String) }; // R5.21, see above
+    expect(keys.m1).toEqual({ wrapped: 'NEW-w', salt: 'NEW-s', iterations: 600_000, ...stamped });
+    expect(keys.m2).toEqual({ wrapped: 'M2-w', salt: 'M2-s', iterations: 100_000, ...stamped });
   });
 
   it('persistFamilyName renames the authoritative envelope, keeping the merged peer passkey', async () => {

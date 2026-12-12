@@ -6,6 +6,8 @@ import { isFlagEnabled } from '@/config/flags';
 import * as docClient from './docClient';
 import { inlineExecutor, setInlineSignalHandler } from './inlineBridge';
 import { seedRemoteBaseline } from '@/services/sync/syncService';
+import { installStaleFileRepair } from '@/services/sync/staleFileRepair';
+import { installRestorePoints } from '@/services/sync/restorePoints';
 import { endSessionClearedElsewhere } from '@/composables/useSignOut';
 
 let bootstrapped = false;
@@ -25,6 +27,11 @@ export function bootstrapDocClient(): void {
   // here, beside the other one-time docClient handlers, rather than in a component:
   // it must fire whatever is mounted, and it never needs unwiring. It never rejects.
   docClient.setCacheReleasedHandler(() => void endSessionClearedElsewhere());
+
+  // Stale-file protection: every merge outcome to the one coordinator (plan 2026-12-11),
+  // and the restore from restore points it starts when a merge cannot hold the target.
+  installStaleFileRepair();
+  installRestorePoints();
 
   // Worker-death re-hydration: reload the doc from the encrypted cache after a
   // respawn (docClient re-posts the retained key first).

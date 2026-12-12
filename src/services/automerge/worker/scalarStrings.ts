@@ -160,6 +160,7 @@ export const SCALAR_FIELDS: ReadonlySet<string> = new Set([
   'importedBy', // who ran a calendar file import (plan 2026-12-03)
   'cookedBy',
   'createdBy',
+  'revokedBy', // who wrote a revocation tombstone (the `revocations` mirror, stale-file R5.23)
   // a link's master link (a UUID)
   'exceptionOf',
   // enums
@@ -258,6 +259,7 @@ export const SCALAR_FIELDS: ReadonlySet<string> = new Set([
   'notificationReads', // the collection: memberId → (notificationId → ISO readAt)
   'choreBlockStarts', // morning/afternoon/evening → HH:mm, written whole
   'leftBoardOn', // a special reward's child id → the YYYY-MM-DD it left the board (#163)
+  'healLedger', // displacement|actor → the healer's comma-joined heads (stale-file R4.17)
   // `exchangeRates` identity (`KEY_FIELDS`): only ever currency codes
   'from',
   'to',
@@ -278,6 +280,7 @@ export const SCALAR_FIELDS: ReadonlySet<string> = new Set([
   'lastPushedHash',
   'planToken',
   'refreshToken',
+  'wrapped', // a revoked wrap's ciphertext, pinned by a tombstone in the `revocations` mirror
 ]);
 
 /**

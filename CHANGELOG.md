@@ -8,6 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-12
+
+### Added
+
+- If an older copy of a family's file is ever saved over a newer one, beanies.family now puts everything back and says so with a short, calm message.
+- Builds too old to save a family's data safely are now asked to update instead of being allowed to save.
+
+### Changed
+
+- Signing out, clearing data or removing a device's copy now checks that the family file holds everything first, and asks if it cannot tell.
+
+### Fixed
+
+- Access that was removed from a family member, a passkey or a link no longer comes back from an out-of-date copy of the file.
+- Settings an out-of-date copy of the app could drop are put back.
+
 ## 2026-12-11
 
 ### Added

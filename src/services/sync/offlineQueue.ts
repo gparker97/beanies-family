@@ -76,6 +76,13 @@ function isQueueReason(x: unknown): x is QueueReason {
 let pendingMarker: { reason: QueueReason; queuedAt: string } | null = null;
 let flushProvider: StorageProvider | null = null;
 let isListening = false;
+/**
+ * Set by the session-ending clear (`clearQueue({ endSession: true })`, a sign-out, a family
+ * switch, Clear Data) until the next flush target attaches (`setFlushProvider`). A save that was
+ * still in flight when the session ended belongs to a session that no longer exists: its late
+ * enqueue is dropped, so the clear wins and a cleared family's marker cannot come back (L4).
+ */
+let queueSessionEnded = false;
 
 // Restore from sessionStorage on module load. Any non-empty value counts as "work is
 // queued", including a LEGACY value that held the whole envelope; it is rewritten as a
@@ -116,6 +123,17 @@ function parseMarker(raw: string): { reason: QueueReason; queuedAt: string } {
  * would print the time of the failed resave itself).
  */
 export function enqueueOfflineSave(reason: QueueReason = 'network'): void {
+  if (queueSessionEnded) {
+    // Clear Data while uploads were failing ("export, then discard"): the export's save failed
+    // AFTER the clear, wrote the marker back, and the next page flushed a family that was gone.
+    logEvent({
+      level: 'info',
+      surface: 'offline-queue',
+      message: 'a save from an ended session failed after the queue was cleared; not queued',
+      context: { action: 'enqueue-after-clear', detail: reason },
+    });
+    return;
+  }
   enqueueSeq += 1;
   pendingMarker = { reason, queuedAt: pendingMarker?.queuedAt ?? new Date().toISOString() };
   persistToSession();
@@ -145,9 +163,15 @@ let enqueueSeq = 0;
  * Returning `false` (rather than throwing) means "declined, already reported",
  * and leaves the queue intact for the next trigger.
  */
-let resaveHandler: (() => Promise<boolean>) | null = null;
+/**
+ * `'no-key'`: there is no family key to save with yet (a cold start before unlock, or a family
+ * whose data this device no longer holds). A deferral, never a failure: `syncService` re-arms the
+ * save when a key is installed, and that landed save clears the marker.
+ */
+export type ResaveResult = boolean | 'no-key';
+let resaveHandler: (() => Promise<ResaveResult>) | null = null;
 
-export function setResaveHandler(fn: (() => Promise<boolean>) | null): void {
+export function setResaveHandler(fn: (() => Promise<ResaveResult>) | null): void {
   resaveHandler = fn;
 }
 
@@ -157,6 +181,7 @@ export function setResaveHandler(fn: (() => Promise<boolean>) | null): void {
  */
 export function setFlushProvider(provider: StorageProvider): void {
   flushProvider = provider;
+  queueSessionEnded = false; // a new write target: a new session that may queue again
   if (pendingMarker && navigator.onLine) {
     tryFlush('startup');
   }
@@ -207,7 +232,14 @@ export function hasPendingSave(): boolean {
  * second consecutive one.
  */
 export type FlushOutcome =
-  'flushed' | 'nothing-to-flush' | 'requeued' | 'timeout-requeued' | 'auth-rejected' | 'declined';
+  | 'flushed'
+  | 'nothing-to-flush'
+  | 'requeued'
+  | 'timeout-requeued'
+  | 'auth-rejected'
+  | 'declined'
+  /** No family key to save with yet (`ResaveResult` `'no-key'`): not run, kept, not counted. */
+  | 'deferred-no-key';
 
 /**
  * How a flush whose resave RE-QUEUED is classified, by the reason of the marker that
@@ -283,6 +315,7 @@ export async function flushQueue(): Promise<FlushOutcome> {
 
   const seqBefore = enqueueSeq;
   const saved = await resaveHandler();
+  if (saved === 'no-key') return 'deferred-no-key';
   if (!saved) {
     if (enqueueSeq !== seqBefore) {
       // The save ran, could not reach the remote, and re-queued. Whether that is the
@@ -353,11 +386,15 @@ export function noteSaveLanded(seqAtStart: number): void {
 }
 
 /**
- * Clear the queue (e.g. on disconnect).
+ * Clear the queue (e.g. on disconnect). `endSession` (the sync session's teardown: a sign-out, a
+ * family switch, Clear Data) also drops any later enqueue until the next flush target attaches,
+ * so a save still in flight cannot write the marker back (`queueSessionEnded`). A plain clear (a
+ * failed create) keeps queueing: the live session's saves still count.
  */
-export function clearQueue(): void {
+export function clearQueue(opts: { endSession?: boolean } = {}): void {
   pendingMarker = null;
   consecutiveFlushFailures = 0; // nothing queued → no streak
+  if (opts.endSession) queueSessionEnded = true;
   clearFromSession();
   stopListening();
 }
@@ -518,6 +555,18 @@ function tryFlush(reason: FlushReason): void {
         case 'nothing-to-flush':
           // A sign-out landed inside the auth gate. Reporting this as a failure
           // would manufacture a page for a queue that is legitimately empty.
+          return outcome;
+        case 'deferred-no-key':
+          // L4: no family key to save with. A startup flush before unlock (an ordinary boot,
+          // including one after a refused session: the deferred save lands once the key is
+          // installed and clears the marker) or for a family whose data is gone. Nothing was
+          // tried and nothing failed: info, never counted toward the page, the marker kept.
+          logEvent({
+            level: 'info',
+            surface: 'offline-queue',
+            message: 'flush deferred: no family key to save with yet',
+            context: { action: 'flush-deferred-no-key', detail: reason },
+          });
           return outcome;
         case 'requeued':
           // Still offline. The work is safe, the queue holds it, and the next

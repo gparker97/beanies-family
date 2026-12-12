@@ -13,6 +13,8 @@
 import { generateCodeVerifier, generateCodeChallenge } from './pkce';
 import { exchangeCodeForTokens, refreshAccessToken } from './oauthProxy';
 import {
+  APP_UPDATE_REQUIRED_CODE,
+  isAppUpdateRequired,
   isPermanentRefreshFailure,
   isRefreshRejection,
   googleOAuthErrorCode,
@@ -39,6 +41,7 @@ import {
   type OAuthAbandonReason,
 } from '@/types/sync';
 import { withTimeout } from '@/utils/timing';
+import { BACKOFF_MAX_MS, failureBackoff } from '@/utils/backoff';
 import { Browser } from '@capacitor/browser';
 import { App as CapacitorApp, type URLOpenListenerEvent } from '@capacitor/app';
 import { isNative, isIosOrIpadOs, isStandalone, getPlatform } from '@/services/sync/capabilities';
@@ -637,7 +640,7 @@ export async function initializeAuth(familyId: string): Promise<void> {
   // Binding a (possibly different) family starts a fresh auth identity. A
   // revocation latch carried over from the previous family would mislabel this
   // family's by-design "no token stored" state as a revocation incident.
-  if (currentFamilyId !== familyId) clearPermanentFailureFlag();
+  if (currentFamilyId !== familyId) clearSessionFailureLatches();
   currentFamilyId = familyId;
   const stored = await getGoogleRefreshToken(familyId);
   if (stored) {
@@ -974,6 +977,8 @@ export function willOpenConsentPopup(options?: {
   forceConsent?: boolean;
   chooseAccount?: boolean;
 }): boolean {
+  // Mirrors `requestAccessToken`'s refusal of a build the proxy refused (R1): nothing opens.
+  if (refusedAsAppTooOldThisSession) return false;
   // Mirrors `requestAccessToken`'s `wantsFreshGrant`: either flag clears the cached token first.
   return Boolean(options?.forceConsent || options?.chooseAccount) || !isTokenValid();
 }
@@ -1041,6 +1046,10 @@ export async function requestAccessToken(options?: {
     );
   }
 
+  // The proxy refused this build this session (R1): every exchange a consent screen would end in
+  // is refused the same way, so open nothing and hand back the update-required error.
+  if (refusedAsAppTooOldThisSession) throw appTooOldTokenError();
+
   // ⚠️ NO POPUP, AND NO SILENT IFRAME, ON NATIVE. Capacitor Android hands every
   // WebView navigation whose host is not the app's to the OS as an ACTION_VIEW
   // intent, so the web path's `window.open('about:blank')` opened FULL CHROME on a
@@ -1064,6 +1073,8 @@ export async function requestAccessToken(options?: {
       if (silentToken) return silentToken;
       // A reconnect can land while this request waited on the refresh above.
       if (isTokenValid()) return accessToken!;
+      // The refresh above was refused as too old (R1): name that, never a plain reconnect.
+      if (refusedAsAppTooOldThisSession) throw appTooOldTokenError();
     }
     noteNativeRefusal(
       options?.chooseAccount
@@ -1136,12 +1147,21 @@ export async function requestAccessToken(options?: {
     // Try silent auth-code (handles the Marketplace-installed case where
     // scopes are pre-granted at install time). forceConsent skips this —
     // the caller is explicitly asking for a fresh consent flow.
-    if (!wantsFreshGrant) {
+    if (!wantsFreshGrant && !refusedAsAppTooOldThisSession) {
       const silentToken = await attemptSilentAuthCode(clientId);
       if (silentToken) {
         if (!popup.closed) popup.close();
         return silentToken;
       }
+    }
+
+    // ⚠️ A SILENT PATH ABOVE WAS REFUSED AS TOO OLD (R1), and the consent popup would end in a
+    // code exchange refused the same way. Before this, a joiner whose Google account already held
+    // the grant had the silent auth-code exchange refused, swallowed as "non-critical", and then
+    // a consent screen and a second refused exchange from the same tap.
+    if (refusedAsAppTooOldThisSession) {
+      if (!popup.closed) popup.close();
+      throw appTooOldTokenError();
     }
 
     const promise = performPopupAuth(clientId, popup, options);
@@ -1254,7 +1274,7 @@ async function attemptSilentAuthCode(clientId: string): Promise<string | null> {
   if (!code) return null;
 
   try {
-    const tokens = await exchangeCodeForTokens({
+    const tokens = await exchangeDriveCode({
       code,
       codeVerifier,
       redirectUri: getRedirectUri(),
@@ -1381,7 +1401,7 @@ async function performPopupAuth(
   );
   const code = await waitForAuthCode(popup, authUrl);
 
-  const tokens = await exchangeCodeForTokens({
+  const tokens = await exchangeDriveCode({
     code,
     codeVerifier,
     redirectUri: getRedirectUri(),
@@ -1476,7 +1496,7 @@ let pendingSilentRefresh: Promise<string | null> | null = null;
 export interface SilentRefreshAttemptDiagnostic {
   attempt: number;
   durationMs: number;
-  classification: 'permanent' | 'timeout' | 'network' | 'http' | 'unknown';
+  classification: 'app-update-required' | 'permanent' | 'timeout' | 'network' | 'http' | 'unknown';
   errorName: string;
   errorMessage: string;
   /**
@@ -1517,7 +1537,13 @@ export type SilentRefreshReason =
    * reconnect surface and reconnecting forces a Google consent screen — a real
    * cost to impose for a dropped connection. See `refreshFailure.isRefreshRejection`.
    */
-  | 'exhausted-transient';
+  | 'exhausted-transient'
+  /**
+   * The OAuth proxy refused THIS BUILD as too old to save safely (HTTP 426
+   * `app_update_required`, stale-file protection R1). The refresh token is kept, nothing is
+   * retried and nothing escalates: neither a retry nor a reconnect can fix it, only an update.
+   */
+  | 'app-update-required';
 
 export interface SilentRefreshDiagnostics {
   attempts: SilentRefreshAttemptDiagnostic[];
@@ -1551,8 +1577,19 @@ let lastSilentRefreshDiagnostics: SilentRefreshDiagnostics | null = null;
  */
 let sawPermanentFailureThisSession = false;
 
-function clearPermanentFailureFlag(): void {
+/**
+ * Reset the per-session latches: the revocation latch above and the proxy-refusal latch
+ * (`refusedAsAppTooOldThisSession`, R1). Both belong to one session identity, and a token
+ * acquired means the proxy accepted this build again, so both clear at the same points.
+ */
+function clearSessionFailureLatches(): void {
   sawPermanentFailureThisSession = false;
+  refusedAsAppTooOldThisSession = false;
+  // The refusal's probe schedule belongs to the refusal: no timer, no allowance, ladder reset.
+  if (appTooOldProbeTimer) clearTimeout(appTooOldProbeTimer);
+  appTooOldProbeTimer = null;
+  appTooOldProbeAllowed = false;
+  appTooOldProbeBackoff.succeed();
 }
 
 /** Returns diagnostics for the most recent failed silent refresh, or null
@@ -1561,12 +1598,207 @@ export function getLastSilentRefreshDiagnostics(): SilentRefreshDiagnostics | nu
   return lastSilentRefreshDiagnostics;
 }
 
+/**
+ * The OAuth proxy refused THIS BUILD this session (stale-file protection R1). Once set, no silent
+ * path asks the proxy (`performSilentRefresh`, `tryCandidateRefreshToken` and `requestAccessToken`
+ * answer from here), which is what stops the 10-second poll from sending a refresh to the proxy on
+ * every tick.
+ *
+ * ⚠️ NOT PERMANENT (L1). A floor set too high and then lowered would otherwise leave an always-on
+ * device (the wall tablet) unable to save until someone reloads it. ONE probe goes through to the
+ * proxy (`probeAppUpdateRefusal`): when the person taps the update action, and on the interval
+ * ladder below. A probe the proxy accepts acquires a token, and an acquisition clears this latch
+ * (`clearSessionFailureLatches`), so the token subscribers re-derive the pod-access banner and
+ * flush the queued save. Also cleared where a new session starts; an update reloads the page.
+ */
+let refusedAsAppTooOldThisSession = false;
+
+/**
+ * When the latch lets an interval probe through: 10, 20, 40, then every 60 minutes after each
+ * refusal (the shared failure ladder), so a refused build costs the proxy at most one request an
+ * hour once settled. Never the 10-second poll's cadence.
+ */
+const APP_TOO_OLD_PROBE_LADDER = { baseMs: 10 * 60_000, maxMs: BACKOFF_MAX_MS } as const;
+const appTooOldProbeBackoff = failureBackoff(APP_TOO_OLD_PROBE_LADDER);
+let appTooOldProbeTimer: ReturnType<typeof setTimeout> | null = null;
+/** One request may pass the latch: set by a probe, spent by the first refresh that asks. */
+let appTooOldProbeAllowed = false;
+let appTooOldProbeFlight: Promise<boolean> | null = null;
+
+/** Whether the proxy refused this build this session (R1). The one fact every caller reads. */
+export function wasRefusedAsAppTooOld(): boolean {
+  return refusedAsAppTooOldThisSession;
+}
+
+/** Spend the one request a probe lets past the latch, if there is one (L1). */
+function takeAppTooOldProbe(): boolean {
+  if (!appTooOldProbeAllowed) return false;
+  appTooOldProbeAllowed = false;
+  return true;
+}
+
+/** Arm the next interval probe at the ladder's current step (L1). */
+function armAppTooOldProbe(): void {
+  if (appTooOldProbeTimer) clearTimeout(appTooOldProbeTimer);
+  appTooOldProbeTimer = setTimeout(() => {
+    appTooOldProbeTimer = null;
+    void probeAppUpdateRefusal('interval');
+  }, appTooOldProbeBackoff.delayMs());
+}
+
+/**
+ * Ask the proxy once whether it accepts this build again (L1): the update action's tap, and the
+ * interval timer. Single flight, never rejects. Answers true when the latch is clear afterwards
+ * (a token was acquired, so saving resumes through the token subscribers); false while the proxy
+ * still refuses, after which the next interval probe waits one ladder step longer.
+ */
+export function probeAppUpdateRefusal(trigger: 'tap' | 'interval'): Promise<boolean> {
+  if (!refusedAsAppTooOldThisSession) return Promise.resolve(true);
+  appTooOldProbeFlight ??= runAppTooOldProbe(trigger).finally(() => {
+    appTooOldProbeFlight = null;
+  });
+  return appTooOldProbeFlight;
+}
+
+async function runAppTooOldProbe(trigger: 'tap' | 'interval'): Promise<boolean> {
+  const epochAtStart = sessionEpoch;
+  if (appTooOldProbeTimer) clearTimeout(appTooOldProbeTimer);
+  appTooOldProbeTimer = null;
+  appTooOldProbeAllowed = true;
+  let asked = false;
+  try {
+    // A refresh already in flight started before the allowance and answers from the latch: wait
+    // for it, then ask only if nothing spent the allowance meanwhile (a refresh that did is the
+    // probe, and the call below joins it through the dedup).
+    if (pendingSilentRefresh) await pendingSilentRefresh;
+    if (refusedAsAppTooOldThisSession && sessionEpoch === epochAtStart) {
+      await attemptSilentRefresh();
+    }
+    asked = !appTooOldProbeAllowed;
+  } catch (e) {
+    // `attemptSilentRefresh` resolves null on every failure it knows; a throw is a defect in it,
+    // logged here and treated as an unanswered probe (the next one is armed below).
+    logEvent({
+      level: 'warn',
+      surface: 'google-auth',
+      message: 'the app-too-old probe threw',
+      error: e instanceof Error ? e : undefined,
+      context: { action: 'app-too-old-probe', detail: `trigger=${trigger};outcome=threw` },
+    });
+  } finally {
+    appTooOldProbeAllowed = false;
+  }
+  // The session ended mid-probe: a new session owns its own latch and schedule.
+  if (sessionEpoch !== epochAtStart) return false;
+  const accepted = !refusedAsAppTooOldThisSession;
+  const outcome = accepted ? 'accepted' : asked ? 'refused' : 'unanswered';
+  // Both outcomes, so the probe RATE and the recovery are measurable on `google-auth`.
+  logEvent({
+    level: 'info',
+    surface: 'google-auth',
+    message: 'probed the OAuth proxy after an app-too-old refusal',
+    context: { action: 'app-too-old-probe', detail: `trigger=${trigger};outcome=${outcome}` },
+  });
+  if (!accepted) {
+    appTooOldProbeBackoff.fail();
+    armAppTooOldProbe();
+  }
+  return accepted;
+}
+
+type AppUpdateRequiredCallback = () => void;
+const appUpdateRequiredCallbacks: AppUpdateRequiredCallback[] = [];
+
+/**
+ * Register for the moment the proxy first refuses this build in a session (R1), whichever path
+ * met it (a save's refresh, the poll's, the scheduled pre-expiry refresh, a code exchange). Fires
+ * once per session; `syncStore` re-derives the pod-access banner from it. Returns an unsubscribe.
+ */
+export function onAppUpdateRequired(callback: AppUpdateRequiredCallback): () => void {
+  appUpdateRequiredCallbacks.push(callback);
+  return () => {
+    const index = appUpdateRequiredCallbacks.indexOf(callback);
+    if (index > -1) appUpdateRequiredCallbacks.splice(index, 1);
+  };
+}
+
+/**
+ * Record a proxy refusal of this build. The one site every path the proxy refuses on passes
+ * through: both refresh classification sites (`performSilentRefresh`, `tryCandidateRefreshToken`)
+ * and the Drive code exchange (`exchangeDriveCode`). It sets the session latch, drops the cached
+ * access token (so every Drive call stops at once with the error `podAccess` names `APP_TOO_OLD`,
+ * rather than writing for the few minutes the token has left while the banner says saving
+ * stopped), logs once, and tells the subscribers. A warning, never a page: the person is shown
+ * the update action and the refusal is the server working as designed.
+ */
+function noteAppUpdateRequired(
+  source: 'refresh' | 'candidate-probe' | 'exchange',
+  message: string
+): void {
+  console.warn(`[googleAuth] The OAuth proxy refused this build (${source}): ${message}`);
+  // Already refused: a probe met the refusal again, and `runAppTooOldProbe` steps the ladder.
+  if (refusedAsAppTooOldThisSession) return;
+  refusedAsAppTooOldThisSession = true;
+  appTooOldProbeBackoff.fail();
+  armAppTooOldProbe();
+  invalidateAccessToken();
+  logEvent({
+    level: 'warn',
+    surface: 'google-auth',
+    message: 'the OAuth proxy refused this app version as too old to save; an update is required',
+    context: { action: APP_UPDATE_REQUIRED_CODE, detail: source },
+  });
+  appUpdateRequiredCallbacks.forEach((cb) => {
+    try {
+      cb();
+    } catch (err) {
+      console.warn('[googleAuth] App-update-required callback error:', err);
+    }
+  });
+}
+
+/**
+ * The Drive grant's code exchange: `exchangeCodeForTokens`, plus the note of a proxy refusal of
+ * this build (R1) that the refresh path already records. Every Drive exchange site goes through
+ * here (silent auth-code, popup, redirect completion), so the exchange path is logged once, on
+ * the same `google-auth` event. The error is rethrown unchanged: each site's own handling still
+ * decides what the person sees (`classifyCreateDriveFailure`, the join registry, `podAccess`).
+ */
+async function exchangeDriveCode(
+  params: Parameters<typeof exchangeCodeForTokens>[0]
+): ReturnType<typeof exchangeCodeForTokens> {
+  try {
+    return await exchangeCodeForTokens(params);
+  } catch (e) {
+    if (isAppUpdateRequired(e)) {
+      noteAppUpdateRequired('exchange', e instanceof Error ? e.message : String(e));
+    }
+    throw e;
+  }
+}
+
+/**
+ * The `TokenExpiredError` a token getter throws after a refusal. It keeps the class's
+ * "silent refresh failed" contract (every auth-transient classifier still reads it as a token
+ * problem) and carries the proxy's code, so `podAccess.classifyDriveFailure` names it
+ * `APP_TOO_OLD` (an update action) instead of `CONSENT_EXPIRED` (a reconnect that the proxy
+ * would refuse the same way).
+ */
+function appTooOldTokenError(): TokenExpiredError {
+  return new TokenExpiredError(
+    `Google token refused by the OAuth proxy (${APP_UPDATE_REQUIRED_CODE}: this app version is too old to save); silent refresh failed`
+  );
+}
+
 /** Classify a refresh-attempt failure for the diagnostic alert. The labels
  *  guide the structural fix: 'timeout' → Lambda cold start / network too
  *  slow; 'network' → wake-time stack race; 'http' → proxy returned non-2xx
  *  (often invalid_grant or 5xx); 'permanent' → refresh token revoked. */
 function classifySilentRefreshError(e: unknown): SilentRefreshAttemptDiagnostic['classification'] {
   const msg = e instanceof Error ? e.message : String(e);
+  // ⚠️ FIRST. The proxy's 426 also reads `HTTP 426`, which the `http` arm below would retry
+  // and the escalation counter would count, while the token is fine and only an update helps.
+  if (isAppUpdateRequired(msg)) return 'app-update-required';
   // Shared with the calendar token provider — one rule, one home.
   if (isPermanentRefreshFailure(msg)) {
     return 'permanent';
@@ -1694,6 +1926,12 @@ export async function tryCandidateRefreshToken(
       return { outcome: 'transient' };
     }
 
+    // The proxy already refused this build this session (R1): it would refuse this probe the same
+    // way, so ask nothing and keep everything as it is, exactly as the refused arm below does.
+    if (refusedAsAppTooOldThisSession) {
+      return { outcome: 'transient', errorCode: APP_UPDATE_REQUIRED_CODE };
+    }
+
     const tokens = await refreshAccessToken({ refreshToken: candidate.token, clientId });
 
     // Google accepted it. Commit through the ONE persisting chokepoint, which
@@ -1721,6 +1959,13 @@ export async function tryCandidateRefreshToken(
     lastSilentRefreshDiagnostics = null;
     return { outcome: 'accepted' };
   } catch (e) {
+    // ⚠️ FIRST: the proxy refused this BUILD, not the candidate. Rejecting the candidate would
+    // let a caller discard a token Google never saw, and the generic warning below would file a
+    // designed refusal as an unexplained probe failure. Transient keeps everything as it is.
+    if (isAppUpdateRequired(e)) {
+      noteAppUpdateRequired('candidate-probe', e instanceof Error ? e.message : String(e));
+      return { outcome: 'transient', errorCode: APP_UPDATE_REQUIRED_CODE };
+    }
     // ⚠️ `isPermanentRefreshFailure` ALONE. It is this module's own definition of
     // "Google refused this grant" — `classifySilentRefreshError` treats nothing
     // else as `'permanent'` and files every other 4xx as `'http'`, i.e. TRANSIENT
@@ -1761,6 +2006,21 @@ export async function tryCandidateRefreshToken(
 async function performSilentRefresh(): Promise<string | null> {
   const epochAtStart = sessionEpoch;
   const clientId = getClientId();
+
+  // ⚠️ THE REFUSAL LATCH (R1). The proxy refused this build earlier this session, so asking again
+  // only loads the proxy: the 10-second poll, every save and every wake would each send a refresh.
+  // The diagnostics keep the reason, so the token getters still throw the error `podAccess` names
+  // `APP_TOO_OLD`. No counter moves, as on the refusal. The one exception is a probe's allowance
+  // (`probeAppUpdateRefusal`, L1): the first refresh to ask then goes through to the proxy.
+  if (refusedAsAppTooOldThisSession && !takeAppTooOldProbe()) {
+    lastSilentRefreshDiagnostics = {
+      attempts: [],
+      hadRefreshToken: !!currentRefreshToken,
+      consecutiveFailures: consecutiveSilentRefreshFailures,
+      reason: 'app-update-required',
+    };
+    return null;
+  }
 
   // If in-memory refreshToken was lost (page reload / SW update), try loading
   // from IndexedDB before giving up. This closes the race window where
@@ -1841,7 +2101,12 @@ async function performSilentRefresh(): Promise<string | null> {
       attempts: [],
       hadRefreshToken: !!currentRefreshToken,
       consecutiveFailures: consecutiveSilentRefreshFailures,
-      reason: sawPermanentFailureThisSession ? 'revoked' : 'no-token-stored',
+      // A probe (L1) with nothing to refresh leaves the refusal standing: keep its reason.
+      reason: refusedAsAppTooOldThisSession
+        ? 'app-update-required'
+        : sawPermanentFailureThisSession
+          ? 'revoked'
+          : 'no-token-stored',
     };
     return null;
   }
@@ -1912,7 +2177,7 @@ async function performSilentRefresh(): Promise<string | null> {
       lastSilentRefreshDiagnostics = null;
       // A working token means any earlier revocation is history — otherwise a
       // later no-token state would be misreported as `'revoked'`.
-      clearPermanentFailureFlag();
+      clearSessionFailureLatches();
       return tokens.access_token;
     } catch (e) {
       const durationMs = Math.round(performance.now() - startMs);
@@ -1932,6 +2197,22 @@ async function performSilentRefresh(): Promise<string | null> {
         // "we do not know", where a null could be mistaken for "Google sent nothing".
         ...(googleErrorCode ? { googleErrorCode } : {}),
       });
+
+      // The proxy refused THIS BUILD (stale-file protection R1). Not a dead grant and not a
+      // transient: no retry (the same build is refused again), the refresh token stays (it is
+      // fine), and neither failure counter moves nor do the permanent-failure callbacks fire, so
+      // no reconnect prompt is raised (the code exchange would be refused the same way). The
+      // token getters turn this reason into an `APP_TOO_OLD` error the pod-access banner renders.
+      if (classification === 'app-update-required') {
+        noteAppUpdateRequired('refresh', errorMessage);
+        lastSilentRefreshDiagnostics = {
+          attempts: diagnosticAttempts,
+          hadRefreshToken: true,
+          consecutiveFailures: consecutiveSilentRefreshFailures,
+          reason: 'app-update-required',
+        };
+        return null;
+      }
 
       const isPermanent = classification === 'permanent';
 
@@ -2140,6 +2421,10 @@ export async function getValidToken(): Promise<string> {
   const silentToken = await attemptSilentRefresh();
   if (silentToken) return silentToken;
 
+  // The proxy refused this build (R1): a consent popup would end in a code exchange the proxy
+  // refuses the same way, so skip it and hand the caller the update-required error.
+  if (wasRefusedAsAppTooOld()) throw appTooOldTokenError();
+
   // Native has no interactive fallback (see `requestAccessToken`'s native block), and
   // handing over would run a SECOND full refresh on the same token: double the wait,
   // and a double count on the failure counter that escalates to the reconnect banner
@@ -2186,7 +2471,7 @@ export async function getValidTokenSilent(): Promise<string> {
   if (isTokenValid()) return accessToken!;
   const silentToken = await attemptSilentRefresh();
   if (silentToken) return silentToken;
-  throw new TokenExpiredError();
+  throw wasRefusedAsAppTooOld() ? appTooOldTokenError() : new TokenExpiredError();
 }
 
 /**
@@ -2203,7 +2488,7 @@ export async function revokeToken(): Promise<void> {
   sessionEpoch++;
   clearRedirectIntent();
   // Per-session revocation latch — see `sawPermanentFailureThisSession`.
-  clearPermanentFailureFlag();
+  clearSessionFailureLatches();
 
   // Revoke the GRANT durably via the shared helper (idempotent + offline-durable
   // + observable) instead of a bare best-effort fetch (#62). Prefer the long-lived
@@ -2279,7 +2564,7 @@ export async function clearGoogleSessionState(
   // The revocation latch is per-session. Leaving it set across a sign-out would
   // make the NEXT family's by-design "never connected Drive" state report as a
   // revocation incident and page Slack for it.
-  clearPermanentFailureFlag();
+  clearSessionFailureLatches();
 
   const familyIdSnapshot = currentFamilyId;
 
@@ -2420,7 +2705,7 @@ async function notifyTokenAcquired(
   persistFailureCounter(0);
   // Covers the interactive paths (popup / redirect reconnect) that never reach
   // `performSilentRefresh`'s success branch.
-  clearPermanentFailureFlag();
+  clearSessionFailureLatches();
 
   if (acquiredCallbacks.length === 0) return;
   const email = await fetchGoogleUserEmail(token);
@@ -2915,6 +3200,13 @@ export async function startRedirectAuth(
   const grant: RedirectGrant = opts.grant ?? 'drive';
   const scope = opts.scope; // undefined ⇒ buildAuthUrl's Drive default
 
+  // DELIBERATELY NOT GATED ON THE REFUSAL LATCH (R1, decided in L5). Every caller is a person's
+  // tap, and the round trip makes ONE code exchange: it is that tap's probe, the same allowance
+  // the update action gets (`probeAppUpdateRefusal`). On the web the page leaves, so the exchange
+  // runs in a fresh module whose latch is clear anyway, exactly like a reload; on native an
+  // accepted exchange clears the latch through `notifyTokenAcquired`, and a refused one is noted
+  // once more (`exchangeDriveCode`) without stepping anything.
+
   // ⚠️ NO REVOKE-BEFORE-MINT HERE. Removed 2026-09-08 for the reasons spelled out
   // at the popup seam in `requestAccessToken` above; read that comment first.
   //
@@ -3076,7 +3368,7 @@ export async function completeRedirectAuth(): Promise<string | null> {
     }
   }
 
-  const tokens = await exchangeCodeForTokens({
+  const tokens = await exchangeDriveCode({
     code,
     codeVerifier,
     redirectUri: getRedirectUri(),

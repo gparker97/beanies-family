@@ -7,8 +7,9 @@
  * `settingsRepository.saveSettings` spread its main-thread projection into a WHOLE settings
  * object, and its `setSettings` op assigned it (`draft.settings = args.settings`). A whole-map
  * assignment creates a NEW map at `settings`, so every field another device wrote into the old
- * map, and that the writer could not see, is gone once the histories merge. The change is
- * authored on the old device; a current build only merges it.
+ * map, and that the writer could not see, is orphaned once the histories merge. The change is
+ * authored on the old device; a current build only merges it, and since stale-file protection
+ * R4.16 its merge HEALS it (`healDisplaced.ts`): the orphaned field is written back per key.
  *
  * Engine rule (as in `crossVersionCompat.test.ts`): never pass an `AmOld` handle to a `docOps`
  * helper. Only BYTES cross the version boundary.
@@ -91,7 +92,7 @@ afterEach(() => {
 });
 
 describe('S1: an old build whole-object settings write (cause)', () => {
-  it('written from a view without the token, it removes the token on every device', () => {
+  it('written from a view without the token, it orphans the token, and a current merge heals it', () => {
     const origin = family();
     const staleCache = saveDoc(origin); // the old device last synced here
     // Later, a current build stores the claimed token, per key, into the existing map.
@@ -102,20 +103,34 @@ describe('S1: an old build whole-object settings write (cause)', () => {
 
     const oldBytes = oldBuildRateRefresh(staleCache);
 
-    // A current device merges what the old device wrote: the token is gone, the old write won.
-    const merged = mergeDocs(current, AmNew.load<FamilyDocument>(oldBytes)).doc;
-    expect(raw(merged).planToken).toBeUndefined();
-    expect(str(raw(merged).exchangeRateLastFetch)).toBe(REFRESHED_AT);
-
-    // The old device merging the current file lands on the same state: no device keeps it.
+    // The old device merging the current file loses it: the old engine has no heal.
     const onOld = AmOld.merge(
       AmOld.load<FamilyDocument>(oldBytes),
       AmOld.load<FamilyDocument>(currentBytes)
     );
     expect((onOld.settings as unknown as AnyRec).planToken).toBeUndefined();
 
-    // Not destroyed, only orphaned: the history before the old write still holds it, so a
-    // device with an uncompacted history can read it back (a recovery option, not a fix).
+    // A current device merges what the old device wrote: the old write wins the map, and the
+    // heal writes the token back into it (R4.16), keeping the old write's own fields.
+    const result = mergeDocs(current, AmNew.load<FamilyDocument>(oldBytes));
+    const merged = result.doc;
+    expect(str(raw(merged).planToken)).toBe(TOKEN);
+    expect(str(raw(merged).exchangeRateLastFetch)).toBe(REFRESHED_AT);
+    expect(result.heal).toMatchObject({
+      wrote: true,
+      applied: [{ map: 'settings', keysRestored: 1, keysConflicted: 0 }],
+    });
+    expect(result.dirty).toBe(true); // the heal is republished
+
+    // Once republished, the old device gets it back too: the heal is a per-key write into the
+    // map the old build created, which that build already holds.
+    const healedOnOld = AmOld.merge(
+      AmOld.load<FamilyDocument>(oldBytes),
+      AmOld.load<FamilyDocument>(saveDoc(merged))
+    );
+    expect(String((healedOnOld.settings as unknown as AnyRec).planToken)).toBe(TOKEN);
+
+    // The history before the old write still holds it too (`planTokenHistory`, the fallback).
     expect(str(raw(AmNew.view(merged, headsWithToken)).planToken)).toBe(TOKEN);
   });
 
@@ -222,15 +237,18 @@ describe('S1 fix: a current build whole-object setSettings keeps machine-written
     expect(doc.settings).toBeNull();
   });
 
-  it('documents the limit: a token a peer writes CONCURRENTLY is still orphaned', () => {
+  it('a token a peer writes CONCURRENTLY into the old map is healed back by the merge', () => {
     // The guard covers what the writer's own view holds. A whole-map assignment cannot keep a
-    // field written into the old map on another device it has not merged yet.
+    // field written into the old map on another device it has not merged yet; the merge's heal
+    // (R4.16) writes it back, and both devices converge on it with no second heal.
     const { a, b } = fork(family());
-    const { a: merged } = converge(
+    const { a: merged, b: other } = converge(
       apply(a, patchSettings({ planToken: TOKEN })),
       apply(b, setSettings({ id: 'app_settings', baseCurrency: 'GBP' }))
     );
-    expect(raw(merged).planToken).toBeUndefined();
+    expect(str(raw(merged).planToken)).toBe(TOKEN);
+    expect(str(raw(other).planToken)).toBe(TOKEN);
+    expect(str(raw(merged).baseCurrency)).toBe('GBP');
   });
 
   it('lists only machine-written keys, each once', () => {

@@ -3845,6 +3845,14 @@ const STRING_DEFS = {
     beanie:
       "that didn't open your family file. if you're sure it's right, ask a family member to open it first — we'll quietly fix it next time you sign in.",
   },
+  // Stale-file protection R5.23: the sign-in opened the file, but the family's data says this
+  // access was removed. Never a generic "wrong password": the person did nothing wrong. An
+  // auth surface, so the `beanie` value keeps the real nouns.
+  'password.credentialRevoked': {
+    en: 'Access with this sign-in was removed. Ask a family grown-up for a new joining link or magic link.',
+    beanie:
+      'access with this sign-in was removed. ask a family grown-up for a new joining link or magic link.',
+  },
 
   // Setup (kept: keys used by CreatePodView.vue)
   'setup.yourName': { en: 'Your Name', beanie: 'your name' },
@@ -4085,6 +4093,42 @@ const STRING_DEFS = {
   'auth.unsavedKeep': {
     en: 'Keep My Changes',
     beanie: 'keep my changes',
+  },
+  // Stale-file protection R2.11 (2026-12-12): why this device kept its copy, one sentence by
+  // `driveHoldsDevice()`'s reason. Important surface: real nouns in beanie mode.
+  'auth.unsavedReasonDriveBehind': {
+    en: 'Your family data file is missing changes that are on this device. Keep them so this device can save them again.',
+    beanie:
+      'your family data file is missing changes that are on this device. keep them so this device can save them again.',
+  },
+  'auth.unsavedReasonDriveChanged': {
+    en: 'Your family data file changed after this device last saved, so we can\u2019t confirm it has everything from this device. Keep them and let this device sync first.',
+    beanie:
+      'your family data file changed after this device last saved, so we can\u2019t confirm it has everything from this device. keep them and let this device sync first.',
+  },
+  'auth.unsavedReasonNotRecorded': {
+    en: 'This device hasn\u2019t confirmed a save to your family data file yet. Keep them and let it save first.',
+    beanie:
+      'this device hasn\u2019t confirmed a save to your family data file yet. keep them and let it save first.',
+  },
+  'auth.unsavedReasonUnreachable': {
+    en: 'We couldn\u2019t reach your family data file to confirm it has everything from this device. Check your connection, or export a backup first.',
+    beanie:
+      'we couldn\u2019t reach your family data file to confirm it has everything from this device. check your connection, or export a backup first.',
+  },
+  // Clear Data's two ways through the confirm: a backup first (the default), or none.
+  'auth.unsavedExportThenDiscard': {
+    en: 'Export a backup first, then discard',
+    beanie: 'export a backup first, then discard',
+  },
+  'auth.unsavedDiscardWithoutBackup': {
+    en: 'Discard without a backup',
+    beanie: 'discard without a backup',
+  },
+  'auth.unsavedExportCheckMsg': {
+    en: "Check your files and make sure the backup is really there. Once you continue, the changes that haven't reached your family data file are deleted from this device, and this backup is the only copy of them.",
+    beanie:
+      "check your files and make sure the backup is really there. once you continue, the changes that haven't reached your family data file are deleted from this device, and this backup is the only copy of them.",
   },
   'settings.familyData.signedInAs': {
     en: 'Signed in with',
@@ -4768,6 +4812,13 @@ const STRING_DEFS = {
     beanie:
       'something got in the way. try again, and if it keeps happening, the help article explains the usual causes.',
   },
+  // Stale-file protection R1: the OAuth proxy refused this build a Drive token. An update
+  // surface, so the `beanie` value keeps the real nouns.
+  'createPod.driveError.appTooOld': {
+    en: 'This version of beanies.family is too old to connect to Google Drive. Update beanies, then try again.',
+    beanie:
+      'this version of beanies.family is too old to connect to google drive. update beanies, then try again.',
+  },
   'createPod.driveError.getApp': {
     en: 'Get the beanies App',
     beanie: 'get the beanies app',
@@ -5223,6 +5274,13 @@ const STRING_DEFS = {
     en: 'beanies is already up to date.',
     beanie: 'beanies is already up to date.',
   },
+  // Toast after the same button when this version was refused for saving (R1) and there is still
+  // no newer version to load. Plain words in both values: a data surface, nothing to decode.
+  'appUpdate.noNewerVersion': {
+    en: 'No newer version is available yet. beanies.family will keep checking and start saving again as soon as it can.',
+    beanie:
+      'no newer version is available yet. beanies.family will keep checking and start saving again as soon as it can.',
+  },
   'settings.importFailed': {
     en: 'That file could not be imported.',
     beanie: 'that file could not be imported.',
@@ -5240,6 +5298,13 @@ const STRING_DEFS = {
     en: 'That family file was saved by a newer version of beanies. Update beanies on this device, then open your invite link again. Nothing on this device is lost.',
     beanie:
       'that family file was saved by a newer version of beanies. update beanies on this device, then open your invite link again. nothing on this device is lost.',
+  },
+  // Stale-file protection R1, the join flow's copy: the joiner has nothing on this device yet,
+  // so "everything here is safe" (the pod-access copy) would be untrue. Real nouns in `beanie`.
+  'join.error.appTooOld': {
+    en: 'This version of beanies.family is too old to open your family file. Update beanies on this device, then open your link again.',
+    beanie:
+      'this version of beanies.family is too old to open your family file. update beanies on this device, then open your link again.',
   },
   'compaction.refused.not-owner': {
     en: 'Only the person who set up your family can compact the family file.',
@@ -5339,6 +5404,27 @@ const STRING_DEFS = {
   'podLineage.useFileDone': {
     en: 'This device is now on the family file.',
     beanie: 'this device is now on the family file.',
+  },
+  // Stale-file protection (ADR-052): the calm notice after a repair, and the message that
+  // stays when a repair fell short. Important surface (data loss): the beanie values keep the
+  // real nouns and only drop case.
+  'staleFile.repaired.title': {
+    en: 'Family Data Refreshed',
+    beanie: 'family data refreshed',
+  },
+  'staleFile.repaired.message': {
+    en: 'An older copy of your family file was saved over a newer one. Nothing was lost; everything is back in place.',
+    beanie:
+      'an older copy of your family file was saved over a newer one. nothing was lost; everything is back in place.',
+  },
+  'staleFile.partial.title': {
+    en: 'Some Recent Changes May Be Missing',
+    beanie: 'some recent changes may be missing',
+  },
+  'staleFile.partial.message': {
+    en: 'An older copy of your family file was saved over a newer one, and we could not bring everything back. Please keep this device signed in, and contact support@beanies.family so we can help recover your changes.',
+    beanie:
+      'an older copy of your family file was saved over a newer one, and we could not bring everything back. please keep this device signed in, and contact support@beanies.family so we can help recover your changes.',
   },
   'podLineage.useFileFailed': {
     en: 'beanies could not finish opening the family file. Check your connection and try again.',
@@ -6852,6 +6938,13 @@ const STRING_DEFS = {
     en: "This family isn't connected to a data file yet, so nothing is being saved. Choose your family's file to connect it.",
     beanie:
       "this family isn't connected to a data file yet, so nothing is being saved. choose your family's file to connect it.",
+  },
+  // Stale-file protection R1: the OAuth proxy refused this build a Drive token. The `beanie`
+  // value keeps the real nouns (an update and data surface).
+  'podAccess.error.appTooOld': {
+    en: "This version of beanies.family is too old to save to your family's data file. Everything on this device is safe and you can keep using it. Update to start saving again.",
+    beanie:
+      "this version of beanies.family is too old to save to your family's data file. everything on this device is safe and you can keep using it. update to start saving again.",
   },
   'podAccess.recovery.retry': { en: 'Try again', beanie: 'try again' },
   'podAccess.recovery.reconnectAccount': {

@@ -21,6 +21,7 @@ import * as Automerge from '@automerge/automerge';
 import { docInitOpts, setDocActor, resetDocActor } from './docActor';
 import { firstJsonDifference } from '@/utils/firstJsonDifference';
 import {
+  compareLineage,
   guardLineage,
   lineageBlockError,
   type CompactionLineage,
@@ -73,6 +74,13 @@ import {
 } from './docOps';
 import { attachPhotoNamedHandler, collectReferencedPhotoIds as collectPhotoIds } from './photoOps';
 import { registerTransactionOps } from './transactionOps';
+import { carryRevocations, documentRevocations, registerRevocationOps } from './revocationsMirror';
+import {
+  noteMergeHealFailed,
+  readPendingHealScan,
+  runHealScan,
+  settleHealScan,
+} from './healPending';
 import {
   foldDoc,
   foldIndex,
@@ -105,7 +113,23 @@ import type {
   ScalarPolicy,
   SetDataPolicyResult,
   PastPlanTokensResult,
+  MergeDriveMeta,
+  ConfirmedWrite,
+  ConfirmedWriteResult,
+  DriveFloorSnapshot,
+  FloorRecordRequest,
+  FloorRecordResult,
 } from './protocol';
+import {
+  floorAfterMerge,
+  floorBeforeMerge,
+  lineageKeyOf,
+  raiseStoredFloor,
+  readFloor,
+  updateFloorSubRecord,
+  type FloorDocView,
+  type FloorIo,
+} from './driveFloor';
 import {
   NoDocumentLoadedError,
   FENCE_GIVE_UP_MERGES,
@@ -471,6 +495,8 @@ export function configure(nextSink: WorkerSink): void {
   registerNamedOp('attachPhotoToEntity', attachPhotoNamedHandler);
   // C7: the atomic transaction cascade (create/update/delete in ONE change).
   registerTransactionOps();
+  // Stale-file protection R5.23: the document's revocation mirror.
+  registerRevocationOps();
   // #100: another tab deleted this family's cache and `cache.ts` has already
   // closed the connection. Stop scheduling writes against it; the doc and key
   // are KEPT, because the teardown main is about to run still does a bounded
@@ -1272,14 +1298,25 @@ export async function initAndLoadCache(id: string): Promise<InitAndLoadResult> {
     pushDeltas(projectionDeltasBetween(doc, localHeads, merged.heads) ?? buildFullProjection(doc));
     schedulePersist();
     scheduleSnapshotPersist();
-    return { loaded: true, remoteBaseline: await baselineFor(), replay, docStats };
+    await noteMergeHealFailed(merged.heal); // R4: a failed heal leaves a scan for the next open
+    return {
+      loaded: true,
+      remoteBaseline: await baselineFor(),
+      replay,
+      docStats,
+      ...(merged.heal ? { heal: merged.heal } : {}),
+    };
   }
 
+  // R4: a heal that failed, or a history scan that stopped at its bound, left a scan for this
+  // open (`healPending.ts`). Read before the install so the scan runs with it, synchronously.
+  const pendingHeal = await readPendingHealScan();
   // Capture the reconstructed heads BEFORE migrate (which consumes the handle). A
   // migrate delta, if any, then persists as an increment on the next tick; the
   // cursor is DERIVED here from the reconstructed doc, never a stored value.
   const preHeads = headsOf(loaded.doc);
-  currentDoc = migrateDoc(loaded.doc);
+  const healRetry = pendingHeal ? runHealScan(migrateDoc(loaded.doc), pendingHeal) : null;
+  currentDoc = healRetry ? healRetry.doc : migrateDoc(loaded.doc);
   // A different doc is now live: a new generation, and the snapshot cursor is stale. (The
   // persist cursor is set per-branch below — it has a real derived value on the clean path.)
   docGeneration++;
@@ -1315,6 +1352,9 @@ export async function initAndLoadCache(id: string): Promise<InitAndLoadResult> {
   } else {
     lastPersistedHeads = preHeads;
   }
+  // The retry's heal is a local change Drive lacks: it persists as an increment, and the open's
+  // unpushed-work check (heads ahead of the Drive baseline) makes the next read merge and save.
+  if (healRetry?.report.wrote) schedulePersist();
   const doc = currentDoc;
   // Requirement 7: the screen already shows exactly this document when the snapshot it painted
   // has these heads (after migrate, so a migration change repaints) and this build wrote it (a
@@ -1335,7 +1375,15 @@ export async function initAndLoadCache(id: string): Promise<InitAndLoadResult> {
     lastSnapshotHeads = headsOf(doc);
   }
   scheduleSnapshotPersist(); // refresh the fast-paint snapshot from the authoritative load
-  return { loaded: true, remoteBaseline: await baselineFor(), replay, docStats, projected };
+  if (healRetry) await settleHealScan(healRetry);
+  return {
+    loaded: true,
+    remoteBaseline: await baselineFor(),
+    replay,
+    docStats,
+    projected,
+    ...(healRetry ? { heal: healRetry.report } : {}),
+  };
 }
 
 /** Take the one-shot `pushedSnapshot`, answering it only when it was pushed for `id`. */
@@ -1840,7 +1888,16 @@ function lineageContextFor(basis: LineageBasis, doc: Doc): LineageContext {
 export async function mergeRemoteEnvelope(
   envelope: BeanpodFileV4,
   id: string | null,
-  basis: LineageBasis
+  basis: LineageBasis,
+  /** The Drive metadata read before this content (R2.10); absent for a non-Drive read. */
+  meta?: MergeDriveMeta,
+  /**
+   * A restore point's revision (R3.14, `services/sync/restorePoints.ts`): its payload is merged
+   * into the resident document and nothing else happens. No floor comparison and no floor
+   * raise (a revision is not what Drive holds now, and must not start a second restore); a
+   * revision of another lineage is refused, never rebased or adopted; never a wholesale install.
+   */
+  payloadOnly = false
   // ⚠️ `MergeOutcome`, not an inline literal. This shape used to be hand-copied
   // five times across the worker, `docClient` and `syncService`; it is declared
   // once in `protocol.ts` so a new field cannot be added here and silently
@@ -1952,6 +2009,26 @@ export async function mergeRemoteEnvelope(
   if (!currentDoc && !toldToInstallWholesale) {
     throw new LocalDocUnreadableError('worker-holds-no-document');
   }
+  if (payloadOnly && toldToInstallWholesale) {
+    throw new Error('a restore-point merge never installs a document wholesale');
+  }
+  // R2.10: the remote against the Drive floor and the stamp, on the UNMIGRATED remote, before
+  // anything below can consume it. Read-only here; the lineage guard never sees it. A
+  // restore point's revision skips it (R3.14, Structure rule 3).
+  const floorPre = payloadOnly
+    ? null
+    : await floorBeforeMerge(
+        floorIo,
+        id,
+        lineageKeyOf(docLineage(remote)) ?? 'unknown',
+        floorDocView(() => remote),
+        meta?.stamp
+      );
+  /** After an install or merge: the target check and the floor raise to Drive's heads. */
+  const settleFloor = async (driveHeads: Heads) =>
+    floorPre
+      ? floorAfterMerge(floorIo, floorPre, floorDocView(liveDocOf(id)), driveHeads, meta?.contentId)
+      : undefined;
   // #117 plan F: the root conflicts THIS family's document already carries, read before anything
   // below can consume the handle, so every outcome can say how many the operation ADDED. A
   // wholesale install starts from nothing of this family's (the resident doc may be another
@@ -1998,6 +2075,12 @@ export async function mergeRemoteEnvelope(
   // `currentDoc` is non-null here by the assertion above; the check is kept as a
   // type narrowing, not as a second decision.
   if (currentDoc && !toldToInstallWholesale) {
+    if (payloadOnly) {
+      // R3.14: only a revision of this document's own lineage is merged; any other is skipped
+      // by the restore (the lineage module's own verdict, so nothing here re-decides it).
+      const verdict = compareLineage(docLineage(remote), docLineage(currentDoc));
+      if (verdict !== 'same') throw lineageBlockError(verdict);
+    }
     const lineageCtx = lineageContextFor(basis, currentDoc);
     priorLineage = docLineage(currentDoc);
     // Throws `PodLineageError` on a block; every caller between here and the
@@ -2028,6 +2111,7 @@ export async function mergeRemoteEnvelope(
         changed: false,
         remoteHeads: headsOf(remote),
         ...mergeHealth(conflictsBefore, currentDoc),
+        revocations: documentRevocations(currentDoc),
       };
     }
     // ⚠️ THE REBASE COMPOSES AND APPLIES BEFORE IT INSTALLS. ONE ASSIGNMENT.
@@ -2079,13 +2163,15 @@ export async function mergeRemoteEnvelope(
         // from one that never rebased. After the projection, and bounded, so a wedged
         // IndexedDB cannot hold this RPC. The committed path keeps its debounce.
         const persistPending = fromSource && !(await persistNowSettled());
+        const staleFile = await settleFloor(driveHeads);
         return {
           action: 'rebased',
           docStats: remoteDocStats,
           heads,
           // The replay moved us past the bytes Drive holds, so the caller's
           // existing `if (dirty)` publishes the peer's work onto the new lineage.
-          dirty: !headsEqual(driveHeads, heads),
+          dirty: !headsEqual(driveHeads, heads) || staleFile?.driveBehind === true,
+          staleFile,
           changed: true,
           remoteHeads: driveHeads,
           replayed: rebased.replayed,
@@ -2096,6 +2182,7 @@ export async function mergeRemoteEnvelope(
           ...(persistPending ? { rebasePersistPending: true as const } : {}),
           // Already a full projection above, so this is reporting only.
           ...mergeHealth(conflictsBefore, doc),
+          revocations: documentRevocations(doc),
         };
       }
       // ⚠️ WHERE THE FALLBACK GOES DEPENDS ON WHO ASKED. For an ordinary poll
@@ -2161,10 +2248,13 @@ export async function mergeRemoteEnvelope(
     // new generation. `removedMembers` is write-once and unions, so carry this device's
     // tombstones across and delete the matching rows in the same change as the stamp.
     const priorRemoved = stampNewGeneration ? removedMembersOf(currentDoc) : {};
+    // R5.23: the revocation mirror is grow-only too, so a restore keeps every revocation since.
+    const priorRevoked = stampNewGeneration ? documentRevocations(currentDoc).revocations : {};
     let removedCarry: { carried: number; rowsDeleted: number } | null = null;
-    currentDoc = stampNewGeneration
+    const composed = stampNewGeneration
       ? Automerge.change(adopted, (d) => {
           removedCarry = carryRemovedMembers(d, priorRemoved);
+          carryRevocations(d, priorRevoked);
           // #117 writer flip: a restore generation records itself as `restoreSeq`, and every
           // later `nextLineage` carries it, so a peer that predates this restore rebases its
           // Counter growth against its own baseline (rolled-back amounts stay rolled back).
@@ -2172,6 +2262,11 @@ export async function mergeRemoteEnvelope(
           (d as { podLineage?: PodLineage | null }).podLineage = { ...next, restoreSeq: next.seq };
         })
       : adopted;
+    // R4.19: a wholesale install scans the history once for displaced maps (the merge-time
+    // detector and healer, over every change). Synchronous and never throws, so the install
+    // is still ONE assignment; its pending record is settled after the projection push.
+    const installScan = runHealScan(composed, null);
+    currentDoc = installScan.doc;
     resetDocCursors(); // adopted a fresh doc → first persist writes a base
     docFamilyId = id;
     const heads = headsOf(currentDoc);
@@ -2181,6 +2276,8 @@ export async function mergeRemoteEnvelope(
     time('automerge.pushProjection', () => pushProjection(doc), {
       perf_entity_count: countEntities(doc),
     });
+    await settleHealScan(installScan);
+    const staleFile = await settleFloor(remoteHeads);
     // `changed: true` — we adopted a document into an empty slot, so every
     // consumer's projection is stale by definition.
     //
@@ -2197,16 +2294,20 @@ export async function mergeRemoteEnvelope(
       action: 'adopted',
       docStats: remoteDocStats,
       heads,
-      dirty: !headsEqual(remoteHeads, heads),
+      // R2.10: a remote behind the floor or its stamp is republished (the union is safe).
+      dirty: !headsEqual(remoteHeads, heads) || staleFile?.driveBehind === true,
       changed: true,
       remoteHeads,
+      staleFile,
       // Already a full projection above, so this is reporting only.
       ...mergeHealth(conflictsBefore, doc),
+      revocations: documentRevocations(doc),
       // Only ever true on the `user-file` fallback: this adopt is standing in
       // for a rebase that could not run, and the soak needs to see that.
       ...(rebaseUnavailable ? { rebaseUnavailable: true as const } : {}),
       ...(unavailableDetail ? { rebaseUnavailableDetail: unavailableDetail } : {}),
       ...(removedCarry ? { removedMembers: removedCarry } : {}),
+      heal: installScan.report,
     };
   }
 
@@ -2224,6 +2325,7 @@ export async function mergeRemoteEnvelope(
   currentDoc = merged.doc;
   if (id) docFamilyId = id;
   const fence = await noteFenceAfterMerge();
+  await noteMergeHealFailed(merged.heal); // R4: a failed heal leaves a scan for the next open
   schedulePersist();
   scheduleSnapshotPersist();
   const health = mergeHealth(conflictsBefore, currentDoc);
@@ -2242,17 +2344,134 @@ export async function mergeRemoteEnvelope(
       ? null
       : projectionDeltasBetween(currentDoc, localHeads, merged.heads);
   pushDeltas(deltas ?? buildFullProjection(currentDoc));
+  const staleFile = await settleFloor(remoteHeads);
   // Reuses the same `headsEqual` the persist path uses, against the localHeads
   // captured before the merge — so `changed` means precisely "our doc moved".
   return {
     action: 'merged',
     heads: merged.heads,
-    dirty: merged.dirty,
+    // R2.10: a remote behind the floor or its stamp is republished (the union is safe).
+    dirty: merged.dirty || staleFile?.driveBehind === true,
+    ...(staleFile ? { staleFile } : {}),
     changed: !headsEqual(localHeads, merged.heads),
     remoteHeads,
     ...health,
+    revocations: documentRevocations(currentDoc),
     ...(fence ? { fenceDepsAfterMerge: fence.deps, fenceMerges: fence.merges } : {}),
+    ...(merged.heal ? { heal: merged.heal } : {}),
   };
+}
+
+// ─── The Drive floor (stale-file protection R2.8 to R2.11, `driveFloor.ts`) ──
+
+/** The floor row's storage: the one transactional row in this family's cache database. */
+const floorIo: FloorIo = {
+  openFamily: () => cache.cacheFamilyId(),
+  read: () => cache.readDriveFloorRow(),
+  update: (familyId, decide) => cache.updateDriveFloorRow(familyId, decide),
+};
+
+/** The live document, only while it is `familyId`'s (a switch mid-raise answers nothing). */
+function liveDocOf(familyId: string | null): () => Doc | null {
+  return () => (currentDoc && familyId && docFamilyId === familyId ? currentDoc : null);
+}
+
+/**
+ * The floor's document questions over a document read at the moment of asking (`getDoc`),
+ * never a handle captured before an await, which a later change would have consumed.
+ */
+function floorDocView(getDoc: () => Doc | null): FloorDocView {
+  const has = (doc: Doc, heads: readonly string[]) =>
+    heads.length > 0 && Automerge.hasHeads(doc, [...heads]);
+  return {
+    holds: (heads) => {
+      const doc = getDoc();
+      return !!doc && has(doc, heads);
+    },
+    covers: (base, heads) => {
+      const doc = getDoc();
+      if (!doc || !has(doc, base) || !has(doc, heads)) return false;
+      const since = new Set(Automerge.getChangesMetaSince(doc, [...base]).map((c) => c.hash));
+      return heads.every((h) => !since.has(h));
+    },
+  };
+}
+
+/**
+ * The write terminus (R2.9): a confirmed Drive write raises the floor to the exported heads and
+ * records the ack's content id. Main calls it only for a write that landed (never a queued
+ * one). Refused, and reported, when another family's database is open or the document lacks
+ * the heads.
+ */
+export async function noteConfirmedWrite(write: ConfirmedWrite): Promise<ConfirmedWriteResult> {
+  const raised = await raiseStoredFloor(
+    floorIo,
+    write.familyId,
+    { lineage: write.lineage, heads: write.heads, marker: write.contentId },
+    floorDocView(liveDocOf(write.familyId))
+  );
+  if (!raised.ok) {
+    return {
+      outcome: 'refused',
+      reason: raised.reason,
+      ...(raised.errorCode ? { errorCode: raised.errorCode } : {}),
+    };
+  }
+  const r = raised.result;
+  if (r.kind === 'refused') return { outcome: 'refused', reason: r.reason };
+  if (r.kind === 'unchanged') return { outcome: 'unchanged' };
+  return { outcome: r.reset ? 'reset' : 'raised' };
+}
+
+/**
+ * The floor and the live document, for `driveHoldsDevice()` (R2.11). Reads only. The family
+ * is the live document's, the same document `docPushedAgainst` measures; its floor is read
+ * only while that family's database is the open one.
+ */
+export async function readDriveFloor(): Promise<DriveFloorSnapshot> {
+  const familyId = docFamilyId;
+  const empty = { familyId, facts: null, localHeads: [], localLineage: null };
+  const read = await readFloor(floorIo, familyId);
+  const doc = liveDocOf(familyId)();
+  if (!doc || (!read.ok && read.reason === 'no-family')) return { state: 'no-document', ...empty };
+  const local = { familyId, localHeads: headsOf(doc), localLineage: lineageKeyOf(docLineage(doc)) };
+  if (!read.ok) {
+    return {
+      state: 'unreadable',
+      facts: null,
+      ...local,
+      ...(read.errorCode ? { errorCode: read.errorCode } : {}),
+    };
+  }
+  return { state: 'ok', facts: read.row.facts, ...local };
+}
+
+/**
+ * One sub-record of the floor row (the repair record or the pin throttle, Structure rule 4):
+ * read it, or compare-and-set it, inside the row's one transaction, only while `familyId`'s
+ * database is open. The decision is `driveFloor.updateFloorSubRecord`; the facts ride through.
+ */
+export async function floorRecord(req: FloorRecordRequest): Promise<FloorRecordResult> {
+  if (!req.familyId || floorIo.openFamily() !== req.familyId) {
+    return { ok: false, reason: 'no-family' };
+  }
+  let value: unknown = null;
+  let written = false;
+  try {
+    await floorIo.update(req.familyId, (payload) => {
+      const step = updateFloorSubRecord(payload, req.key, req.write);
+      value = step.value;
+      written = step.written;
+      return step.payload;
+    });
+  } catch (e) {
+    return {
+      ok: false,
+      reason: 'io-failed',
+      errorCode: e instanceof Error && e.name ? e.name : typeof e,
+    };
+  }
+  return { ok: true, value, written };
 }
 
 /** Decrypt + materialize-check a fetched envelope WITHOUT installing it (verify
@@ -2822,9 +3041,17 @@ export async function dispatch(method: string, args: unknown): Promise<DispatchR
         result: await mergeRemoteEnvelope(
           a.envelope as BeanpodFileV4,
           (a.familyId as string | null) ?? null,
-          a.basis as LineageBasis
+          a.basis as LineageBasis,
+          a.meta as MergeDriveMeta | undefined,
+          a.payloadOnly === true
         ),
       };
+    case 'noteConfirmedWrite':
+      return { result: await noteConfirmedWrite(a.write as ConfirmedWrite) };
+    case 'readDriveFloor':
+      return { result: await readDriveFloor() };
+    case 'floorRecord':
+      return { result: await floorRecord(a.req as FloorRecordRequest) };
     case 'exportEncryptedPayload':
       return { result: await exportEncryptedPayload() };
     case 'verifyEnvelope':

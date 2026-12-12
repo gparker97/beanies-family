@@ -63,7 +63,8 @@ import { reportError } from '@/utils/errorReporter';
 import { logEvent } from '@/services/telemetry';
 import type { StorageProviderType } from '@/services/sync/storageProvider';
 import { useGoogleReconnect, reconnectSucceeded } from '@/composables/useGoogleReconnect';
-import { classifyDriveFailure } from '@/utils/podAccess';
+import { classifyDriveFailure, POD_ACCESS_ERRORS } from '@/utils/podAccess';
+import { runAppUpdateAction } from '@/utils/appUpdateAction';
 import { useFamilyDataAccess } from '@/composables/useFamilyDataAccess';
 import { usePWA } from '@/composables/usePWA';
 import { useCurrencyOptions } from '@/composables/useCurrencyOptions';
@@ -1431,6 +1432,9 @@ async function handleClearData() {
     if (familyId) {
       cacheDeleted = (await deleteFamilyDatabase(familyId)).deleted;
     }
+    // The reload below keeps sessionStorage, so the queued-save marker would outlive the
+    // copy it describes and report unsaved work on a device that holds none.
+    syncStore.endQueuedSaveSession();
   } catch (e) {
     showToast('error', t('settings.clearDataFailed'));
     reportError({
@@ -2824,13 +2828,27 @@ async function handleDeleteFamilyClick() {
               @refresh="openDriveRestorePicker"
             />
 
-            <!-- Error display -->
+            <!-- Error display. ⚠️ A BUILD THE PROXY REFUSED (APP_TOO_OLD, R1) IS ITS OWN STATE:
+                 the raw proxy text and a Reconnect (whose code exchange is refused the same way)
+                 gave way to the pod-access banner's own translated message and update action, and
+                 a reconnect that met the refusal lands here too once the store raises it. -->
             <div
-              v-if="syncStore.error"
+              v-if="syncStore.error || syncStore.appUpdateRequired"
               class="mt-4 rounded-lg bg-amber-50 p-3 dark:bg-amber-900/20"
             >
-              <p class="dark:text-terracotta-lift text-sm text-amber-800">{{ syncStore.error }}</p>
-              <div class="mt-2 flex gap-2">
+              <p class="dark:text-terracotta-lift text-sm text-amber-800">
+                {{
+                  syncStore.appUpdateRequired
+                    ? t(POD_ACCESS_ERRORS.APP_TOO_OLD.messageKey)
+                    : syncStore.error
+                }}
+              </p>
+              <div v-if="syncStore.appUpdateRequired" class="mt-2 flex gap-2">
+                <BaseButton variant="primary" size="sm" @click="runAppUpdateAction()">
+                  {{ t('podAccess.recovery.updateApp') }}
+                </BaseButton>
+              </div>
+              <div v-else class="mt-2 flex gap-2">
                 <BaseButton
                   v-if="syncStore.isGoogleDriveConnected"
                   variant="primary"
@@ -2845,7 +2863,7 @@ async function handleDeleteFamilyClick() {
                 </BaseButton>
               </div>
               <p
-                v-if="reconnectError"
+                v-if="reconnectError && !syncStore.appUpdateRequired"
                 class="dark:text-terracotta-lift mt-2 text-xs text-amber-700"
               >
                 {{ t('googleDrive.reconnectFailed') }}: {{ reconnectError }}

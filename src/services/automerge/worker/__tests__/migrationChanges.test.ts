@@ -28,8 +28,10 @@ describe('MIGRATION_CHANGES', () => {
     expect(Object.keys(MIGRATION_CHANGES).sort()).toEqual([...MIGRATED_ROOT_KEYS].sort());
   });
 
-  it('the migrated root keys are every collection plus the Phase 2 counterDeltas map', () => {
-    expect([...MIGRATED_ROOT_KEYS].sort()).toEqual([...COLLECTION_NAMES, 'counterDeltas'].sort());
+  it('the migrated root keys are every collection plus the counterDeltas, revocations and healLedger maps', () => {
+    expect([...MIGRATED_ROOT_KEYS].sort()).toEqual(
+      [...COLLECTION_NAMES, 'counterDeltas', 'revocations', 'healLedger'].sort()
+    );
   });
 
   it.each([...MIGRATED_ROOT_KEYS])(

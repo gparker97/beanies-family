@@ -8,11 +8,25 @@ import source from '../useDiscardUnsavedWork.ts?raw';
 import type { SaveProbeCause, UnsavedWorkReport } from '@/services/auth/unsavedWork';
 
 const h = vi.hoisted(() => ({
-  confirm: vi.fn(async () => true),
+  confirm: vi.fn(async (_o?: unknown) => true),
+  /** The radio pick a confirm with choices resolves to (null = the default). */
+  pick: null as string | null,
+  exportPod: vi.fn(async () => true),
+  /** The native "did the backup really land?" answer (web answers true without asking). */
+  backupLanded: vi.fn(async (_o?: unknown) => true),
   logEvent: vi.fn(),
+  reportError: vi.fn(),
 }));
 
-vi.mock('@/composables/useConfirm', () => ({ confirm: h.confirm }));
+vi.mock('@/composables/useConfirm', () => ({
+  confirm: h.confirm,
+  confirmChoice: async (o: { defaultChoice?: string }) =>
+    (await h.confirm(o)) ? (h.pick ?? o.defaultChoice ?? null) : null,
+}));
+vi.mock('@/composables/usePodExport', () => ({
+  usePodExport: () => ({ exportEncryptedPod: h.exportPod, confirmBackupLanded: h.backupLanded }),
+}));
+vi.mock('@/utils/errorReporter', () => ({ reportError: h.reportError }));
 vi.mock('@/stores/translationStore', () => ({
   useTranslationStore: () => ({ t: (k: string) => k }),
 }));
@@ -34,6 +48,9 @@ const lastConfirm = () => (h.confirm.mock.calls.at(-1) as unknown as [Record<str
 beforeEach(() => {
   vi.clearAllMocks();
   h.confirm.mockResolvedValue(true);
+  h.exportPod.mockResolvedValue(true);
+  h.backupLanded.mockResolvedValue(true);
+  h.pick = null;
 });
 
 describe('confirmDiscardUnsavedWork: the cause sentence', () => {
@@ -131,5 +148,132 @@ describe('useDiscardUnsavedWork stays free of the stores (plan Requirement 3)', 
     // and silently suppresses the critical page; the expiry chain raises the banner.
     expect(source).not.toMatch(/@\/stores\/(?!translationStore)/);
     expect(source).not.toMatch(/showGoogleReconnect(\.value)?\s*=(?!=)/);
+  });
+});
+
+describe('confirmDiscardUnsavedWork: why the copy was kept (R2.11)', () => {
+  it.each([
+    ['drive_behind', 'auth.unsavedReasonDriveBehind'],
+    ['drive_changed', 'auth.unsavedReasonDriveChanged'],
+    ['not_recorded', 'auth.unsavedReasonNotRecorded'],
+    ['unreachable', 'auth.unsavedReasonUnreachable'],
+  ] as const)('%s names %s', async (keepReason, key) => {
+    await confirmDiscardUnsavedWork(report({ unsavedFamilies: 1, keepReason }), 'sign-out-clear');
+    expect(lastConfirm().detail).toBe(`auth.unsavedFamilies.one ${key}`);
+  });
+
+  it('a save failure already names the cause, except that Drive is behind', async () => {
+    await confirmDiscardUnsavedWork(
+      report({ unsavedFamilies: 1, saveFailure: 'transient', keepReason: 'unreachable' }),
+      'sign-out-clear'
+    );
+    expect(lastConfirm().detail).toBe('auth.unsavedFamilies.one auth.unsavedCauseOffline');
+    await confirmDiscardUnsavedWork(
+      report({ unsavedFamilies: 1, saveFailure: 'transient', keepReason: 'drive_behind' }),
+      'sign-out-clear'
+    );
+    expect(lastConfirm().detail).toBe(
+      'auth.unsavedFamilies.one auth.unsavedCauseOffline auth.unsavedReasonDriveBehind'
+    );
+  });
+
+  it('discarding while Drive is behind is data at risk; a backup first is not', async () => {
+    await confirmDiscardUnsavedWork(
+      report({ unsavedFamilies: 1, keepReason: 'drive_behind' }),
+      'sign-out-clear'
+    );
+    expect(h.reportError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        surface: 'stale-file',
+        context: expect.objectContaining({
+          action: 'unsaved_discard_confirmed',
+          detail: 'drive_behind',
+        }),
+      })
+    );
+    h.reportError.mockClear();
+    await confirmDiscardUnsavedWork(
+      report({ unsavedFamilies: 1, keepReason: 'drive_behind' }),
+      'clear-data'
+    );
+    expect(h.exportPod).toHaveBeenCalledTimes(1);
+    expect(h.reportError).not.toHaveBeenCalled();
+  });
+});
+
+describe('Clear Data: export, then discard (R2.11)', () => {
+  const unsaved = () => report({ unsavedFamilies: 1, keepReason: 'unreachable' });
+
+  it('offers the backup first by default; only Clear Data offers it', async () => {
+    expect(await confirmDiscardUnsavedWork(unsaved(), 'clear-data')).toBe(true);
+    expect(lastConfirm()).toMatchObject({
+      choices: [
+        { id: 'export-then-discard', label: 'auth.unsavedExportThenDiscard' },
+        { id: 'discard', label: 'auth.unsavedDiscardWithoutBackup' },
+      ],
+      defaultChoice: 'export-then-discard',
+    });
+    expect(h.exportPod).toHaveBeenCalledTimes(1);
+    await confirmDiscardUnsavedWork(unsaved(), 'sign-out-clear');
+    expect(lastConfirm().choices).toBeUndefined();
+  });
+
+  it('a backup that did not land asks again instead of discarding', async () => {
+    h.exportPod.mockResolvedValueOnce(false);
+    h.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(await confirmDiscardUnsavedWork(unsaved(), 'clear-data')).toBe(false);
+    expect(h.confirm).toHaveBeenCalledTimes(2);
+    expect(h.backupLanded).not.toHaveBeenCalled(); // nothing was delivered to ask about
+  });
+
+  // F5 (review, 2026-12-12): on native `exportEncryptedPod` is true once the share sheet
+  // resolves, and Android resolves an abandoned share as success. The irreversible discard now
+  // waits for the person to say the file is really there, as the delete-family flow does.
+  it('asks whether a delivered backup really landed, naming what Clear Data deletes', async () => {
+    expect(await confirmDiscardUnsavedWork(unsaved(), 'clear-data')).toBe(true);
+    expect(h.backupLanded).toHaveBeenCalledWith({
+      message: 'auth.unsavedExportCheckMsg',
+      variant: 'danger',
+    });
+  });
+
+  it('a backup the person does not confirm returns to the confirm instead of discarding', async () => {
+    h.backupLanded.mockResolvedValueOnce(false);
+    h.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(await confirmDiscardUnsavedWork(unsaved(), 'clear-data')).toBe(false);
+    expect(h.confirm).toHaveBeenCalledTimes(2);
+    expect(h.logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({ action: 'unsaved_export_unconfirmed' }),
+      })
+    );
+  });
+
+  it('discarding after an unconfirmed backup while Drive is behind is still data at risk', async () => {
+    h.backupLanded.mockResolvedValueOnce(false);
+    // First pass: export, then discard (the default). Second pass: discard without a backup.
+    h.confirm.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+      h.pick = 'discard';
+      return true;
+    });
+    expect(
+      await confirmDiscardUnsavedWork(
+        report({ unsavedFamilies: 1, keepReason: 'drive_behind' }),
+        'clear-data'
+      )
+    ).toBe(true);
+    expect(h.exportPod).toHaveBeenCalledTimes(1);
+    expect(h.reportError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        surface: 'stale-file',
+        context: expect.objectContaining({ action: 'unsaved_discard_confirmed' }),
+      })
+    );
+  });
+
+  it('discard without a backup skips the export', async () => {
+    h.pick = 'discard';
+    expect(await confirmDiscardUnsavedWork(unsaved(), 'clear-data')).toBe(true);
+    expect(h.exportPod).not.toHaveBeenCalled();
   });
 });

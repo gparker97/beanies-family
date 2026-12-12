@@ -530,6 +530,287 @@ describe('OAuth Lambda handler', () => {
     });
   });
 
+  // Stale-file protection, plan 2026-12-11 R1: the app version floor. Settings are read at
+  // module load, so each case imports a fresh copy with its own env.
+  describe('app version floor (R1)', () => {
+    const TOKEN_BODY = {
+      code: 'c',
+      code_verifier: 'v',
+      redirect_uri: 'https://beanies.family/oauth/callback',
+      client_id: 'cid',
+    };
+    const REFRESH_BODY = { refresh_token: 'rt', client_id: 'cid' };
+    let logSpy;
+    let errorSpy;
+
+    async function load(env) {
+      process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
+      process.env.CORS_ORIGIN = 'https://beanies.family';
+      Object.assign(process.env, env);
+      return import(`../index.mjs?t=${Date.now()}-${Math.random()}-floor`);
+    }
+
+    function okGoogle() {
+      globalThis.fetch = mock.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: 'a', expires_in: 3600, token_type: 'Bearer' }),
+      }));
+    }
+
+    const lines = (spy) => spy.mock.calls.map((c) => String(c.arguments[0]));
+    const versionLines = (spy) => lines(spy).filter((l) => l.startsWith('[oauth] app_version'));
+    const fieldsOf = (line) => JSON.parse(line.slice(line.indexOf('{')));
+
+    beforeEach(() => {
+      logSpy = mock.method(console, 'log', () => {});
+      errorSpy = mock.method(console, 'error', () => {});
+      okGoogle();
+    });
+
+    afterEach(() => {
+      logSpy.mock.restore();
+      errorSpy.mock.restore();
+      delete process.env.OAUTH_MIN_APP_VERSION;
+      delete process.env.OAUTH_MIN_APP_VERSION_ENFORCE;
+    });
+
+    describe('floor unset (self-host default): nothing changes', () => {
+      it('issues tokens on both actions with no version, and logs nothing about versions', async () => {
+        const mod = await load({});
+        const t = await mod.handler(makeEvent({ body: TOKEN_BODY }));
+        const r = await mod.handler(
+          makeEvent({ path: '/oauth/google/refresh', body: REFRESH_BODY })
+        );
+        assert.equal(t.statusCode, 200);
+        assert.equal(r.statusCode, 200);
+        assert.equal(globalThis.fetch.mock.calls.length, 2);
+        assert.deepEqual(versionLines(logSpy), []);
+        assert.deepEqual(versionLines(errorSpy), []);
+      });
+
+      it('ignores enforce when no floor is set', async () => {
+        const mod = await load({ OAUTH_MIN_APP_VERSION_ENFORCE: 'true' });
+        const res = await mod.handler(makeEvent({ body: TOKEN_BODY }));
+        assert.equal(res.statusCode, 200);
+        assert.deepEqual(versionLines(logSpy), []);
+      });
+
+      it('never forwards app_version to Google', async () => {
+        const mod = await load({});
+        await mod.handler(makeEvent({ body: { ...TOKEN_BODY, app_version: '1.9.0' } }));
+        const sent = globalThis.fetch.mock.calls[0].arguments[1].body;
+        assert.ok(!sent.includes('app_version'), sent);
+      });
+    });
+
+    describe('report-only (floor set, enforce not exactly "true")', () => {
+      for (const enforce of [undefined, 'false', 'TRUE', '1', 'yes']) {
+        it(`enforce=${enforce}: a below-floor request still gets its token and is logged`, async () => {
+          const env = { OAUTH_MIN_APP_VERSION: '1.9' };
+          if (enforce !== undefined) env.OAUTH_MIN_APP_VERSION_ENFORCE = enforce;
+          const mod = await load(env);
+          const res = await mod.handler(
+            makeEvent({ body: { ...TOKEN_BODY, app_version: '1.8.2' } })
+          );
+          assert.equal(res.statusCode, 200);
+          assert.equal(globalThis.fetch.mock.calls.length, 1);
+          const logged = versionLines(logSpy);
+          assert.equal(logged.length, 1);
+          assert.ok(logged[0].startsWith(`${mod.APP_VERSION_WOULD_REFUSE_PREFIX} `));
+          assert.deepEqual(fieldsOf(logged[0]), {
+            action: 'token',
+            reason: 'below',
+            version: '1.8.2',
+            floor: '1.9',
+            origin: 'https://beanies.family',
+          });
+        });
+      }
+
+      it('logs a missing version as reason "missing" on the refresh action', async () => {
+        const mod = await load({ OAUTH_MIN_APP_VERSION: '1.9' });
+        const res = await mod.handler(
+          makeEvent({ path: '/oauth/google/refresh', body: REFRESH_BODY })
+        );
+        assert.equal(res.statusCode, 200);
+        const [line] = versionLines(logSpy);
+        assert.equal(fieldsOf(line).reason, 'missing');
+        assert.equal(fieldsOf(line).action, 'refresh');
+        assert.equal(fieldsOf(line).version, null);
+      });
+    });
+
+    describe('enforce exactly "true"', () => {
+      const ENFORCED = { OAUTH_MIN_APP_VERSION: '1.9', OAUTH_MIN_APP_VERSION_ENFORCE: 'true' };
+
+      const refused = [
+        ['missing', undefined],
+        ['missing (empty string)', ''],
+        ['below', '1.8.2'],
+        ['below (revision of an older base)', '1.8R9'],
+        ['unreadable (suffix)', '1.9-beta'],
+        ['unreadable (leading zero)', '01.9'],
+        ['unreadable (number, not a string)', 1.9],
+        ['unreadable (junk)', 'x'.repeat(500)],
+      ];
+      for (const [label, version] of refused) {
+        for (const [action, path, body] of [
+          ['token', '/oauth/google/token', TOKEN_BODY],
+          ['refresh', '/oauth/google/refresh', REFRESH_BODY],
+        ]) {
+          it(`${action}: refuses ${label} with 426 before calling Google`, async () => {
+            const mod = await load(ENFORCED);
+            const sent = version === undefined ? body : { ...body, app_version: version };
+            const res = parseResponse(await mod.handler(makeEvent({ path, body: sent })));
+            assert.equal(res.statusCode, 426);
+            assert.equal(globalThis.fetch.mock.calls.length, 0, 'Google must not be called');
+            assert.deepEqual(res.parsedBody, {
+              error: 'app_update_required',
+              error_description: mod.APP_UPDATE_REQUIRED_DESCRIPTION,
+            });
+            // CORS headers ride the refusal, so the browser can read its body.
+            assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://beanies.family');
+            assert.equal(res.headers['Cache-Control'], 'no-store');
+            const logged = versionLines(logSpy);
+            assert.equal(logged.length, 1);
+            assert.ok(logged[0].startsWith(`${mod.ALARMING_PREFIXES.appVersionRefused} `));
+            const fields = fieldsOf(logged[0]);
+            assert.equal(fields.action, action);
+            // The raw value is logged, truncated, never trusted.
+            if (typeof version === 'string' && version.length > 32) {
+              assert.equal(fields.version.length, 32);
+            }
+          });
+        }
+      }
+
+      for (const version of ['1.9', '1.9.0', '1.9R1', '1.10', '2.0', ' 1.9 ']) {
+        it(`issues tokens to ${JSON.stringify(version)} (at or above the floor) and logs nothing`, async () => {
+          const mod = await load(ENFORCED);
+          const res = await mod.handler(
+            makeEvent({ body: { ...TOKEN_BODY, app_version: version } })
+          );
+          assert.equal(res.statusCode, 200);
+          assert.equal(globalThis.fetch.mock.calls.length, 1);
+          assert.deepEqual(versionLines(logSpy), []);
+        });
+      }
+    });
+
+    describe('a floor that is not a version fails OPEN', () => {
+      for (const floor of ['1.x', 'latest', '01.9', '1.9.0.1']) {
+        it(`floor=${JSON.stringify(floor)}: tokens are issued, and the error logs once per cold start`, async () => {
+          const mod = await load({
+            OAUTH_MIN_APP_VERSION: floor,
+            OAUTH_MIN_APP_VERSION_ENFORCE: 'true',
+          });
+          const a = await mod.handler(makeEvent({ body: TOKEN_BODY }));
+          const b = await mod.handler(
+            makeEvent({ path: '/oauth/google/refresh', body: REFRESH_BODY })
+          );
+          assert.equal(a.statusCode, 200);
+          assert.equal(b.statusCode, 200);
+          const errs = versionLines(errorSpy);
+          assert.equal(errs.length, 1, 'once per cold start, not per request');
+          assert.ok(errs[0].startsWith(`${mod.ALARMING_PREFIXES.appVersionFloorInvalid} `));
+          assert.deepEqual(versionLines(logSpy), []);
+        });
+      }
+    });
+
+    describe('the refusal wording', () => {
+      // Spike S2 (2026-12-11): every substring 0.9.6R1, 0.9.9R6 or 1.8.2 matches a failure
+      // message on, each of which would make an installed build delete its refresh token,
+      // reroute the failure, or swallow it as a cancellation. A literal copy, so dropping an entry
+      // from the Lambda's list is a reviewed diff here too.
+      const S2_BANNED = [
+        'invalid_grant',
+        'expired or revoked',
+        'silent refresh failed',
+        'token refresh failed',
+        'timed out',
+        'timeout',
+        'AbortError',
+        'Failed to fetch',
+        'Load failed',
+        'NetworkError',
+        'fetch',
+        'network',
+        'HTTP 4',
+        'HTTP 5',
+        'OAuth refresh failed',
+        'cancel',
+        'dismiss',
+        'popup',
+        'user_cancel',
+        'access_denied',
+        'unsupported_grant_type',
+        'unauthorized_client',
+        'invalid_request',
+        'invalid_client',
+        'invalid_scope',
+        'admin_policy_enforced',
+        'org_internal',
+        'JSON',
+        'not a google account',
+        'no google account',
+        'invitee',
+        'invalid email',
+        'not found',
+        'offline',
+        'connect',
+        'dynamically imported module',
+        'ResizeObserver loop',
+        'indexed',
+        'database',
+      ];
+
+      it('the exported banned list is exactly the S2 list', async () => {
+        const mod = await load({});
+        assert.deepEqual([...mod.REFUSAL_BANNED_SUBSTRINGS], S2_BANNED);
+        assert.equal(S2_BANNED.length, 39);
+        assert.ok(Object.isFrozen(mod.REFUSAL_BANNED_SUBSTRINGS));
+      });
+
+      it('contains none of them, both sides lowercased', async () => {
+        const mod = await load({});
+        const description = mod.APP_UPDATE_REQUIRED_DESCRIPTION.toLowerCase();
+        for (const banned of S2_BANNED) {
+          assert.ok(
+            !description.includes(banned.toLowerCase()),
+            `the refusal must not contain "${banned}"`
+          );
+        }
+      });
+
+      it('has no digits (the HTTP status and 5xx matchers)', async () => {
+        const mod = await load({});
+        assert.doesNotMatch(mod.APP_UPDATE_REQUIRED_DESCRIPTION, /\d/);
+      });
+
+      it('is the S2 wording, plain language under 200 characters', async () => {
+        const mod = await load({});
+        assert.equal(
+          mod.APP_UPDATE_REQUIRED_DESCRIPTION,
+          "This version of beanies.family is too old to save your family's data safely. Please reload the page or update the app to keep saving."
+        );
+        assert.ok(mod.APP_UPDATE_REQUIRED_DESCRIPTION.length < 200);
+        assert.equal(mod.APP_UPDATE_REQUIRED_ERROR, 'app_update_required');
+      });
+
+      it('keeps the phrase old builds match on inside what their truncation leaves', async () => {
+        // Old builds keep `Token refresh failed: <description>` cut at 120 characters, so only
+        // the first 98 characters of the description survive.
+        const mod = await load({});
+        assert.equal(mod.APP_UPDATE_REQUIRED_PHRASE, 'too old to save');
+        const at = mod.APP_UPDATE_REQUIRED_DESCRIPTION.indexOf(mod.APP_UPDATE_REQUIRED_PHRASE);
+        assert.ok(at >= 0);
+        assert.ok(at + mod.APP_UPDATE_REQUIRED_PHRASE.length <= 98);
+      });
+    });
+  });
+
   describe('error handling', () => {
     it('returns 400 for invalid JSON body', async () => {
       const event = {

@@ -17,7 +17,7 @@ Two endpoints (both `POST`, both JSON):
 
 Full request/response shapes in [SPEC.md](./SPEC.md).
 
-The Lambda is stateless and tiny — about 175 lines, zero external deps beyond the Node.js standard runtime and `fetch`.
+The Lambda is stateless and small: about 400 lines with comments, zero external deps beyond the Node.js standard runtime and `fetch`.
 
 ---
 
@@ -48,13 +48,14 @@ zip -j lambda.zip index.mjs
 In the AWS Console → Lambda → Create function:
 
 - **Runtime:** Node.js 20.x
-- **Handler:** `index.handler` (the file's named export at `index.mjs:50`)
+- **Handler:** `index.handler` (the file's named `handler` export)
 - **Architecture:** arm64 (cheaper) or x86_64 — either works
 - **Memory:** 128 MB is plenty
 - **Timeout:** 10 seconds
 - **Environment variables:**
   - `GOOGLE_CLIENT_SECRET` — paste from Google Cloud Console
   - `CORS_ORIGIN` — comma-separated list of your SPA origins, e.g. `https://family.example.com,http://localhost:5173`
+  - Optional, leave unset: `OAUTH_MIN_APP_VERSION` and `OAUTH_MIN_APP_VERSION_ENFORCE`. They set an app version floor below which the proxy refuses tokens (see "App version floor" in [SPEC.md](./SPEC.md)). It is off by default and a self-hosted family does not need it.
 
 Upload `lambda.zip` as the function code.
 

@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   logEvent: vi.fn(),
   openExternal: vi.fn(),
   openHelpArticle: vi.fn(),
+  runAppUpdateAction: vi.fn(async () => {}),
 }));
 
 vi.mock('@/composables/useTranslation', () => ({
@@ -21,6 +22,7 @@ vi.mock('@/services/sync/capabilities', () => ({ canUseLocalFiles: () => h.local
 vi.mock('@/services/telemetry', () => ({ logEvent: h.logEvent }));
 vi.mock('@/utils/openExternal', () => ({ openExternal: h.openExternal }));
 vi.mock('@/utils/marketing', () => ({ MARKETING_URL: 'https://beanies.family' }));
+vi.mock('@/utils/appUpdateAction', () => ({ runAppUpdateAction: h.runAppUpdateAction }));
 vi.mock('@/utils/helpLinks', () => ({
   HELP_PATHS: { connectingGoogleDrive: 'getting-started/connecting-google-drive' },
   openHelpArticle: h.openHelpArticle,
@@ -54,6 +56,8 @@ describe('CreateDriveFailureActions', () => {
     ['cancelled', false, ['retry']],
     ['popup-blocked', true, ['retry']],
     ['unsupported-browser', true, []],
+    ['app-update-required', true, ['updateApp']],
+    ['app-update-required', false, ['updateApp']],
   ] as const)('%s with local files %s renders %j', (code, local, expected) => {
     h.localFiles.value = local;
     expect(rendered(factory(code))).toEqual(expected);
@@ -139,6 +143,25 @@ describe('CreateDriveFailureActions', () => {
     expect(h.openExternal).toHaveBeenCalledWith('https://beanies.family/download');
     expect(h.logEvent).toHaveBeenCalledWith(
       expect.objectContaining({ context: { action: 'getApp', error_code: 'unknown' } })
+    );
+    expect(Object.keys(wrapper.emitted())).not.toEqual(
+      expect.arrayContaining(['retry', 'chooseAccount', 'useLocal'])
+    );
+  });
+
+  it('"Update beanies" (the proxy refused this build) runs the update action and emits nothing', async () => {
+    const wrapper = factory('app-update-required');
+    const button = wrapper.find('[data-recovery="updateApp"]');
+    expect(button.text()).toBe('join.recovery.updateApp');
+    expect(button.classes()).toContain('bg-primary-500');
+
+    await button.trigger('click');
+
+    expect(h.runAppUpdateAction).toHaveBeenCalledTimes(1);
+    expect(h.logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: { action: 'updateApp', error_code: 'app-update-required' },
+      })
     );
     expect(Object.keys(wrapper.emitted())).not.toEqual(
       expect.arrayContaining(['retry', 'chooseAccount', 'useLocal'])

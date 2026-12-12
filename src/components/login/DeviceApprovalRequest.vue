@@ -63,6 +63,8 @@ const qr = ref('');
 const qrUnavailable = ref(false);
 const expired = ref(false);
 const failed = ref(false);
+/** The failure was the document revoking the approval (R5.23): say so, not "didn't work". */
+const refusedAsRevoked = ref(false);
 /**
  * The approval landed and the pod is opening.
  *
@@ -184,7 +186,7 @@ async function checkForApproval(): Promise<void> {
 
     // The entry is keyed by the APPROVER's memberId, which this device cannot know, so it
     // looks for the one addressed to its own public key.
-    for (const wrap of Object.values(entries)) {
+    for (const [approverId, wrap] of Object.entries(entries)) {
       const expiry = new Date(wrap.expiresAt).getTime();
       // Fail CLOSED on an unparseable expiry. `NaN < Date.now()` is false, so the original
       // comparison let a corrupt entry through as though it were live.
@@ -205,9 +207,16 @@ async function checkForApproval(): Promise<void> {
       if (!familyKey) continue;
 
       stopWaiting();
-      const opened = await syncStore.openPodWithFamilyKey(familyKey);
+      // R5.23: the approval is an envelope entry, keyed by its approver; the family's document
+      // may revoke it (the approver was removed) though this file's envelope still holds it.
+      const opened = await syncStore.openPodWithFamilyKey(familyKey, {
+        kind: 'wrap',
+        field: 'deviceApprovalKeys',
+        key: approverId,
+      });
       if (!opened.ok) {
         failed.value = true;
+        refusedAsRevoked.value = opened.reason === 'revoked';
         // ⚠️ MAPPED, NOT PASSED THROUGH. `opened.reason` is `syncStore`'s vocabulary, in
         // kebab-case, and letting it escape straight onto the event is how this one field
         // ended up carrying two casings at once. The map keeps the telemetry union closed,
@@ -217,6 +226,7 @@ async function checkForApproval(): Promise<void> {
           'no-pending': 'no_pending',
           payload: 'payload',
           decrypt: 'decrypt',
+          revoked: 'revoked',
         } as const satisfies Record<typeof opened.reason, RequesterErrorCode>;
         emitDeviceApprovalOutcome({
           side: 'requester',
@@ -386,7 +396,7 @@ function retry(): void {
       class="dark:text-ink-soft mt-3 text-sm text-gray-600"
       data-testid="approval-failed"
     >
-      {{ t('deviceApproval.failed') }}
+      {{ refusedAsRevoked ? t('password.credentialRevoked') : t('deviceApproval.failed') }}
       <!-- The copy promises "you can try again", so the control has to exist. It only did
            in the `expired` branch. -->
       <button type="button" class="text-primary-500 dark:text-accent-lift underline" @click="retry">

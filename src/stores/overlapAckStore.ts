@@ -15,6 +15,7 @@ import { useFamilyStore } from '@/stores/familyStore';
 import { docVersion, isDocLoaded } from '@/services/automerge/docService';
 import { getById as projectionGetById } from '@/services/automerge/projection';
 import { mutate } from '@/services/automerge/worker/docClient';
+import { patchOp } from '@/services/automerge/automergeRepository';
 import type { MutationOp } from '@/services/automerge/worker/protocol';
 import { overlapAckKey } from '@/utils/calendar/clashDetection';
 import { reportError } from '@/utils/errorReporter';
@@ -77,7 +78,10 @@ export const useOverlapAckStore = defineStore('overlapAck', () => {
 
   /** Quiet this overlap for the whole family (upsert at the unique key).
    *  `sourceId` is a connection id or a viewed calendar id; it is stored in the
-   *  record's persisted `connectionId` field, whose name is data format. */
+   *  record's persisted `connectionId` field, whose name is data format.
+   *  PATCH-STYLE upsert (stale-file protection R4.20): a re-acknowledgement after a
+   *  reschedule writes the changed fields into the existing record, never a new record
+   *  over it; `onMissing: 'create'` makes the first one from every field. */
   function acknowledge(
     activityId: string,
     occurrenceDate: string,
@@ -85,19 +89,17 @@ export const useOverlapAckStore = defineStore('overlapAck', () => {
     fingerprint: string
   ): void {
     const key = overlapAckKey(activityId, occurrenceDate, sourceId);
-    void applyChange('acknowledge', (memberId) => ({
-      op: 'set',
-      collection: 'overlapAcknowledgments',
-      id: key,
-      entity: {
+    void applyChange('acknowledge', (memberId) => {
+      const ack: OverlapAck = {
         activityId,
         occurrenceDate,
         connectionId: sourceId,
         fingerprint,
         acknowledgedAt: new Date().toISOString(),
         acknowledgedBy: memberId,
-      } satisfies OverlapAck,
-    }));
+      };
+      return patchOp('overlapAcknowledgments', key, { ...ack }, { onMissing: 'create' });
+    });
   }
 
   /** Undo — re-raise this overlap (remove the key). */

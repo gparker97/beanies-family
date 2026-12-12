@@ -13,6 +13,7 @@ export const COMMITTED_FLAGS: Record<DevFlag, boolean> = {
   calendarClashNudge: true,
   choreboard: true,
   docWorker: true,
+  driveRestorePoints: false,
   familyLists: true,
   googleCalendarSync: true,
   helpfulHints: true,

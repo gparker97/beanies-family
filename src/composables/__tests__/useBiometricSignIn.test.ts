@@ -131,7 +131,7 @@ describe('useBiometricSignIn — the one shared "biometric succeeded, now become
     const { signIn } = useBiometricSignIn();
 
     expect(await signIn(FAMILY, MEMBER)).toEqual({ ok: true });
-    expect(syncMocks.decryptPendingFileWithKey).toHaveBeenCalledWith(familyKey);
+    expect(syncMocks.decryptPendingFileWithKey).toHaveBeenCalledWith(familyKey, { kind: 'device' });
   });
 
   it('Phase 4: a keyless success with a pending file is a reported defect, not a crossDevice variant', async () => {

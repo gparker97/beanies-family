@@ -5,7 +5,7 @@
  * Token management is delegated to googleAuth.ts (in-memory only).
  * On 401, attempts token refresh and retries once.
  */
-import type { StorageProvider } from '../storageProvider';
+import type { RevisionInfo, StorageProvider } from '../storageProvider';
 import { toStoredContentId, toStoredRevision } from '../remoteBaseline';
 import type { WriteAck, RemoteMarker } from '../remoteBaseline';
 import type { TransientFailure } from '@/utils/transientFailure';
@@ -40,12 +40,63 @@ import {
   deleteFile,
   clearFolderCache,
   DriveApiError,
+  isDrivePropertyLimit,
+  listRevisions,
+  updateRevision,
+  deleteRevision,
 } from '@/services/google/driveService';
+import {
+  STAMP_FIELDS,
+  contentTagOfPayload,
+  contentTagOfText,
+  decodeDriveStamp,
+  encodeDriveStamp,
+  type DriveMeta,
+  type DriveStamp,
+} from '@/services/automerge/worker/driveFloor';
 import { enqueueOfflineSave } from '../offlineQueue';
 import { FileNameCollisionError, CollisionCheckUnavailableError } from '@/types/sync';
 import { classifyTransientFailure } from '@/utils/transientFailure';
 import { delay } from '@/utils/timing';
 import { logEvent } from '@/services/telemetry';
+
+// ─── The stamp read before the content (stale-file protection R2.10) ──────────
+
+/**
+ * Per file: the stamp and content id the LATEST metadata probe saw, until a content read takes
+ * it. Taken at the start of the read, so whatever it pairs with was read BEFORE the content
+ * (R2.10's ordering rule); a probe that lands during the read is left for the next read.
+ */
+const probedMeta = new Map<string, DriveMeta>();
+/** Content identity (`contentTagOfText`) of a read, to the metadata read before it. Bounded. */
+const metaByContent = new Map<string, DriveMeta>();
+const META_BY_CONTENT_CAP = 8;
+
+function rememberReadMeta(text: string | null, before: DriveMeta | undefined): void {
+  const tag = text ? contentTagOfText(text) : null;
+  if (!tag || !before) return;
+  metaByContent.delete(tag);
+  metaByContent.set(tag, before);
+  while (metaByContent.size > META_BY_CONTENT_CAP) {
+    metaByContent.delete(metaByContent.keys().next().value as string);
+  }
+}
+
+/**
+ * The Drive metadata read before the content read this encrypted payload came from, or
+ * `undefined` when no such pairing is known (a read with no probe before it, a non-Drive
+ * file, an envelope built elsewhere). Read by the stale-file coordinator only.
+ */
+export function driveMetaForPayload(encryptedPayload: unknown): DriveMeta | undefined {
+  const tag = contentTagOfPayload(encryptedPayload);
+  return tag ? metaByContent.get(tag) : undefined;
+}
+
+/** Tests only: forget every probe and pairing. */
+export function resetDriveMetaForTests(): void {
+  probedMeta.clear();
+  metaByContent.clear();
+}
 
 /**
  * In-provider retry budget per transient class (#127): how many RETRIES (after the
@@ -269,9 +320,9 @@ export class GoogleDriveProvider implements StorageProvider {
    *   - anything else → rethrow (a counted save failure).
    * The same arms apply to the silent-refresh retry, which used to escape them.
    */
-  async write(content: string): Promise<WriteAck | void> {
+  async write(content: string, stamp?: DriveStamp | null): Promise<WriteAck | void> {
     try {
-      return await this.writeWithAuthRetry(content);
+      return await this.writeWithAuthRetry(content, stamp ?? null);
     } catch (e) {
       if (e instanceof TokenExpiredError) {
         enqueueOfflineSave('auth');
@@ -298,14 +349,17 @@ export class GoogleDriveProvider implements StorageProvider {
    * ⚠️ The TokenExpiredError message must keep "silent refresh failed":
    * `syncStore.isAuthTransientSyncError` matches on it.
    */
-  private async writeWithAuthRetry(content: string): Promise<WriteAck> {
+  private async writeWithAuthRetry(content: string, stamp: DriveStamp | null): Promise<WriteAck> {
+    // R2.10: the stamp rides in the same request as the content, or not at all.
+    const props = this.stampProperties(stamp);
     // C14b: every path MUST propagate the ack — a bare `return` on the silent-refresh
     // retry once silently disabled the open-guard optimisation for every refresh save.
     const upload = async (token: string): Promise<WriteAck> => {
-      const ack = await withRetry(() => updateFile(token, this.fileId, content));
+      const ack = await this.uploadContent(token, content, props);
       return {
         revision: toStoredRevision(ack.version),
         contentId: toStoredContentId(ack.md5Checksum),
+        ...(ack.headRevisionId ? { headRevisionId: ack.headRevisionId } : {}),
       };
     };
     const token = await getValidTokenSilent();
@@ -320,6 +374,54 @@ export class GoogleDriveProvider implements StorageProvider {
         );
       }
       return await upload(silentToken);
+    }
+  }
+
+  /** The stamp's app properties, or null for the plain upload (no stamp, or one too large). */
+  private stampProperties(stamp: DriveStamp | null): Record<string, string | null> | null {
+    if (!stamp) return null;
+    const props = encodeDriveStamp(stamp);
+    if (!props) {
+      // More heads than the stamp holds (or a malformed one): the content goes out unstamped
+      // and the file keeps its previous stamp, which readers test by containment, so it reads
+      // as healthy rather than stale (R2.10).
+      logEvent({
+        level: 'info',
+        surface: 'stale-file',
+        message: 'stamp_skipped',
+        context: { action: 'stamp_skipped', count: stamp.heads.length },
+      });
+    }
+    return props;
+  }
+
+  /**
+   * One content upload. A stamped update Drive refuses for its property limits (403, spike S1)
+   * wrote nothing, so the same bytes go out once more as the plain media upload: a stamp
+   * error must never fail the save, and never read as "file missing".
+   */
+  private async uploadContent(
+    token: string,
+    content: string,
+    props: Record<string, string | null> | null
+  ) {
+    if (!props) return withRetry(() => updateFile(token, this.fileId, content));
+    try {
+      return await withRetry(() => updateFile(token, this.fileId, content, undefined, props));
+    } catch (e) {
+      if (!isDrivePropertyLimit(e)) throw e;
+      logEvent({
+        level: 'warn',
+        surface: 'stale-file',
+        message: 'stamp_write_failed',
+        error: e,
+        context: {
+          action: 'stamp_write_failed',
+          error_code: (e as DriveApiError).reason ?? 'unknown',
+          http_status: 403,
+        },
+      });
+      return withRetry(() => updateFile(token, this.fileId, content));
     }
   }
 
@@ -375,12 +477,16 @@ export class GoogleDriveProvider implements StorageProvider {
    * queues the save instead of counting a failure.
    */
   async read(): Promise<string | null> {
+    // R2.10: the metadata read before this content read, taken now (see `probedMeta`).
+    const before = probedMeta.get(this.fileId);
+    probedMeta.delete(this.fileId);
     try {
       /* eslint-disable no-console -- init diagnostics */
       console.log('[GoogleDrive.read] getting token...');
       const token = await getValidTokenSilent();
       console.log('[GoogleDrive.read] token obtained, reading file...');
       const result = await withRetry(() => readFile(token, this.fileId));
+      rememberReadMeta(result, before);
       console.log('[GoogleDrive.read] read complete, length=', result?.length ?? 0);
       // Fire-and-forget: don't block the read on metadata migration. Internal
       // try/catch handles its own errors.
@@ -397,7 +503,9 @@ export class GoogleDriveProvider implements StorageProvider {
         // unsolicited popup.
         const silentToken = await attemptSilentRefresh();
         if (silentToken) {
-          return await withRetry(() => readFile(silentToken, this.fileId));
+          const retried = await withRetry(() => readFile(silentToken, this.fileId));
+          rememberReadMeta(retried, before);
+          return retried;
         }
         throw new TokenExpiredError('Drive read failed: token rejected and silent refresh failed');
       }
@@ -456,14 +564,25 @@ export class GoogleDriveProvider implements StorageProvider {
    * or non-string => null => the guard compares `version` as before.
    */
   async getRemoteMarker(): Promise<RemoteMarker> {
+    // `appProperties` carries the stale-file stamp (R2.10): read here, in the probe that
+    // already runs before every content read, and held for that read (`probedMeta`).
     const meta = await this.metadataProbe((token) =>
-      getFileMetadata(token, this.fileId, 'modifiedTime,version,headRevisionId,md5Checksum')
+      getFileMetadata(
+        token,
+        this.fileId,
+        `modifiedTime,version,headRevisionId,md5Checksum,${STAMP_FIELDS}`
+      )
     );
-    if (meta === null) return { revision: null, modifiedTime: null, contentId: null };
+    if (meta === null) {
+      probedMeta.delete(this.fileId); // a failed probe is no evidence for the next read
+      return { revision: null, modifiedTime: null, contentId: null };
+    }
+    const contentId = toStoredContentId(meta.md5Checksum);
+    probedMeta.set(this.fileId, { stamp: decodeDriveStamp(meta.appProperties), contentId });
     return {
       revision: toStoredRevision((meta.version as string | undefined) ?? null),
       modifiedTime: (meta.modifiedTime as string | undefined) ?? null,
-      contentId: toStoredContentId(meta.md5Checksum),
+      contentId,
     };
   }
 
@@ -655,6 +774,59 @@ export class GoogleDriveProvider implements StorageProvider {
     if (!id) return; // already gone — delete is idempotent
     await withRetry(() => deleteFile(token, id));
     this.auxIdByName.delete(name);
+  }
+
+  // ─── Restore points (stale-file protection R3; `StorageProvider` revision API) ──
+  //
+  // Only `restorePoints.ts` calls these, and only while the `driveRestorePoints` flag is on.
+  // Every failure is THROWN raw (a 403/404 as `DriveFileNotFoundError`, a throttle or a
+  // timeout as its own class): the caller classifies it and never lets it reach a save.
+
+  async listRevisions(): Promise<RevisionInfo[]> {
+    return this.withToken((token) => listRevisions(token, this.fileId));
+  }
+
+  async readRevision(revisionId: string): Promise<string | null> {
+    return this.withToken((token) => readFile(token, this.fileId, revisionId));
+  }
+
+  async pinRevision(revisionId: string): Promise<void> {
+    await this.withToken((token) =>
+      updateRevision(token, this.fileId, revisionId, { keepForever: true })
+    );
+  }
+
+  async deleteRevision(revisionId: string): Promise<void> {
+    await this.withToken((token) => deleteRevision(token, this.fileId, revisionId));
+  }
+
+  /** A fresh metadata read (never the probe's cached pairing): the prune's head guard. */
+  async getHeadRevisionId(): Promise<string | null> {
+    const meta = await this.withToken((token) =>
+      getFileMetadata(token, this.fileId, 'headRevisionId')
+    );
+    const id = meta.headRevisionId;
+    return typeof id === 'string' && id ? id : null;
+  }
+
+  /**
+   * One Drive call with the provider's token rules: the silent token, `withRetry` for the
+   * transient classes, and ONE silent refresh on a 401 (as `read()` does). Never a popup.
+   */
+  private async withToken<T>(op: (token: string) => Promise<T>): Promise<T> {
+    const token = await getValidTokenSilent();
+    try {
+      return await withRetry(() => op(token));
+    } catch (e) {
+      if (!(e instanceof DriveApiError && e.status === 401)) throw e;
+      const silentToken = await attemptSilentRefresh();
+      if (!silentToken) {
+        throw new TokenExpiredError(
+          'Drive revision call failed: token rejected and silent refresh failed'
+        );
+      }
+      return withRetry(() => op(silentToken));
+    }
   }
 
   /**

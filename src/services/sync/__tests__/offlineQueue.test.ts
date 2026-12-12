@@ -138,6 +138,65 @@ describe('offlineQueue', () => {
     });
   });
 
+  // L4 (browser re-walk, 2026-12-12): Clear Data while uploads were failing ("export, then
+  // discard"). A save still in flight failed AFTER the clear and wrote the marker back, and the
+  // next page's startup flush ran the save with no family key and reported it as an error.
+  describe('a cleared session cannot be re-queued by a save still in flight (L4)', () => {
+    const target = () =>
+      ({ write: vi.fn() }) as unknown as Parameters<typeof offlineQueue.setFlushProvider>[0];
+
+    it('an enqueue after the session-ending clear is dropped, until the next flush target attaches', () => {
+      offlineQueue.setFlushProvider(target());
+      offlineQueue.clearQueue({ endSession: true });
+
+      offlineQueue.enqueueOfflineSave('auth'); // the export-then-discard save, failing late
+
+      expect(offlineQueue.hasPendingSave()).toBe(false);
+      expect(sessionStorage.getItem('beanies_offline_queue')).toBeNull();
+      expect(logEventMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: 'info',
+          surface: 'offline-queue',
+          context: { action: 'enqueue-after-clear', detail: 'auth' },
+        })
+      );
+
+      // The next session's provider attaches: its saves queue as before.
+      offlineQueue.setFlushProvider(target());
+      offlineQueue.enqueueOfflineSave('network');
+      expect(offlineQueue.hasPendingSave()).toBe(true);
+    });
+
+    it('a plain clear (a failed create) keeps accepting saves', () => {
+      offlineQueue.clearQueue();
+      offlineQueue.enqueueOfflineSave('network');
+      expect(offlineQueue.hasPendingSave()).toBe(true);
+    });
+
+    it('a flush with no family key to save with is deferred quietly: info, not an error, not counted', async () => {
+      const { reportError } = await import('@/utils/errorReporter');
+      vi.mocked(reportError).mockClear();
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+      offlineQueue.enqueueOfflineSave('auth');
+      offlineQueue.setResaveHandler(vi.fn().mockResolvedValue('no-key'));
+
+      offlineQueue.setFlushProvider(target()); // the startup flush
+
+      await vi.waitFor(() =>
+        expect(logEventMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            level: 'info',
+            surface: 'offline-queue',
+            context: { action: 'flush-deferred-no-key', detail: 'startup' },
+          })
+        )
+      );
+      expect(reportError).not.toHaveBeenCalled();
+      // Kept: on an ordinary boot the key arrives, the deferred save lands and clears it.
+      expect(offlineQueue.hasPendingSave()).toBe(true);
+    });
+  });
+
   describe('flushQueue', () => {
     it("returns 'nothing-to-flush' when no pending content", async () => {
       const result = await offlineQueue.flushQueue();

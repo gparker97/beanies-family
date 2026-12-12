@@ -26,9 +26,11 @@ vi.mock('@/services/automerge/projection', () => ({
     collection === 'overlapAcknowledgments' ? acks[id] : undefined,
 }));
 vi.mock('@/services/automerge/worker/docClient', () => ({
-  mutate: async (op: { op: string; id: string; entity?: OverlapAck }) => {
-    if (op.op === 'set') acks[op.id] = op.entity!;
+  mutate: async (op: { op: string; id: string; patch?: Partial<OverlapAck> }) => {
+    // Stale-file protection R4.20: an acknowledgement is a patch-style upsert, never a `set`.
+    if (op.op === 'patch') acks[op.id] = { ...acks[op.id], ...op.patch } as OverlapAck;
     else if (op.op === 'delete') delete acks[op.id];
+    else throw new Error(`unexpected op ${op.op}`);
   },
 }));
 vi.mock('@/stores/familyStore', () => ({

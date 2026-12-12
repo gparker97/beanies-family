@@ -65,10 +65,9 @@ vi.mock('@/stores/authStore', () => ({
 }));
 vi.mock('@/composables/useConfirm', () => ({ confirm: h.confirm }));
 vi.mock('@/services/sync/syncService', () => ({
-  docPushedAgainst: vi.fn(),
-  getRemoteBaselineHeadsFp: vi.fn(),
   isRemoteBlocked: vi.fn(() => null),
 }));
+vi.mock('@/services/sync/staleFileRepair');
 vi.mock('@/stores/familyStore', () => ({
   useFamilyStore: () => ({ members: h.members, owner: h.owner }),
 }));

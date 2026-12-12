@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { GoogleDriveProvider } from '../googleDriveProvider';
+import {
+  GoogleDriveProvider,
+  driveMetaForPayload,
+  resetDriveMetaForTests,
+} from '../googleDriveProvider';
+import { DriveApiError } from '@/services/google/driveService';
 
 // Mock dependencies
 vi.mock('@/services/google/googleAuth', () => ({
@@ -49,12 +54,17 @@ vi.mock('@/services/google/driveService', () => ({
   clearFolderCache: () => mockClearFolderCache(),
   DriveApiError: class DriveApiError extends Error {
     readonly status: number;
-    constructor(message: string, status: number) {
+    readonly reason?: string;
+    constructor(message: string, status: number, reason?: string) {
       super(message);
       this.name = 'DriveApiError';
       this.status = status;
+      this.reason = reason;
     }
   },
+  isDrivePropertyLimit: (e: unknown) =>
+    (e as { status?: number }).status === 403 &&
+    /^property(Length|Count)LimitExceeded$/.test(String((e as { reason?: string }).reason)),
 }));
 
 vi.mock('../../fileHandleStore', () => ({
@@ -90,6 +100,7 @@ describe('GoogleDriveProvider', () => {
     // updateFile now returns the write ack { version } (#61 C14b); a successful
     // write must resolve to a parseable ack, not undefined.
     mockUpdateFile.mockResolvedValue({ version: '1' });
+    resetDriveMetaForTests();
     provider = new GoogleDriveProvider('file-123', 'family.beanpod');
   });
 
@@ -140,7 +151,7 @@ describe('GoogleDriveProvider', () => {
       expect(mockGetFileMetadata).toHaveBeenCalledWith(
         'mock-token',
         'file-123',
-        'modifiedTime,version,headRevisionId,md5Checksum'
+        'modifiedTime,version,headRevisionId,md5Checksum,appProperties'
       );
     });
 
@@ -159,6 +170,98 @@ describe('GoogleDriveProvider', () => {
       mockGetFileMetadata.mockRejectedValueOnce(new Error('transient network'));
       const marker = await provider.getRemoteMarker();
       expect(marker).toEqual({ revision: null, modifiedTime: null, contentId: null });
+    });
+  });
+
+  describe('the stale-file stamp (R2.10)', () => {
+    const H = 'a'.repeat(64);
+    const stamp = { lineage: 'none', heads: [H] };
+    const payload = 'P'.repeat(40);
+    const file = JSON.stringify({ version: '4.0', encryptedPayload: payload }, null, 2);
+
+    it('a stamped write sends all nine keys, unused ones null, with the same content', async () => {
+      mockUpdateFile.mockResolvedValueOnce({
+        version: '9',
+        md5Checksum: 'c',
+        headRevisionId: 'r9',
+      });
+      const ack = await provider.write('{"data":"test"}', stamp);
+      const props = mockUpdateFile.mock.calls[0]![4] as Record<string, string | null>;
+      expect(mockUpdateFile.mock.calls[0]!.slice(0, 4)).toEqual([
+        'mock-token',
+        'file-123',
+        '{"data":"test"}',
+        undefined,
+      ]);
+      expect(Object.keys(props)).toHaveLength(9);
+      expect(props).toMatchObject({
+        'bfs.l': '1|none',
+        'bfs.h0': H,
+        'bfs.h1': null,
+        'bfs.h7': null,
+      });
+      expect(ack).toEqual({ revision: 'ver:9', contentId: 'md5:c', headRevisionId: 'r9' });
+    });
+
+    it('no stamp, or one too large, is the plain upload exactly as before', async () => {
+      await provider.write('X', null);
+      const many = Array.from({ length: 9 }, (_, i) => i.toString(16).repeat(64));
+      await provider.write('Y', { lineage: 'none', heads: many });
+      expect(mockUpdateFile.mock.calls).toEqual([
+        ['mock-token', 'file-123', 'X'],
+        ['mock-token', 'file-123', 'Y'],
+      ]);
+      expect(logEventSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'stamp_skipped',
+          context: expect.objectContaining({ count: 9 }),
+        })
+      );
+    });
+
+    it('a property-limit refusal uploads the same bytes unstamped and says so', async () => {
+      mockUpdateFile
+        .mockRejectedValueOnce(new DriveApiError('limit', 403, 'propertyLengthLimitExceeded'))
+        .mockResolvedValueOnce({ version: '3', md5Checksum: 'd' });
+      const ack = await provider.write('Z', stamp);
+      expect(mockUpdateFile.mock.calls[1]).toEqual(['mock-token', 'file-123', 'Z']);
+      expect(ack).toEqual({ revision: 'ver:3', contentId: 'md5:d' });
+      expect(logEventSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'stamp_write_failed',
+          context: expect.objectContaining({
+            error_code: 'propertyLengthLimitExceeded',
+            http_status: 403,
+          }),
+        })
+      );
+    });
+
+    it('pairs the metadata read BEFORE a content read with that content', async () => {
+      mockGetFileMetadata.mockResolvedValueOnce({
+        version: '7',
+        md5Checksum: 'abc',
+        appProperties: { 'bfs.l': '1|none', 'bfs.h0': H },
+      });
+      await provider.getRemoteMarker();
+      mockReadFile.mockResolvedValueOnce(file);
+      await provider.read();
+      expect(driveMetaForPayload(payload)).toEqual({ stamp, contentId: 'md5:abc' });
+      // The probe is spent: a second read with no probe before it pairs with nothing.
+      const other = 'Q'.repeat(40);
+      mockReadFile.mockResolvedValueOnce(JSON.stringify({ encryptedPayload: other }));
+      await provider.read();
+      expect(driveMetaForPayload(other)).toBeUndefined();
+    });
+
+    it('a failed probe is no evidence for the next read', async () => {
+      mockGetFileMetadata.mockResolvedValueOnce({ version: '7', md5Checksum: 'abc' });
+      await provider.getRemoteMarker();
+      mockGetFileMetadata.mockRejectedValueOnce(new Error('transient network'));
+      await provider.getRemoteMarker();
+      mockReadFile.mockResolvedValueOnce(file);
+      await provider.read();
+      expect(driveMetaForPayload(payload)).toBeUndefined();
     });
   });
 

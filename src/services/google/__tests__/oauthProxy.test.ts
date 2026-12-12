@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { exchangeCodeForTokens, refreshAccessToken } from '../oauthProxy';
+import { APP_VERSION } from '@/constants/appVersion';
 
 /** Helper: create a mock Response with text() method (used by safeJsonParse). */
 function mockResponse(ok: boolean, body: unknown, status = ok ? 200 : 400) {
@@ -52,6 +53,7 @@ describe('oauthProxy', () => {
             code_verifier: 'verifier',
             redirect_uri: 'https://beanies.family/oauth/callback',
             client_id: 'my-client-id',
+            app_version: APP_VERSION,
           }),
         })
       );
@@ -217,6 +219,7 @@ describe('oauthProxy', () => {
           body: JSON.stringify({
             refresh_token: '1//my-refresh',
             client_id: 'my-client-id',
+            app_version: APP_VERSION,
           }),
         })
       );
@@ -283,6 +286,37 @@ describe('oauthProxy', () => {
       await expect(refreshAccessToken({ refreshToken: 'r', clientId: 'cid' })).rejects.toThrow(
         'Token refresh failed: HTTP 400 — Something went wrong.'
       );
+    });
+
+    // Stale-file protection R1: the proxy's refusal of a build below its version floor travels
+    // in the message exactly as Google's codes do, on both throw sites.
+    it('carries the proxy 426 app_update_required code on both requests', async () => {
+      const refusal = {
+        ok: false,
+        status: 426,
+        text: async () =>
+          JSON.stringify({ error: 'app_update_required', error_description: 'Too old.' }),
+      };
+      globalThis.fetch = vi.fn().mockResolvedValue(refusal);
+      const { isAppUpdateRequired } = await import('../refreshFailure');
+
+      const refreshErr = await refreshAccessToken({ refreshToken: 'r', clientId: 'cid' }).catch(
+        (e: unknown) => e
+      );
+      expect((refreshErr as Error).message).toBe(
+        'Token refresh failed: HTTP 426 — app_update_required: Too old.'
+      );
+      expect(isAppUpdateRequired(refreshErr)).toBe(true);
+
+      const exchangeErr = await exchangeCodeForTokens({
+        code: 'c',
+        redirectUri: 'https://beanies.family/oauth/callback',
+        clientId: 'cid',
+      }).catch((e: unknown) => e);
+      expect((exchangeErr as Error).message).toBe(
+        'Token exchange failed: app_update_required: Too old.'
+      );
+      expect(isAppUpdateRequired(exchangeErr)).toBe(true);
     });
   });
 

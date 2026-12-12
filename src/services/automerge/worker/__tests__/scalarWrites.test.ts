@@ -199,9 +199,15 @@ function leaves(node: unknown, path = '', out = new Map<string, boolean>()): Map
  *
  * +1 on 2026-12-03 (calendar file import, 917 → 918 and 87 → 88): the `calendarFileImports` root
  * map, one `makeMap` op. The scripted writes themselves are unchanged.
+ *
+ * +1 on 2026-12-11 (stale-file protection R5.23, 918 → 919 and 88 → 89): the `revocations` root
+ * map, one `makeMap` op. The scripted writes themselves are unchanged.
+ *
+ * +1 on 2026-12-11 (stale-file protection R4.17, 919 → 920 and 89 → 90): the `healLedger` root
+ * map, one `makeMap` op. The scripted writes themselves are unchanged.
  */
-const OFF_NUM_OPS = 918;
-const OFF_SET_SETTINGS_NUM_OPS = 88;
+const OFF_NUM_OPS = 920;
+const OFF_SET_SETTINGS_NUM_OPS = 90;
 
 describe('scalar writer OFF: the shipped write path, unchanged (#124 acceptance 2)', () => {
   it('the scripted sequence lands on the recorded op count, with no ImmutableString anywhere', () => {

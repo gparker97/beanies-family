@@ -38,10 +38,9 @@ vi.mock('@/composables/useDiscardUnsavedWork', () => ({
   confirmDiscardUnsavedWork: h.discardConfirm,
 }));
 vi.mock('@/services/sync/syncService', () => ({
-  docPushedAgainst: vi.fn(),
-  getRemoteBaselineHeadsFp: vi.fn(),
   isRemoteBlocked: vi.fn(() => null),
 }));
+vi.mock('@/services/sync/staleFileRepair');
 
 import FamilyPickerView from '@/components/login/FamilyPickerView.vue';
 

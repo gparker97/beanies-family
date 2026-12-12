@@ -31,6 +31,7 @@ import {
   DriveFileNotFoundError,
   DriveTimeoutError,
   requestTimeoutMs,
+  isDrivePropertyLimit,
 } from '../driveService';
 import { classifyTransientFailure } from '@/utils/transientFailure';
 
@@ -416,6 +417,58 @@ describe('driveService', () => {
       const perms = await listFilePermissions(mockToken, 'folder-1');
       expect(perms).toEqual([]);
     });
+  });
+
+  describe('updateFile with app properties (the stale-file stamp, R2.10)', () => {
+    const stamp = { 'bfs.l': '1|none', 'bfs.h0': 'a'.repeat(64), 'bfs.h1': null };
+
+    it('is one multipart PATCH: the properties (nulls kept, to delete) and the same content', async () => {
+      globalThis.fetch = mockFetch({ version: '7', md5Checksum: 'abc', headRevisionId: 'rev-7' });
+      const ack = await updateFile(mockToken, 'file-1', 'POD', undefined, stamp);
+      expect(ack).toEqual({ version: '7', md5Checksum: 'abc', headRevisionId: 'rev-7' });
+      const [url, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0]! as [
+        string,
+        RequestInit,
+      ];
+      expect(url).toContain('uploadType=multipart');
+      expect(url).toContain('fields=version,headRevisionId,md5Checksum');
+      expect(init.method).toBe('PATCH');
+      expect((init.headers as Record<string, string>)['Content-Type']).toMatch(
+        /^multipart\/related; boundary=/
+      );
+      const body = await (init.body as Blob).text();
+      expect(body).toContain(JSON.stringify({ appProperties: stamp }));
+      expect(body).toContain('Content-Type: application/octet-stream\r\n\r\nPOD\r\n');
+    });
+
+    it('without properties it is the plain media upload, byte for byte', async () => {
+      globalThis.fetch = mockFetch({ version: '7' });
+      await updateFile(mockToken, 'file-1', 'POD');
+      const [url, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0]! as [
+        string,
+        RequestInit,
+      ];
+      expect(url).toContain('uploadType=media');
+      expect(init.body).toBe('POD');
+    });
+
+    it.each(['propertyLengthLimitExceeded', 'propertyCountLimitExceeded'])(
+      'a 403 %s is a property refusal, never a missing file',
+      async (reason) => {
+        globalThis.fetch = vi
+          .fn()
+          .mockResolvedValue(
+            new Response(
+              JSON.stringify({ error: { code: 403, message: 'limit', errors: [{ reason }] } }),
+              { status: 403, headers: { 'Content-Type': 'application/json' } }
+            )
+          );
+        const err = await updateFile(mockToken, 'file-1', 'POD', undefined, stamp).catch((e) => e);
+        expect(err).toBeInstanceOf(DriveApiError);
+        expect(err).not.toBeInstanceOf(DriveFileNotFoundError);
+        expect(isDrivePropertyLimit(err)).toBe(true);
+      }
+    );
   });
 
   describe('updateFile', () => {

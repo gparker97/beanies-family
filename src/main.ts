@@ -15,6 +15,7 @@ import { isChunkLoadError, startChunkRecovery } from './utils/hardReload';
 import { isIdbTransientError } from './utils/idbTransient';
 import { isBenignBrowserError } from './utils/benignBrowserError';
 import { bootstrapDocClient } from './services/automerge/worker/bootstrap';
+import { installRepairNotice } from './services/sync/repairNotice';
 import { applyOrientationPolicy } from './composables/useWallOrientation';
 import './style.css';
 
@@ -44,6 +45,8 @@ if (getPlatform() === 'android') void readInstallReferrerOnce();
 // data layer (docClient lazily spawns the worker on first use, or runs inline
 // when the docWorker flag is off / the worker can't spawn).
 bootstrapDocClient();
+// Stale-file protection: the calm toast after a repair (ADR-052).
+installRepairNotice();
 
 // ⚠️ BEFORE `app.mount()` AND BEFORE THE ROUTER RUNS. An approval link targets `/welcome`,
 // and the person scanning it is signed in — so `router.beforeEach` redirects them to the

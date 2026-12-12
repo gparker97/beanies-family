@@ -173,6 +173,7 @@ vi.mock('@/services/google/googleAuth', () => ({
   requestAccessToken: vi.fn(async () => 'mock-token'),
   onTokenPermanentlyExpired: vi.fn(() => () => {}),
   onTokenAcquired: vi.fn(() => () => {}),
+  onAppUpdateRequired: vi.fn(() => () => {}),
   fetchGoogleUserEmail: vi.fn(async () => null),
   isSilentRefreshPending: vi.fn(() => false),
   isTokenValid: vi.fn(() => false),

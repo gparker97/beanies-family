@@ -28,8 +28,10 @@ import { PodLineageError, type LineageVerdict } from '@/services/sync/podLineage
 import type { PodLineage } from '@/types/models';
 import type { ReconcileNote } from './reconcile';
 import type { RemoteBaselineRow } from '@/services/sync/remoteBaseline';
+import type { DocumentRevocations } from '@/services/sync/envelopeMerge';
 // Type-only: erased on main, so the main bundle never pulls `counterFields`' Automerge import.
 import type { CounterStats, CounterCollection } from './counterFields';
+import type { DriveMeta, FloorCheckOutcome, FloorSubRecordKey, SubRecordWrite } from './driveFloor';
 
 /** Automerge heads — the change-frontier hashes. Opaque to the main thread. */
 export type Heads = string[];
@@ -200,7 +202,152 @@ export interface MergeOutcome {
    * reaches `FENCE_GIVE_UP_MERGES`, the point where the next open gives the fence up.
    */
   fenceMerges?: number;
+  /**
+   * The document's revocation mirror after this operation (stale-file protection R5.23; read by
+   * `worker/revocationsMirror.documentRevocations`). The `docClient` facade hands it to
+   * `services/sync/documentRevocations.ts`, and the envelope adoption that follows the merge
+   * unions it into `revokedKeys`. Present on every action the worker returns; optional for the
+   * looser views and test doubles, where its absence means "the envelope's tombstones alone".
+   */
+  revocations?: DocumentRevocations;
+  /**
+   * What the heal of displaced maps did on this operation (stale-file protection R4.16 to
+   * R4.19, `worker/healDisplaced.ts`): the merge-time heal on `merged`, the install history
+   * scan on `adopted`. Absent when the heal found nothing to report.
+   */
+  heal?: HealReport;
+  /**
+   * The Drive floor check on this merge (stale-file protection R2.10, `worker/driveFloor.ts`):
+   * was the remote behind what Drive is known to have held, does the merged document now hold
+   * that target, and what happened to the floor. Absent on `kept-local` (the remote was not
+   * merged), when no family database is open for this family, and from an older worker.
+   */
+  staleFile?: StaleFileCheck;
 }
+
+/**
+ * What the merge terminus found about Drive's file against the floor and the stamp (R2.10).
+ * Declared once, beside the check that builds it (`driveFloor.ts`).
+ */
+export type StaleFileCheck = FloorCheckOutcome;
+
+/**
+ * The Drive metadata read BEFORE the content read this envelope came from (R2.10's ordering
+ * rule): the stamp it carried and the content id then. Attached to a merge request by the
+ * `docClient` facade; never threaded through callers.
+ */
+export type MergeDriveMeta = DriveMeta;
+
+/** A confirmed Drive write, for the write terminus's floor raise (R2.9). */
+export interface ConfirmedWrite {
+  familyId: string;
+  /** The heads the uploaded document was exported at. */
+  heads: Heads;
+  /** Its lineage (`driveFloor.lineageKeyOf`). */
+  lineage: string;
+  /** The write ack's content id, when the provider returned one. */
+  contentId: string | null;
+}
+
+/** What the write-terminus raise did (logged by the coordinator). */
+export interface ConfirmedWriteResult {
+  outcome: 'raised' | 'reset' | 'unchanged' | 'refused';
+  /** Why nothing was raised: the document lacks the heads, no heads, another family is open
+   *  (or none), or the row write failed. */
+  reason?: 'heads-not-held' | 'no-heads' | 'no-family' | 'write-failed';
+  errorCode?: string;
+}
+
+/**
+ * One read (and optional compare-and-set write) of a floor-row sub-record: the coordinator's
+ * repair record or the pin throttle (Structure rule 4). The content is owned by
+ * `services/sync/restorePoints.ts`; the worker only stores it, in the one floor-row
+ * transaction, so two tabs cannot both claim one restore.
+ */
+export interface FloorRecordRequest {
+  familyId: string;
+  key: FloorSubRecordKey;
+  write?: SubRecordWrite;
+}
+
+export type FloorRecordResult =
+  /** `value`: the sub-record after the call; `written`: this call's write landed. */
+  | { ok: true; value: unknown; written: boolean }
+  /** Another family's database is open (or none), or the row read/write failed. */
+  | { ok: false; reason: 'no-family' | 'io-failed'; errorCode?: string };
+
+/**
+ * The floor and the live document, for `driveHoldsDevice()` (R2.11). `facts` is null when no
+ * floor is recorded. `state` says why there is nothing to compare: no live document of this
+ * family in the worker, or a floor read that failed (both answer "unknown", which keeps).
+ */
+export interface DriveFloorSnapshot {
+  state: 'ok' | 'no-document' | 'unreadable';
+  /** The live document's family (null when none is installed). */
+  familyId: string | null;
+  facts: { lineage: string; heads: string[]; marker: string | null } | null;
+  localHeads: Heads;
+  localLineage: string | null;
+  errorCode?: string;
+}
+
+/**
+ * One displaced map the heal repaired or examined (`map` is the key name, `settings`, `loan`,
+ * `aiApiKeys`, never an id). `keysConflicted` counts keys both sides changed: the winner kept.
+ */
+export interface HealApplied {
+  map: string;
+  keysRestored: number;
+  keysConflicted: number;
+}
+
+/** A whole-array or whole-entity replacement found by the detector: reported, never healed. */
+export interface HealSkipped {
+  /** The array's field name (`todos.assigneeIds`) or the entity's collection; never an id. */
+  map: string;
+  reason: 'array' | 'entity';
+}
+
+/** A displaced map whose heal threw. Not ledgered, so the pending scan retries it. */
+export interface HealFailed {
+  map: string;
+  errorCode: string;
+  /** The displacement's ledger id: main dedupes the report on it (once per session). Never logged. */
+  displacementId: string;
+}
+
+/**
+ * The heal's report (stale-file protection R4). `wrote` is what the repair toast (WP6) keys on:
+ * at least one value was restored, and `eventId` (the first such displacement's ledger id) is
+ * the same on every device that heals it, so one toast per event. `ledgerFailed` counts heals
+ * whose ledger entry could not be written (the heal itself stands; a repeat is harmless).
+ */
+export interface HealReport {
+  wrote: boolean;
+  eventId?: string;
+  applied: HealApplied[];
+  skipped: HealSkipped[];
+  failed: HealFailed[];
+  ledgerFailed: number;
+  /** A retry was due but its pending record could not be written or cleared (`healPending.ts`). */
+  retryUnrecorded?: true;
+  /** Present when a history scan ran (install or pending retry). */
+  scan?: {
+    changes: number;
+    decoded: number;
+    durationMs: number;
+    /** Stopped at its time bound; the decode step resumes on the next open. */
+    aborted: boolean;
+    /** The retry cap was reached: the scan is no longer attempted for this cache. */
+    gaveUp?: boolean;
+  };
+}
+
+/**
+ * The named op that writes the document's revocation mirror (`worker/revocationsMirror.ts`).
+ * Here so main can name it without importing the worker module, which imports Automerge.
+ */
+export const RECORD_REVOCATIONS_OP = 'recordRevocations';
 
 /**
  * Sessions that merged a remote and STILL missed the deps before the next open gives the
@@ -370,6 +517,12 @@ export interface InitAndLoadResult {
    * A skipped push still installed the document: `docClient` marks it authoritative as usual.
    */
   projected?: boolean;
+  /**
+   * The heal's report (stale-file protection R4): the merge-time heal of the live-document merge,
+   * or the pending history scan an earlier failed heal or aborted scan left for this open.
+   * Absent when nothing was found.
+   */
+  heal?: HealReport;
 }
 
 /** Why `loadProjectionSnapshot` painted nothing (main logs it as `snap=miss-<reason>`). */

@@ -99,6 +99,7 @@ export const SLACK_ESCALATE_SURFACES = new Set([
   'setupProgress.firstSync', // the first save of a new pod failed
   'setupProgress.unexpected', // setup progress hit an unexpected failure
   'signin-heal', // credential rotation (sign-in heal) rollback failed: possible lockout
+  'stale-file', // a restore or heal fell short, or a discard was confirmed while Drive is behind (detections and completed repairs never page)
   'statement-import', // statement import failed to save
   'storage-migration-failed', // storage migration failed: the pod may be split across homes
   'sync-envelope', // envelope write failed: other devices may lose access
@@ -204,6 +205,7 @@ export function lateSeconds(rawTimestamp, sentAtMs) {
  * (`rebind-failed`); both are checked.
  */
 export const POD_ACCESS_DEGRADED_CODES = new Set([
+  'APP_TOO_OLD',
   'CONSENT_EXPIRED',
   'FILE_NEWER_VERSION',
   'FILE_NOT_FOUND',
@@ -222,6 +224,47 @@ function isDegradedPodAccess(e) {
 }
 
 /**
+ * The OAuth proxy's refusal code for a build below its app version floor (stale-file
+ * protection, plan 2026-12-11 R1.7; `APP_UPDATE_REQUIRED_ERROR` in `lambda/oauth/index.mjs`).
+ */
+export const APP_UPDATE_REQUIRED_CODE = 'app_update_required';
+
+/**
+ * The phrase in the proxy's refusal text (`APP_UPDATE_REQUIRED_PHRASE` in `lambda/oauth/index.mjs`,
+ * pinned equal by src/utils/__tests__/oauthVersionFloorDrift.test.ts). Builds before 2026-09-23
+ * drop the `error` code whenever a description is present, so their reports carry only the
+ * description; this phrase sits inside the part that survives their 120-character truncation.
+ */
+export const APP_UPDATE_REFUSAL_PHRASE = 'too old to save';
+
+/**
+ * A build older than the stale-file fix reports the proxy's refusal as `critical` (for example on
+ * `app.redirectAuthCompletion`, whose registry files an unknown exchange failure as a blocked
+ * journey, or `offline-queue-flush` after refused refreshes). It is a person on an outdated copy,
+ * told by the server to update: not a page. The event still reaches CloudWatch. Matched on the
+ * code (builds from 2026-09-23 put it first in the message) or the phrase (older builds), on any
+ * surface, because the refusal means the same thing wherever it lands.
+ *
+ * Known limit: builds before 2026-10-15 post critical errors to Slack straight from the browser,
+ * so this predicate never sees them.
+ *
+ * SUNSET: remove 90 days after the proxy floor is enforced with no such events (a build from the
+ * fix onward downgrades the refusal itself, through its registries).
+ */
+function isAppUpdateRefusal(e) {
+  // The sanitized fields a report can carry the refusal text in (spike S2): the message (the
+  // redirect exchange), the error fields, and the per-attempt refresh errors (an array of
+  // objects, so it is searched as JSON).
+  const attempts =
+    e.silent_refresh_attempts == null ? undefined : JSON.stringify(e.silent_refresh_attempts);
+  return [e.message, e.error_code, e.detail, e.stack, attempts].some((value) => {
+    if (typeof value !== 'string') return false;
+    const lower = value.toLowerCase();
+    return lower.includes(APP_UPDATE_REQUIRED_CODE) || lower.includes(APP_UPDATE_REFUSAL_PHRASE);
+  });
+}
+
+/**
  * Whether one sanitized event pages Slack: null (not a pageable event), `late`, `duplicate`, or
  * `page` with its dedup key. Pure apart from reading the dedup map.
  */
@@ -230,6 +273,7 @@ export function pageDecision(sanitized, late, now, batchKeys) {
     return null;
   }
   if (isDegradedPodAccess(sanitized)) return null;
+  if (isAppUpdateRefusal(sanitized)) return null;
   if (late !== null) return { kind: 'late' };
   const key = pageKey(sanitized);
   if (batchKeys.has(key) || isDuplicatePage(key, now)) return { kind: 'duplicate' };
@@ -451,6 +495,13 @@ export const ALLOWED_CONTEXT_KEYS = new Set([
   'flight_state',
   'flight_match',
   'flight_fields',
+  // Stale-file protection R4 (surface 'stale-file', `heal_applied`): keys a heal wrote back and
+  // keys it left to the winner. Bounded integers. Mirror of src/utils/diagnosticContext.ts.
+  'keys_restored',
+  'keys_conflicted',
+  // Stale-file protection R3 (surface 'stale-file', the restore outcomes): revisions a restore
+  // downloaded but could not use. A bounded integer. Mirror of src/utils/diagnosticContext.ts.
+  'revisions_skipped',
 ]);
 
 function getHeaders(event) {

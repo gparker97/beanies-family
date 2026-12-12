@@ -39,6 +39,8 @@ import {
   isTokenExpiredError,
 } from '@/utils/podAccess';
 import { classifyTransientFailure, type TransientFailure } from '@/utils/transientFailure';
+// A leaf module (no imports), so the leaf-only rule above still holds.
+import { isAppUpdateRequired } from '@/services/google/refreshFailure';
 import { GOOGLE_API_DISABLED_REASON, GOOGLE_DOMAIN_POLICY_REASON } from '@/utils/googleApiError';
 import { resolveErrorView, type StructuredErrorEntry } from '@/utils/structuredError';
 import type { UIStringKey } from '@/services/translation/uiStrings';
@@ -59,6 +61,9 @@ export type CreateDriveErrorCode =
   | 'name-collision'
   | 'collision-check-unavailable'
   | 'unsupported-browser'
+  // THIS BUILD is too old: the OAuth proxy refused it a Drive token (HTTP 426
+  // `app_update_required`, stale-file protection R1). Only an update fixes it.
+  | 'app-update-required'
   | 'unknown';
 
 /**
@@ -66,8 +71,9 @@ export type CreateDriveErrorCode =
  * - `chooseAccount`: run it with Google's account chooser forced ("use a different account").
  * - `useLocal`: keep the family file on this device instead (only where local files work).
  * - `getApp`: the beanies app, which supports local files, where this browser does not.
+ * - `updateApp`: update this build (`runAppUpdateAction`: reload on web, the store on native).
  */
-export type CreateDriveRecovery = 'retry' | 'chooseAccount' | 'useLocal' | 'getApp';
+export type CreateDriveRecovery = 'retry' | 'chooseAccount' | 'useLocal' | 'getApp' | 'updateApp';
 
 export interface CreateDriveErrorEntry extends StructuredErrorEntry {
   recoveries: readonly CreateDriveRecovery[];
@@ -184,6 +190,16 @@ export const CREATE_DRIVE_ERRORS = {
     severity: 'warning',
     impact: 'degraded',
   },
+  // The `podAccess` `APP_TOO_OLD` shape: one button, the update. No `retry` and no
+  // `chooseAccount`: the proxy refuses this build whatever is asked and whoever asks. Degraded,
+  // so neither the create surfaces nor `app.redirectAuthCompletion` page for a refusal that is
+  // the server working as designed (`severityFor` does the downgrade; no branch at the callers).
+  'app-update-required': {
+    messageKey: 'createPod.driveError.appTooOld',
+    recoveries: ['updateApp'],
+    severity: 'warning',
+    impact: 'degraded',
+  },
   unknown: {
     messageKey: 'createPod.driveError.unknown',
     recoveries: ['retry', 'useLocal', 'getApp'],
@@ -228,6 +244,9 @@ function reasonOf(e: unknown): unknown {
  * `name` / `status` / `reason` / message; only the `@/types/sync` classes are matched by identity.
  * The order IS the logic:
  *  - typed errors first (a regex must never outrank a definite classification);
+ *  - the proxy refusing THIS BUILD next, above every status and message rule: the refusal's
+ *    message also reads `HTTP 426`, and the getters throw it as a `TokenExpiredError`, so lower
+ *    rules would file it as `unknown` (and page) or `auth-expired` (a retry that cannot work);
  *  - named deadlines next;
  *  - Google's explicit policy codes are `app-blocked`; a DESCRIBED `access_denied` is
  *    `access-denied` (neither the person's own Cancel nor a proven block: the #128 fixture is a
@@ -245,6 +264,7 @@ export function classifyCreateDriveFailure(e: unknown): CreateDriveErrorCode {
   if (e instanceof DriveConsentDeniedError) return 'consent-denied';
   if (e instanceof FileNameCollisionError) return 'name-collision';
   if (e instanceof CollisionCheckUnavailableError) return 'collision-check-unavailable';
+  if (isAppUpdateRequired(e)) return 'app-update-required';
   if (nameOf(e) === DRIVE_CONNECT_TIMEOUT_NAME) return 'timeout';
   if (nameOf(e) === POPUP_AUTH_TIMEOUT_NAME) return 'timeout';
   if (isOAuthPolicyBlock(e)) return 'app-blocked';

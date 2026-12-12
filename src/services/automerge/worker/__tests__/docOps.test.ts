@@ -1441,6 +1441,31 @@ describe('docOps — merge-safe writes (#117)', () => {
     expect(read(doc, 'notificationReads', 'm1')).toEqual({ updatedAt: '2026-10-01' });
   });
 
+  it("onMissing:'create' over a record a merge deleted writes it whole, not the changed keys", () => {
+    // The card write (`responsibilityRepository` setState) sends the projection's record as its
+    // base; a merge deleted the card before the write reached the worker. The old whole-record
+    // `set` resurrected the card complete, so the create arm must too: never a fragment.
+    const card = {
+      id: 'c1',
+      status: 'dealt',
+      holderIds: ['m1'],
+      parts: [{ key: 'main', holderId: 'm1' }],
+      updatedAt: '2026-10-01',
+    };
+    const withCard = applyMutation(seeded(), setOp('responsibilityCards', card)).doc;
+    const deleted = applyMutation(withCard, {
+      op: 'delete',
+      collection: 'responsibilityCards',
+      id: 'c1',
+    }).doc;
+    const next = { ...card, status: 'kept', updatedAt: '2026-10-02' };
+    const { doc } = applyMutation(
+      deleted,
+      patchOp('responsibilityCards', 'c1', next, card, { onMissing: 'create' })
+    );
+    expect(read(doc, 'responsibilityCards', 'c1')).toEqual(next);
+  });
+
   it('a non-object entity is a programming error and throws', () => {
     const doc = Automerge.change(seeded(), (d) => {
       (d.todos as unknown as AnyRec).bad = 'not an entity';

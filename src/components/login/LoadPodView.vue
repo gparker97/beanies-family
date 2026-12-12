@@ -381,7 +381,8 @@ async function tryAutoDecrypt(): Promise<boolean> {
       const { base64ToBuffer } = await import('@/utils/encoding');
       const raw = new Uint8Array(base64ToBuffer(cachedKey));
       const fk = await importFamilyKey(raw);
-      const result = await syncStore.decryptPendingFileWithKey(fk);
+      // A key this device holds: member removal governs it, not a tombstone.
+      const result = await syncStore.decryptPendingFileWithKey(fk, { kind: 'device' });
       if (result.success) return true;
       if (result.payloadError) {
         // ⚠️ ONE question decides everything here: could the KEY be wrong?
@@ -925,8 +926,19 @@ async function handleKitRedeem() {
     // The decrypt tail lives in the store now, so it emits on every branch including the
     // one this handler used to return from silently. The view keeps the reason → copy
     // mapping, because that is a view concern.
-    const opened = await syncStore.openPodWithFamilyKey(result.familyKey);
+    const opened = await syncStore.openPodWithFamilyKey(result.familyKey, {
+      kind: 'wrap',
+      field: 'recoveryKeys',
+      key: result.kitId,
+    });
     if (!opened.ok) {
+      // The family's document revokes this kit, though the file's envelope still held it
+      // (R5.23): nothing was opened, and a wrong-code message would send them round again.
+      if (opened.reason === 'revoked') {
+        formError.value = t('password.credentialRevoked');
+        emitKitRedeemed({ outcome: 'decrypt-failed', errorCode: opened.reason });
+        return;
+      }
       // 'wrong recovery code' would be a lie when the kit unwrapped fine and it was the
       // pod that would not fit in memory.
       if (opened.payloadError) {

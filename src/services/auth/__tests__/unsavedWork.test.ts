@@ -5,8 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  pushed: 'clean' as 'clean' | 'dirty',
-  pushedThrows: false,
+  held: { holds: true, reason: 'drive_holds' } as { holds: boolean; reason: string },
   blocked: null as { blockCode: string } | null,
   photos: 0,
   photosThrow: false,
@@ -14,12 +13,11 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('@/services/sync/syncService', () => ({
-  docPushedAgainst: vi.fn(async () => {
-    if (h.pushedThrows) throw new Error('worker gone');
-    return h.pushed;
-  }),
-  getRemoteBaselineHeadsFp: vi.fn(() => 'fp'),
   isRemoteBlocked: vi.fn(() => h.blocked),
+}));
+// R2.11: the live family is measured by `driveHoldsDevice()`, which never throws (unknown keeps).
+vi.mock('@/services/sync/staleFileRepair', () => ({
+  driveHoldsDevice: vi.fn(async () => h.held),
 }));
 vi.mock('@/services/indexeddb/database', () => ({
   countQueuedPhotoUploads: vi.fn(async () => {
@@ -41,8 +39,7 @@ import {
 
 beforeEach(() => {
   Object.assign(h, {
-    pushed: 'clean',
-    pushedThrows: false,
+    held: { holds: true, reason: 'drive_holds' },
     blocked: null,
     photos: 0,
     photosThrow: false,
@@ -58,7 +55,7 @@ describe('measureLiveFamily', () => {
   });
 
   it('names each thing at risk: unpushed changes, queued photos, an unreadable file', async () => {
-    h.pushed = 'dirty';
+    h.held = { holds: false, reason: 'local_ahead' };
     h.photos = 3;
     h.blocked = { blockCode: 'payload' };
     const r = await measureLiveFamily('fam-1');
@@ -69,16 +66,29 @@ describe('measureLiveFamily', () => {
       unknown: false,
       // A measurement never runs a save; the store that ran one stamps the cause.
       saveFailure: null,
+      keepReason: 'local_ahead',
     });
     expect(hasUnsavedWork(r)).toBe(true);
   });
 
   it('a probe that fails reads as at risk, never as clean', async () => {
-    h.pushedThrows = true;
-    expect(hasUnsavedWork(await measureLiveFamily('fam-1'))).toBe(true);
-    h.pushedThrows = false;
+    h.held = { holds: false, reason: 'floor_unreadable' };
+    expect(await measureLiveFamily('fam-1')).toMatchObject({
+      unsavedFamilies: 1,
+      keepReason: 'floor_unreadable',
+    });
+    h.held = { holds: true, reason: 'drive_holds' };
     h.photosThrow = true;
     expect((await measureLiveFamily('fam-1')).unknown).toBe(true);
+  });
+
+  it('3: Drive holding less than this device keeps the copy, with the reason (R2.11)', async () => {
+    for (const reason of ['drive_behind', 'drive_changed', 'unreachable', 'not_recorded']) {
+      h.held = { holds: false, reason };
+      const r = await measureLiveFamily('fam-1');
+      expect(hasUnsavedWork(r)).toBe(true);
+      expect(r.keepReason).toBe(reason);
+    }
   });
 });
 

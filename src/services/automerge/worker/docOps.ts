@@ -34,6 +34,7 @@ import type { PayloadLoadStep } from '@/types/sync';
 import { isAllocationFailure } from '@/utils/isAllocationFailure';
 import { docInitOpts } from './docActor';
 import { MIGRATION_CHANGES } from './migrationChanges';
+import { SET_SETTINGS_KEPT_KEYS, captureForHeal, healAfterMerge } from './healDisplaced';
 import { rebaseBlockingTransactionConflict } from './transactionFields';
 import {
   adjustField,
@@ -64,7 +65,7 @@ import {
   findLoanDetails,
   type LoanDetails,
 } from '@/utils/loanPayment';
-import type { Asset, Account, Goal, GoalManualContribution, Settings } from '@/types/models';
+import type { Asset, Account, Goal, GoalManualContribution } from '@/types/models';
 import type { BeanpodFileV4 } from '@/types/syncFileV4';
 import type {
   MutationOp,
@@ -77,6 +78,7 @@ import type {
   RebaseBaselineMode,
   CommittedBaselineState,
   SourceBaselineState,
+  HealReport,
 } from './protocol';
 import {
   reconcileInto,
@@ -389,8 +391,16 @@ export function unframeChanges(buf: Uint8Array): Uint8Array[] {
  * remote (i.e. local carried unsynced changes remote lacks) → must be re-uploaded.
  * Computed on the MERGED doc vs remote (a pre-merge heads compare would falsely
  * flag a clean local and re-introduce the save ping-pong). See ADR-032.
+ *
+ * The heal of displaced maps runs inside (stale-file protection R4.16, `healDisplaced.ts`):
+ * capture before the merge, heal after `migrateDoc` (the ledger root is a migration change),
+ * then `dirty` and the heads on the post-heal document, so a heal that wrote is republished.
+ * `heal` is its report, absent when it found nothing.
  */
-export function mergeDocs(local: Doc, remote: Doc): { doc: Doc; dirty: boolean; heads: Heads } {
+export function mergeDocs(
+  local: Doc,
+  remote: Doc
+): { doc: Doc; dirty: boolean; heads: Heads; heal?: HealReport } {
   // Merge into `local` in place (NOT a defensive clone): `Automerge.merge(a, b)`
   // applies b's changes onto a's handle and only READS b, so `dirty` — computed
   // as `getChanges(remote, merged)` — is byte-identical to the old clone-based
@@ -400,9 +410,17 @@ export function mergeDocs(local: Doc, remote: Doc): { doc: Doc; dirty: boolean; 
   // `currentDoc = merged` and drops the stale `local` reference; and it keeps ONE
   // stable actorId per device (the old `clone` did `fork()` → a fresh random actor
   // every poll-merge → actor-list bloat). See docs/plans/2026-07-06-worker-ios-large-doc-load.md.
-  const merged = migrateDoc(Automerge.merge(local, remote));
-  const dirty = Automerge.getChanges(remote, merged).length > 0;
-  return { doc: merged, dirty, heads: getHeads(merged) };
+  // `capture` before `merge`, which mutates `local`. Only the returned `healed.doc` is used
+  // after: the `migrateDoc` handle shares its backend and is dropped like `local`.
+  const capture = captureForHeal(local);
+  const healed = healAfterMerge(migrateDoc(Automerge.merge(local, remote)), capture);
+  const dirty = Automerge.getChanges(remote, healed.doc).length > 0;
+  return {
+    doc: healed.doc,
+    dirty,
+    heads: getHeads(healed.doc),
+    ...(healed.report ? { heal: healed.report } : {}),
+  };
 }
 
 /**
@@ -1027,33 +1045,8 @@ const reverseLoanPaymentOp: NamedOpHandler = (draft, args, { writerId }) => {
   };
 };
 
-/**
- * Settings keys the APP writes as a record of something that happened (a paid claim, a one-time
- * migration, a kit or consent confirmation, a dismissal), never as a preference that a caller of
- * `setSettings` means to set. None has a default, and losing one has a consequence the family
- * cannot undo from Settings (the plan token needs an ops reclaim; a lost back-fill stamp lets a
- * device re-run the #55 migration over a later deliberate "None").
- *
- * A whole-object `setSettings` whose object LACKS one of these keeps the stored value. Clearing
- * one is `patchSettings` with `deleteKeys`, never an omission. Add a key here when a new
- * machine-written settings field ships.
- *
- * S1 (2026-12-11): a paying family's `planToken` vanished after a device on a July build wrote
- * the whole settings object from a view that did not contain the token. That write was authored
- * on the old device and merged here as an Automerge change, so this guard cannot undo it; it
- * keeps a current build's own whole-object write from doing the same.
- */
-export const SET_SETTINGS_KEPT_KEYS = [
-  'planToken',
-  'activityReminderBackfilledAt',
-  'recoveryKitConfirmedAt',
-  'recoveryKitConfirmedVia',
-  'aiStatementConsentAcknowledgedAt',
-  'aiIngredientsConsentAcknowledgedAt',
-  'feedbackLastPromptedAt',
-  'dismissedHintKeys',
-  'recentStartTimes',
-] as const satisfies readonly (keyof Settings)[];
+/** Defined beside the heal, its second reader (`healDisplaced.ts`); re-exported for callers. */
+export { SET_SETTINGS_KEPT_KEYS };
 
 /**
  * Replace the settings singleton (`doc.settings` is `Settings | null`, not a collection map, so
@@ -1064,8 +1057,10 @@ export const SET_SETTINGS_KEPT_KEYS = [
  * of the singleton and is written as given.
  *
  * ⚠️ Still a whole-map assignment: a field a peer writes CONCURRENTLY into the old map is
- * orphaned by the merge whatever this op keeps. Production writes go through `patchSettings`;
- * the only caller left is `seedDocument` (demo and E2E seeding).
+ * orphaned by the merge whatever this op keeps (a current device's merge then heals it,
+ * `healDisplaced.ts`). Production writes go through `patchSettings`; the only caller left is
+ * `seedDocument` (demo and E2E seeding), which is why `noReplaceLaw.test.ts` allowlists this op
+ * as seed-only (stale-file protection R4.20).
  */
 const setSettingsOp: NamedOpHandler = (draft, args) => {
   const d = draft as unknown as AnyRecord;
@@ -1191,6 +1186,7 @@ function mutateDraft(draft: FamilyDocument, op: MutationOp, sink: MutationSink):
       const col = draft[op.collection] as Record<string, AnyRecord>;
       const ctx: ReconcileContext = { writes: 0, notes: [] };
       let entity = col[op.id];
+      let based = op;
       if (!entity) {
         switch (op.onMissing ?? 'throw') {
           case 'skip':
@@ -1199,6 +1195,11 @@ function mutateDraft(draft: FamilyDocument, op: MutationOp, sink: MutationSink):
             col[op.id] = {};
             entity = col[op.id]; // re-read: the assigned `{}` is detached; the doc holds the proxy
             ctx.writes++;
+            // A created record holds nothing its base describes: the caller's base, read from a
+            // record a merge deleted meanwhile, would skip every key equal to it and leave a
+            // fragment (no `id`, no `status`). An empty base writes every key, the whole record,
+            // as the whole-record `set` this replaced did (an edit after a delete resurrects).
+            if (op.base) based = { ...op, base: {} };
             break;
           default:
             throw new Error(`patch: ${op.collection}/${op.id} not found`);
@@ -1216,9 +1217,9 @@ function mutateDraft(draft: FamilyDocument, op: MutationOp, sink: MutationSink):
       // Counter fields to raw (stored) space first, so the reconciler compares raw to raw and
       // never meets a Counter. A base-less patch is raw by contract (the rebase composer).
       const { patch, base } =
-        op.base && isCounterCollection(op.collection)
-          ? unfoldPatch(op.collection, op.id, op.patch, op.base, foldIndex(draft), entity)
-          : op;
+        based.base && isCounterCollection(op.collection)
+          ? unfoldPatch(op.collection, op.id, op.patch, based.base, foldIndex(draft), entity)
+          : based;
       reconcileFields(entity, patch, base, op.deleteKeys ?? [], ctx, op.collection);
       // Only on a write: an all-unchanged patch must leave the heads untouched so `mutate`
       // reports `changed: false` (no persist, no Drive save).
@@ -2104,6 +2105,11 @@ const MAX_MERGE_DEPTH = 2;
  * document model is pure JSON, so this is exact. */
 function same(x: unknown, y: unknown): boolean {
   return canonicalEqual(x, y);
+}
+
+/** Test-only: the registered named ops' names (the no-replace law runs every one, R4.20). */
+export function __namedOpNamesForTesting(): string[] {
+  return [...namedRegistry.keys()].sort();
 }
 
 /** Test-only: clear plugin ops but keep the core domain ops registered. */

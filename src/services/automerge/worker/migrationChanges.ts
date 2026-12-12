@@ -94,5 +94,9 @@ export const MIGRATION_CHANGES: Record<MigratedRootKey, string> = {
   // Appended 2026-12-03 with @automerge/automerge 3.5.0.
   calendarFileImports:
     'hW9KgxfXOtoBNgAIRtlM2OUEHZ8BAQAAAAUVFTQBQgJWAnACfxNjYWxlbmRhckZpbGVJbXBvcnRzAX8AfwB/AA==',
+  // Appended 2026-12-11 with @automerge/automerge 3.5.0.
+  revocations: 'hW9Kg+nGeA0BLgAIfYUvMBULP48BAQAAAAUVDTQBQgJWAnACfwtyZXZvY2F0aW9ucwF/AH8AfwA=',
+  // Appended 2026-12-11 with @automerge/automerge 3.5.0.
+  healLedger: 'hW9Kg5RsQ/ABLQAIp99VFlaHDDMBAQAAAAUVDDQBQgJWAnACfwpoZWFsTGVkZ2VyAX8AfwB/AA==',
   // generateMigrationChanges.mjs appends new entries above this line.
 };

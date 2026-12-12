@@ -19,7 +19,8 @@ Called by the SPA after Google's OAuth redirect returns an authorization code.
   "code": "<authorization code from Google>",
   "code_verifier": "<PKCE verifier the SPA generated — OPTIONAL>",
   "redirect_uri": "<must match the SPA's /oauth/callback URL>",
-  "client_id": "<the SPA's VITE_GOOGLE_CLIENT_ID>"
+  "client_id": "<the SPA's VITE_GOOGLE_CLIENT_ID>",
+  "app_version": "<the SPA's APP_VERSION, e.g. 1.9 (OPTIONAL, see App version floor)>"
 }
 ```
 
@@ -74,7 +75,8 @@ Called by the SPA when an access token has expired and a stored refresh token is
 ```json
 {
   "refresh_token": "<long-lived refresh token from a prior /token call>",
-  "client_id": "<the SPA's VITE_GOOGLE_CLIENT_ID>"
+  "client_id": "<the SPA's VITE_GOOGLE_CLIENT_ID>",
+  "app_version": "<the SPA's APP_VERSION (OPTIONAL, see App version floor)>"
 }
 ```
 
@@ -144,6 +146,27 @@ Path is `/oauth/{provider}/{action}`. The proxy MUST validate:
 
 Anything else → 400.
 
+### App version floor (OPTIONAL, off by default)
+
+Clients from the stale-file protection release onward (2026-12) send `app_version` (the build's `APP_VERSION`) on both endpoints. A proxy MAY refuse builds below a floor, so that a build too old to save a family file safely gets no Drive token. A proxy that does not implement this MUST ignore the field. Self-hosters can leave it off: nothing here is needed for Drive sign-in to work.
+
+The reference implementation reads two settings:
+
+- `OAUTH_MIN_APP_VERSION`: the oldest version served, e.g. `1.9`, `1.9.0` or `1.9R1` (the grammar of `src/utils/compareAppVersions.ts`). Unset or empty means no floor: no request is checked and behaviour is exactly as without this section. A value that is not a version is ignored (the proxy fails open) and logged once per cold start as `[oauth] app_version_floor_invalid`.
+- `OAUTH_MIN_APP_VERSION_ENFORCE`: only the exact string `true` refuses. Anything else is report-only: a request the floor would refuse is logged as `[oauth] app_version_would_refuse` and served normally.
+
+With a floor set and enforcement on, a request whose `app_version` is missing, unreadable or below the floor is answered without calling Google:
+
+```json
+HTTP 426
+{
+  "error": "app_update_required",
+  "error_description": "This version of beanies.family is too old to save your family's data safely. Please reload the page or update the app to keep saving."
+}
+```
+
+with the usual CORS and `Cache-Control: no-store` headers, and logged as `[oauth] app_version_refused`. The SPA matches the `app_update_required` code and shows its "update the app" banner; it does not delete its refresh token or ask the person to reconnect. Older builds show only the description, so it must stay plain language with no Google error codes or network wording in it (the reference implementation pins a list of banned substrings in its tests).
+
 ---
 
 ## What the proxy MUST NOT do
@@ -151,13 +174,14 @@ Anything else → 400.
 - **Log the `client_secret`** — never put it in stdout, error messages, or response bodies.
 - **Log full token bodies** — `access_token` and `refresh_token` are credentials. Log error codes / status codes only.
 - **Cache responses** — every request to Google must be fresh.
+- **Forward `app_version` to Google**: it is for the proxy only. Build Google's request from the fields above, never by passing the SPA's body through.
 - **Trust the `client_id` from the request body alone** — for stricter deployments, optionally validate it matches a configured expected value; the reference implementation forwards whatever the SPA sends, relying on Google's own `invalid_client` rejection for mismatches.
 
 ---
 
 ## Reference implementations
 
-- **AWS Lambda** (Node.js 20): [`index.mjs`](./index.mjs) — about 185 lines, no external deps.
+- **AWS Lambda** (Node.js 20): [`index.mjs`](./index.mjs) — about 400 lines with comments, no external deps.
 - **Cloudflare Workers**: adapt the AWS handler — `request.method` / `await request.text()` instead of `event.requestContext.http.method` / `event.body`. The token-fetch logic and validation are identical.
 - **Vercel Edge / Netlify Functions**: same as Cloudflare Workers — fetch + plain JS.
 - **Self-hosted Node server**: wrap the handler in any HTTP framework (Express, Fastify, Hono, etc.) or use plain `node:http`. The handler is pure logic.
