@@ -206,9 +206,11 @@ export function clearUnstoredToken(familyId: string): void {
  * an unstored token that IS this token, since it has landed.
  */
 export function noteTokenInFamilyFile(familyId: string, token: string): void {
+  // eslint-disable-next-line security/detect-possible-timing-attacks -- compares two values this device already holds in its own storage; nothing remote can time it.
   if (get(deviceCopyKey(familyId), 'the device copy of the plan token') !== token) {
     put(deviceCopyKey(familyId), token, 'the device copy of the plan token');
   }
+  // eslint-disable-next-line security/detect-possible-timing-attacks -- compares two values this device already holds in its own storage; nothing remote can time it.
   if (get(unstoredKey(familyId), 'the pending plan token') === token) {
     clearUnstoredToken(familyId);
   }

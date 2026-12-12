@@ -246,7 +246,12 @@ test.describe('Trusted Device Password Cache', () => {
         .then(() => 'cleared' as const)
         .catch(() => 'timeout' as const),
     ]);
-    if (outcome === 'ask') await discardBtn.click();
+    if (outcome === 'ask') {
+      // Clear Data now offers "export a backup first" as the default choice (ADR-052); this
+      // pod has no data file to export, so pick the plain discard before confirming.
+      await page.getByText(ui('auth.unsavedDiscardWithoutBackup')).click();
+      await discardBtn.click();
+    }
 
     // Wait for app to process clear + reload
     await page.waitForTimeout(2000);
