@@ -119,3 +119,18 @@ export function activityIdFromSyncedDescription(description: string | undefined)
   if (url.pathname !== path) return null;
   return url.searchParams.get(param) || null;
 }
+
+/**
+ * The footer's activity id when the footer parses AND `activityIds` holds it, else null.
+ * One definition of "beanies pushed this, for an activity this family has" (plan 2026-12-13
+ * section 1), shared by both imports and the stray sweep. A footer naming an activity
+ * outside the set may come from another pod pushing to the same calendar, so it is no match.
+ * Pure.
+ */
+export function syncedActivityIdIn(
+  description: string | undefined | null,
+  activityIds: ReadonlySet<string>
+): string | null {
+  const id = activityIdFromSyncedDescription(description ?? undefined);
+  return id !== null && activityIds.has(id) ? id : null;
+}

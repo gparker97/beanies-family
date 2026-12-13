@@ -6171,6 +6171,11 @@ export const ZH_STRINGS: Record<UIStringKey, string> = {
   'calendarImport.scanFailed.title': 'beanies 无法读取你的日历',
   'calendarImport.scanFailed.body':
     '没有导入任何内容，你的 Google 日历也没有任何改动。请检查网络连接后重试。',
+  'calendarSync.strayRemoved.title': '已移除重复的日历事件',
+  'calendarSync.strayRemoved.message.one':
+    '已从 Google 日历中移除“{title}”的一个过期副本。你的活动没有变化。',
+  'calendarSync.strayRemoved.message.other':
+    '已从 Google 日历中移除 {count} 个 beanies.family 事件的过期副本。你的活动没有变化。',
   'calendarSync.intro':
     '连接一个日历，家庭活动就会自动推送过去。beanies 始终是唯一的数据来源，修改都在这里进行。',
   'calendarSync.primaryCalendar': '主日历',

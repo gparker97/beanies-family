@@ -2,11 +2,12 @@ import { describe, it, expect } from 'vitest';
 
 import { planImport, redateToOccurrence, type ImportSource } from '../planImport';
 import type { SourceEvent } from '@/services/calendar/CalendarClient';
-import type { CalendarEventLink } from '@/types/models';
+import type { CalendarEventLink, FamilyActivity } from '@/types/models';
 import {
   deterministicEventId,
   isDeterministicEventId,
 } from '@/services/calendar/providers/google/deterministicEventId';
+import { buildEventDescription } from '../eventDescription';
 
 const ME = 'member-1';
 const DEST = 'primary-cal';
@@ -19,6 +20,7 @@ const defaults = {
   destinationCalendarId: DEST,
   homeTimeZone: HOME,
   isOwnDerivedEventId: isDeterministicEventId,
+  existingActivityIds: new Set<string>(),
 };
 
 function ev(overrides: Partial<SourceEvent> = {}): SourceEvent {
@@ -38,6 +40,19 @@ function source(events: SourceEvent[], calendarId = DEST): ImportSource {
 
 const plan = (events: SourceEvent[], links: CalendarEventLink[] = [], calendarId = DEST) =>
   planImport([source(events, calendarId)], links, defaults);
+
+/** A link from activity `activityId` to Google event `googleEventId`, as a past run left it. */
+const linkFor = (googleEventId: string, activityId = 'a1') =>
+  ({
+    id: `c1:${activityId}`,
+    connectionId: 'c1',
+    activityId,
+    googleEventId,
+    lastPushedHash: 'h',
+    lastPushedAt: '2026-09-11T00:00:00.000Z',
+    createdAt: '2026-09-11T00:00:00.000Z',
+    updatedAt: '2026-09-11T00:00:00.000Z',
+  }) as CalendarEventLink;
 
 describe('the outcome a row promises', () => {
   it('adopts an event you organize on the destination calendar', () => {
@@ -338,23 +353,58 @@ describe('what never reaches the review list', () => {
 
 describe('re-running the import', () => {
   it('marks an already-linked event rather than offering it fresh', () => {
-    const link = {
-      id: 'c1:a1',
-      connectionId: 'c1',
-      activityId: 'a1',
-      googleEventId: 'g-1',
-      lastPushedHash: 'h',
-      lastPushedAt: '2026-09-11T00:00:00.000Z',
-      createdAt: '2026-09-11T00:00:00.000Z',
-      updatedAt: '2026-09-11T00:00:00.000Z',
-    } as CalendarEventLink;
-
-    const { candidates } = plan([ev()], [link]);
+    const { candidates } = plan([ev()], [linkFor('g-1')]);
     expect(candidates[0].alreadyImported).toBe(true);
   });
 
   it('leaves an unrelated event alone', () => {
     expect(plan([ev()], []).candidates[0].alreadyImported).toBe(false);
+  });
+});
+
+describe('a copy of a beanies event (plan 2026-12-13 section 5)', () => {
+  // The series Google splits off on "This and following events" keeps the beanies footer
+  // under a Google-assigned id that beanies has no link to.
+  const HELD = 'act-joey-soccer';
+  const footerFor = (activityId: string) =>
+    buildEventDescription({ id: activityId, title: 'Joey soccer' } as FamilyActivity, {
+      memberName: () => undefined,
+      appOrigin: 'https://app.beanies.family',
+    });
+  const withHeld = (events: SourceEvent[], links: CalendarEventLink[] = []) =>
+    planImport([source(events)], links, { ...defaults, existingActivityIds: new Set([HELD]) });
+  const copy = ev({
+    id: 'ofile-split-1',
+    description: footerFor(HELD),
+    recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=SU'],
+  });
+
+  it('skips an unlinked event whose footer names an activity the family holds', () => {
+    const { candidates, skipped } = withHeld([copy]);
+    expect(candidates).toHaveLength(0);
+    expect(skipped).toEqual([{ id: 'ofile-split-1', reason: 'beanies-stray' }]);
+  });
+
+  it('still lists a LINKED adopted event carrying the footer as already imported', () => {
+    // Adoption pushes the footer onto the family's own event; it must not vanish.
+    const { candidates, skipped } = withHeld([copy], [linkFor('ofile-split-1', HELD)]);
+    expect(skipped).toEqual([]);
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].alreadyImported).toBe(true);
+  });
+
+  it('offers an event whose footer names an activity this family does not hold', () => {
+    // Another pod pushing to the same calendar.
+    const { candidates, skipped } = withHeld([ev({ description: footerFor('act-other-pod') })]);
+    expect(skipped).toEqual([]);
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].alreadyImported).toBe(false);
+  });
+
+  it('leaves an event with no footer alone', () => {
+    const { candidates, skipped } = withHeld([ev({ description: 'Bring shin guards' })]);
+    expect(skipped).toEqual([]);
+    expect(candidates).toHaveLength(1);
   });
 });
 

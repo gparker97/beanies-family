@@ -174,6 +174,15 @@ const calPath = (calendarId: string) => `/calendars/${encodeURIComponent(calenda
 const eventPath = (calendarId: string, eventId: string) =>
   `${calPath(calendarId)}/events/${encodeURIComponent(eventId)}`;
 
+/**
+ * The stray sweep's one list read of the destination calendar (plan 2026-12-13), which
+ * opens every "Sync now" pass of a family that has an activity. Answered as a calendar
+ * with nothing on it, so the sweep finds nothing and the pass after it is unchanged.
+ */
+function onStraySweep(calendarId = 'primary'): void {
+  on('GET', `${calPath(calendarId)}/events`, ok({ items: [] }));
+}
+
 const ok = (body: unknown = {}) => jsonResponse(200, body);
 const noContent = () => jsonResponse(204, {});
 const notFound = () => googleErrorResponse(404, 'notFound', 'Not Found');
@@ -270,6 +279,7 @@ function pianoInstance(master: FamilyActivity, status = 'confirmed') {
 async function pushedPiano(): Promise<FamilyActivity> {
   const master = await seedActivity('piano', PIANO);
   on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(master))));
+  onStraySweep();
   await useCalendarSyncStore().syncNow();
   return master;
 }
@@ -292,6 +302,7 @@ async function pushedPianoWithMovedOccurrence() {
   on('GET', eventPath('primary', eventIdOf(master)), ok(eventResource(eventIdOf(master))));
   on('GET', `${eventPath('primary', eventIdOf(master))}/instances`, ok({ items: [instance] }));
   on('PATCH', eventPath('primary', instance.id), ok(instance));
+  onStraySweep();
   await useCalendarSyncStore().syncNow();
   return { master, child, instance };
 }
@@ -358,10 +369,15 @@ describe('golden wire: push', () => {
     });
     on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(swim))));
 
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "body": "{"id":"b<swim-hex>","summary":"Swim lesson","description":"Who's going: Ada, Ben\\nPick-up: Ben\\nInstructor: Coach Kim\\n\\nBring goggles\\n\\nSynced from beanies.family\\nhttp://localhost:3000/activities?activity=<swim>","start":{"dateTime":"2026-12-10T15:00:00","timeZone":"America/New_York"},"end":{"dateTime":"2026-12-10T16:00:00","timeZone":"America/New_York"},"recurrence":[],"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed","location":"Community pool, lane 3"}",
           "method": "POST",
@@ -409,15 +425,21 @@ describe('golden wire: push', () => {
     await seedConnection();
     const swim = await seedActivity('swim');
     on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(swim))));
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
     takeRequests();
 
     await updateActivity(swim.id, { title: 'Swim lesson (pool B)', startTime: '15:30' });
     on('PATCH', eventPath('primary', eventIdOf(swim)), ok(eventResource(eventIdOf(swim))));
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "body": "{"summary":"Swim lesson (pool B)","description":"Synced from beanies.family\\nhttp://localhost:3000/activities?activity=<swim>","start":{"dateTime":"2026-12-10T15:30:00","timeZone":"America/New_York"},"end":{"dateTime":"2026-12-10T16:00:00","timeZone":"America/New_York"},"recurrence":[],"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}",
           "method": "PATCH",
@@ -465,11 +487,13 @@ describe('golden wire: push', () => {
     await seedConnection();
     const swim = await seedActivity('swim');
     on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(swim))));
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
     takeRequests();
 
     await deleteActivity(swim.id);
     on('DELETE', eventPath('primary', eventIdOf(swim)), noContent());
+    // No activity is left, so there is nothing to sweep for and no list read.
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
@@ -518,10 +542,15 @@ describe('golden wire: push', () => {
     });
     on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(camp))));
 
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "body": "{"id":"b<camp-hex>","summary":"Winter camp","description":"Synced from beanies.family\\nhttp://localhost:3000/activities?activity=<camp>","start":{"date":"2026-12-21"},"end":{"date":"2026-12-24"},"recurrence":[],"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}",
           "method": "POST",
@@ -576,10 +605,15 @@ describe('golden wire: push', () => {
     });
     on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(sleepover))));
 
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "body": "{"id":"b<sleepover-hex>","summary":"Sleepover","description":"Synced from beanies.family\\nhttp://localhost:3000/activities?activity=<sleepover>","start":{"dateTime":"2026-12-11T19:00:00","timeZone":"America/New_York"},"end":{"dateTime":"2026-12-12T09:00:00","timeZone":"America/New_York"},"recurrence":[],"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}",
           "method": "POST",
@@ -636,10 +670,15 @@ describe('golden wire: push', () => {
     });
     on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(run))));
 
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "body": "{"id":"b<run-hex>","summary":"Running club","description":"Synced from beanies.family\\nhttp://localhost:3000/activities?activity=<run>","start":{"dateTime":"2026-12-07T07:30:00","timeZone":"America/New_York"},"end":{"dateTime":"2026-12-07T08:15:00","timeZone":"America/New_York"},"recurrence":["RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270224T235959Z"],"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}",
           "method": "POST",
@@ -702,10 +741,15 @@ describe('golden wire: push', () => {
     });
     on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(rent))));
 
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "body": "{"id":"b<allowance-hex>","summary":"Allowance day","description":"Synced from beanies.family\\nhttp://localhost:3000/activities?activity=<allowance>","start":{"dateTime":"2026-12-30T18:00:00","timeZone":"America/New_York"},"end":{"dateTime":"2026-12-30T18:15:00","timeZone":"America/New_York"},"recurrence":["RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1;COUNT=6"],"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}",
           "method": "POST",
@@ -769,11 +813,16 @@ describe('golden wire: push', () => {
     on('GET', `${eventPath('primary', eventIdOf(master))}/instances`, ok({ items: [instance] }));
     on('PATCH', eventPath('primary', instance.id), ok(instance));
 
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(child.parentActivityId).toBe(master.id);
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "method": "GET",
           "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/b<piano-hex>",
@@ -854,10 +903,15 @@ describe('golden wire: push', () => {
     on('GET', `${eventPath('primary', eventIdOf(master))}/instances`, ok({ items: [instance] }));
     on('PATCH', eventPath('primary', instance.id), ok({ ...instance, status: 'cancelled' }));
 
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "method": "GET",
           "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/b<piano-hex>",
@@ -929,10 +983,15 @@ describe('golden wire: push', () => {
     await deleteActivity(child.id);
     on('GET', eventPath('primary', eventIdOf(master)), ok(eventResource(eventIdOf(master))));
     on('PATCH', eventPath('primary', instance.id), ok(instance));
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "method": "GET",
           "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/b<piano-hex>",
@@ -984,15 +1043,21 @@ describe('golden wire: push', () => {
     await seedConnection();
     const swim = await seedActivity('swim');
     on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(swim))));
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
     takeRequests();
 
     on('GET', eventPath('primary', eventIdOf(swim)), notFound());
     on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(swim))));
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "method": "GET",
           "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/b<swim-hex>",
@@ -1046,10 +1111,15 @@ describe('golden wire: push', () => {
     on('POST', `${calPath('primary')}/events`, duplicate());
     on('PATCH', eventPath('primary', eventIdOf(swim)), ok(eventResource(eventIdOf(swim))));
 
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "body": "{"id":"b<swim-hex>","summary":"Swim lesson","description":"Synced from beanies.family\\nhttp://localhost:3000/activities?activity=<swim>","start":{"dateTime":"2026-12-10T15:00:00","timeZone":"America/New_York"},"end":{"dateTime":"2026-12-10T16:00:00","timeZone":"America/New_York"},"recurrence":[],"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}",
           "method": "POST",
@@ -1102,6 +1172,7 @@ describe('golden wire: push', () => {
     await seedConnection();
     const swim = await seedActivity('swim');
     on('POST', `${calPath('primary')}/events`, ok(eventResource(eventIdOf(swim))));
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
     takeRequests();
 
@@ -1112,10 +1183,15 @@ describe('golden wire: push', () => {
     );
     on('POST', `${calPath('primary')}/events`, duplicate());
     on('PATCH', eventPath('primary', eventIdOf(swim)), ok(eventResource(eventIdOf(swim))));
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "method": "GET",
           "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/b<swim-hex>",
@@ -1181,10 +1257,15 @@ describe('golden wire: push', () => {
     });
     on('PATCH', eventPath('primary', '4q7r2m9kd1s8t3abcd0e5f6g7h'), notFound());
 
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "body": "{"summary":"School recital","description":"Synced from beanies.family\\nhttp://localhost:3000/activities?activity=<recital>","start":{"dateTime":"2026-12-10T15:00:00","timeZone":"America/New_York"},"end":{"dateTime":"2026-12-10T16:00:00","timeZone":"America/New_York"},"recurrence":[],"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}",
           "method": "PATCH",
@@ -1225,10 +1306,15 @@ describe('golden wire: push', () => {
     await updateActivity(child.id, { title: 'Piano (moved again)' });
     on('GET', eventPath('primary', eventIdOf(master)), ok(eventResource(eventIdOf(master))));
     on('PATCH', eventPath('primary', instance.id), notFound());
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "method": "GET",
           "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/b<piano-hex>",
@@ -1284,10 +1370,15 @@ describe('golden wire: push', () => {
     await updateActivity(child.id, { startTime: '18:00', endTime: '19:00' });
     on('GET', eventPath('primary', eventIdOf(master)), ok(eventResource(eventIdOf(master))));
     on('PATCH', eventPath('primary', instance.id), invalid('Invalid start time.'));
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "method": "GET",
           "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/b<piano-hex>",
@@ -1343,10 +1434,15 @@ describe('golden wire: push', () => {
     await deleteActivity(child.id);
     on('GET', eventPath('primary', eventIdOf(master)), ok(eventResource(eventIdOf(master))));
     on('PATCH', eventPath('primary', instance.id), invalid('Invalid value for: recurrence'));
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "method": "GET",
           "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/b<piano-hex>",
@@ -1413,10 +1509,15 @@ describe('golden wire: push', () => {
     on('GET', `${eventPath('primary', eventIdOf(master))}/instances`, ok({ items: [instance] }));
     on('PATCH', eventPath('primary', instance.id), ok(instance));
 
+    onStraySweep();
     await useCalendarSyncStore().syncNow();
 
     expect(takeRequests()).toMatchInlineSnapshot(`
       [
+        {
+          "method": "GET",
+          "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-07T00%3A00%3A00Z&timeMax=2027-12-08T00%3A00%3A00Z&singleEvents=false&maxResults=250&fields=nextPageToken%2Citems%28id%2CiCalUID%2Csummary%2Cdescription%2Clocation%2Cstart%2Cend%2Crecurrence%2Cstatus%2CrecurringEventId%2Corganizer%28self%29%2Ccreator%28self%29%29",
+        },
         {
           "body": "{"id":"b<piano-hex>","summary":"Piano","description":"Who's going: Ben\\nDrop-off: Ada\\n\\nSynced from beanies.family\\nhttp://localhost:3000/activities?activity=<piano>","start":{"dateTime":"2026-12-09T16:00:00","timeZone":"America/New_York"},"end":{"dateTime":"2026-12-09T17:00:00","timeZone":"America/New_York"},"recurrence":["RRULE:FREQ=WEEKLY;BYDAY=WE"],"reminders":{"useDefault":false,"overrides":[]},"status":"confirmed"}",
           "method": "POST",
@@ -1487,6 +1588,7 @@ describe('golden wire: push', () => {
     const connection = await seedConnection({ destinationCalendarId: familyCalendar });
     const swim = await seedActivity('swim');
     on('POST', `${calPath(familyCalendar)}/events`, ok(eventResource(eventIdOf(swim))));
+    onStraySweep(familyCalendar);
     await useCalendarSyncStore().syncNow();
     const recital = await seedActivity('recital', { title: 'School recital' });
     await createCalendarEventLink({

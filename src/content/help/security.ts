@@ -12,7 +12,7 @@ const CALENDAR_SYNC_ARTICLE: HelpArticle = {
     'Connect a Google calendar and your family activities appear there automatically — one-way, with beanies as the source of truth.',
   icon: '\u{1F4C5}',
   readTime: 5,
-  updatedDate: '2026-12-03',
+  updatedDate: '2026-12-13',
   sections: [
     { type: 'heading', content: 'How it works', level: 2, id: 'how-it-works' },
     {
@@ -82,11 +82,16 @@ const CALENDAR_SYNC_ARTICLE: HelpArticle = {
       content:
         'Syncing happens while beanies is open on any of your devices. Add an activity on your phone and it appears in your calendar shortly after; if the app was closed, it catches up the next time you open it.',
     },
+    {
+      type: 'paragraph',
+      content:
+        'If a repeating event from beanies gets split into a second copy in Google Calendar, beanies removes the out-of-date copy so your calendar shows one event per activity. Google keeps removed events in the calendar\u2019s trash for 30 days.',
+    },
     { type: 'heading', content: 'Your privacy', level: 2, id: 'privacy' },
     {
       type: 'paragraph',
       content:
-        'beanies only ever creates and updates <strong>its own</strong> events, and never changes anything else in your calendar. It reads the content of your events only when you ask it to, such as when you run the <a href="/help/features/import-your-google-calendar">one-time import</a>. Events go from your device straight to your own Google account and never pass through a beanies server.',
+        'beanies only ever creates and updates <strong>its own</strong> events, and never changes anything else in your calendar. To find out-of-date copies of its own events, beanies checks the titles and notes of events on the synced calendar about once a day. That check runs on your device, and nothing it reads is saved or sent anywhere. Everything else is read only when you ask, such as when you run the <a href="/help/features/import-your-google-calendar">one-time import</a>. Events go from your device straight to your own Google account and never pass through a beanies server.',
     },
     { type: 'heading', content: 'Reconnecting when access lapses', level: 2, id: 'reconnecting' },
     {

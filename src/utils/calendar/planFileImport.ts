@@ -49,7 +49,7 @@ import {
   remoteEventIdField,
   remoteEventIdOf,
 } from './linkOwnership';
-import { activityIdFromSyncedDescription } from './eventDescription';
+import { syncedActivityIdIn } from './eventDescription';
 import { draftFromEvent } from './planImport';
 import type { ImportProblem, RangedImportEvent } from './ics/toImportEvents';
 
@@ -369,8 +369,7 @@ export function planFileImport(input: PlanFileImportInput): FileImportPlan {
       ownEventIds.has(uidLocalPart(ev.uid)) ||
       matches.some((m) => linkedGoogleIds.has(m.remote.id));
     // Counted only when it alone decides, so the count says whether the net is needed.
-    const notesId = hereById ? null : activityIdFromSyncedDescription(ev.description);
-    const hereByNotes = notesId !== null && existing.has(notesId);
+    const hereByNotes = !hereById && syncedActivityIdIn(ev.description, existing) !== null;
     if (hereByNotes) ownByNotes += 1;
     if (hereById || hereByNotes) {
       alreadyHere.push({

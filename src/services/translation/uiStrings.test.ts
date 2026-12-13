@@ -191,6 +191,7 @@ describe('uiStrings', () => {
       'reconnectPrompt.',
       'calendarSync.disconnect.',
       'calendarSync.toast.',
+      'calendarSync.strayRemoved.',
       // View-only calendars (plan 2026-11-17): lost sharing, a dead sign-in and failed
       // saves. "bean" must never stand in for the calendar or the Google account.
       'calendarView.toast.',

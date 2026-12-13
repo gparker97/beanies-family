@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-13
+
+### Fixed
+
+- A repeating event that was split into a second copy in Google Calendar is now cleaned up automatically, so the calendar shows one event per activity.
+
 ## 2026-12-12
 
 ### Added

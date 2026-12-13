@@ -14188,6 +14188,20 @@ const STRING_DEFS = {
     beanie: "that didn't work. please try again.",
   },
   'calendarSync.reconnect.dismiss': { en: 'Dismiss', beanie: 'dismiss' },
+  'calendarSync.strayRemoved.title': {
+    en: 'Duplicate Calendar Event Removed',
+    beanie: 'duplicate calendar event removed',
+  },
+  'calendarSync.strayRemoved.message.one': {
+    en: 'An out-of-date copy of “{title}” was removed from Google Calendar. Your activity is unchanged.',
+    beanie:
+      'an out-of-date copy of “{title}” was removed from google calendar. your activity is unchanged.',
+  },
+  'calendarSync.strayRemoved.message.other': {
+    en: '{count} out-of-date copies of beanies.family events were removed from Google Calendar. Your activities are unchanged.',
+    beanie:
+      '{count} out-of-date copies of beanies.family events were removed from google calendar. your activities are unchanged.',
+  },
   'calendarSync.status.ok': { en: 'Synced', beanie: 'synced' },
   'calendarSync.status.needsReconnect': { en: 'Reconnect Needed', beanie: 'reconnect needed' },
   'calendarSync.status.error': { en: 'Sync Error', beanie: 'sync error' },

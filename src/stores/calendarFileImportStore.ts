@@ -121,6 +121,7 @@ import {
   type OneTimeReason,
 } from '@/utils/calendar/planFileImport';
 import { makePushHashContext } from '@/utils/calendar/pushHashContext';
+import { reasonCounts } from '@/utils/calendar/reasonCounts';
 import { addDaysYmd, toISODateString } from '@/utils/date';
 import { reportError } from '@/utils/errorReporter';
 import { generateUUID } from '@/utils/id';
@@ -762,16 +763,7 @@ export const useCalendarFileImportStore = defineStore('calendarFileImport', () =
 
   /** `reanchor-ordinal=2,zone-date-shift=1`: which repeat rule failed, counted, sorted. */
   function refusalCounts(rows: ReadonlyArray<{ event: { repeatRefusal?: string } }>): string {
-    const counts = new Map<string, number>();
-    for (const { event } of rows) {
-      if (event.repeatRefusal) {
-        counts.set(event.repeatRefusal, (counts.get(event.repeatRefusal) ?? 0) + 1);
-      }
-    }
-    return [...counts]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([r, n]) => `${r}=${n}`)
-      .join(',');
+    return reasonCounts(rows.flatMap(({ event }) => event.repeatRefusal || []));
   }
 
   function logPlan(p: FileImportPlan): void {

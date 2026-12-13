@@ -31,6 +31,7 @@ import {
   ImportNotVisibleError,
   type ImportEntry,
 } from '@/services/automerge/repositories/calendarRepository';
+import { getAllActivities } from '@/services/automerge/repositories/activityRepository';
 import { computePushHash } from '@/utils/calendar/activityEventBody';
 import { makePushHashContext } from '@/utils/calendar/pushHashContext';
 import { pushHashContextForLink, remoteEventIdField } from '@/utils/calendar/linkOwnership';
@@ -40,6 +41,7 @@ import {
   type ImportCandidate,
   type ImportSource,
 } from '@/utils/calendar/planImport';
+import { reasonCounts } from '@/utils/calendar/reasonCounts';
 import { useActivityStore } from '@/stores/activityStore';
 import { useCalendarSyncStore } from '@/stores/calendarSyncStore';
 import { useFamilyStore } from '@/stores/familyStore';
@@ -353,7 +355,12 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
         });
       }
 
-      const links = await getAllCalendarEventLinks();
+      // The same pair the calendar file import reads: links for "already imported",
+      // activity ids for the `beanies-stray` skip.
+      const [activities, links] = await Promise.all([
+        getAllActivities(),
+        getAllCalendarEventLinks(),
+      ]);
       const plan = planImport(sources, links, {
         memberId,
         destinationCalendarId: destinationCalendarOf(connection),
@@ -362,6 +369,7 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
         // The connection's OWN provider's rule, never a union (#157).
         isOwnDerivedEventId:
           providerFor(connection.provider).ownEventIds?.isDerived ?? (() => false),
+        existingActivityIds: new Set(activities.map((a) => a.id)),
       });
 
       if (includeMeetingUrl) {
@@ -420,12 +428,16 @@ export const useCalendarImportStore = defineStore('calendarImport', () => {
 
       if (plan.skipped.length > 0) {
         // Not noise: a run that offers far less than the user expected is explained
-        // by this line alone, without a repro.
+        // by this line alone, without a repro. `detail` says why, per reason.
         logEvent({
           level: 'info',
           surface: SURFACE,
           message: 'import_skipped_events',
-          context: { action: 'import_skipped_events', count: plan.skipped.length },
+          context: {
+            action: 'import_skipped_events',
+            count: plan.skipped.length,
+            detail: reasonCounts(plan.skipped.map((s) => s.reason)),
+          },
         });
       }
 

@@ -25,6 +25,7 @@ import type { SourceEvent } from '@/services/calendar/CalendarClient';
 import type { RecurrenceRule } from '@/types/recurrence';
 import { parseRecurrence } from './parseRrule';
 import { eventTimesToActivityFields } from './activityEventBody';
+import { syncedActivityIdIn } from './eventDescription';
 import { remoteEventIdOf } from './linkOwnership';
 import { activityShadowFromRule } from '@/services/recurrence/adapters';
 import { wallClockInZone } from '@/utils/timeZone';
@@ -38,6 +39,7 @@ export type ImportSkipReason =
   | 'cancelled'
   | 'series-instance'
   | 'beanies-own-event'
+  | 'beanies-stray'
   | 'unreadable-times'
   | 'duplicate-across-calendars';
 
@@ -118,6 +120,13 @@ export interface ImportDefaults {
    * otherwise import a second activity for something beanies already owns.
    */
   isOwnDerivedEventId: (eventId: string) => boolean;
+  /**
+   * The id of every activity in this family. An unlinked event whose beanies footer names
+   * one of them is a copy of a beanies event (`syncedActivityIdIn`), skipped as
+   * `beanies-stray`. A footer naming an activity outside this set may come from another
+   * pod pushing to the same calendar, so that event is still offered.
+   */
+  existingActivityIds: ReadonlySet<string>;
 }
 
 export interface ImportSource {
@@ -338,6 +347,17 @@ export function planImport(
       }
       if (defaults.isOwnDerivedEventId(ev.id)) {
         skipped.push({ id: ev.id, reason: 'beanies-own-event' });
+        continue;
+      }
+      // An UNLINKED event whose footer names an activity the family already holds is a copy
+      // of a beanies event (for example the series Google splits off on "This and following
+      // events"); offering it would create a second activity. A linked adopted event carries
+      // the same footer once pushed, so it falls through and shows as already imported.
+      if (
+        syncedActivityIdIn(ev.description, defaults.existingActivityIds) !== null &&
+        !linkedGoogleIds.has(ev.id)
+      ) {
+        skipped.push({ id: ev.id, reason: 'beanies-stray' });
         continue;
       }
 

@@ -41,6 +41,7 @@ import {
   createCalendarConnection,
   updateCalendarConnection,
   removeCalendarConnection,
+  getAllCalendarEventLinks,
   getCalendarEventLink,
   createCalendarEventLink,
   updateCalendarEventLink,
@@ -69,6 +70,8 @@ import {
   type CalendarClient,
   type CalendarErrorKind,
   type CalendarSummary,
+  type ImportEventsRead,
+  type SourceEvent,
 } from '@/services/calendar/CalendarClient';
 import { runPooled } from '@/utils/calendar/runPooled';
 import {
@@ -80,6 +83,9 @@ import {
 } from '@/utils/calendar/activityEventBody';
 import {
   planReconcile,
+  RECONCILE_FUTURE_DAYS,
+  RECONCILE_PAST_DAYS,
+  type ReconcilePlan,
   type ReconcileUpsert,
   type ReconcileExceptionUpsert,
 } from '@/utils/calendar/reconcilePlan';
@@ -88,6 +94,17 @@ import {
   remoteEventIdField,
   remoteEventIdOf,
 } from '@/utils/calendar/linkOwnership';
+import { beaniesEventIds } from '@/utils/calendar/beaniesEventIds';
+import {
+  buildStrayContext,
+  classifyFooterEvent,
+  planStraySweep,
+  sweepDetail,
+  type StrayContext,
+} from '@/utils/calendar/strayEvents';
+import { showToast } from '@/composables/useToast';
+import { useTranslationStore } from '@/stores/translationStore';
+import { fillTemplate } from '@/utils/fillTemplate';
 import { makePushHashContext } from '@/utils/calendar/pushHashContext';
 import { sameOffsetNow, knownDeviceTimeZone, type HomeTimeZoneSource } from '@/utils/timeZone';
 // Records who connected an integration, so a dead grant prompts the person who can
@@ -107,7 +124,7 @@ import type {
 } from '@/types/models';
 import { shareableOrigin } from '@/utils/shareableOrigin';
 import { pendingCredential } from '@/services/calendar/pendingCredential';
-import type { CalendarRevokeTrigger } from '@/services/calendar/providers/types';
+import type { CalendarRevokeTrigger, OwnEventIds } from '@/services/calendar/providers/types';
 import { MAX_INFLIGHT } from '@/utils/calendar/limits';
 import { isPositivelyDifferentAccount } from '@/utils/calendar/grantGuard';
 import {
@@ -272,6 +289,45 @@ const resolveLogged = new Set<string>();
 /** Whether `invalid-stored` was logged this session (once is the whole signal). */
 let invalidStoredLogged = false;
 
+/** A background stray sweep runs at most once per connection per this long (plan 2026-12-13). */
+const STRAY_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * When this session last ATTEMPTED a stray sweep, per connection id. Stamped before the
+ * list call, so a list that keeps failing is retried tomorrow (or on "Sync now"), not on
+ * every 5-minute poll. Memory only: a new session sweeps once. Cleared in `stop()`.
+ */
+const straySweepAttemptAt = new Map<string, number>();
+
+/**
+ * Stray event ids whose repair or delete was refused, and when. Without it, every "Sync now"
+ * redid the forced push, the link write and the occurrence hash clears, only to fail the same
+ * way. An entry holds for one sweep interval and then the stray is tried again, so a cause
+ * that was since fixed (an edited activity, a restored permission) is never stuck for good on
+ * a device that stays open. Memory only, cleared in `stop()`.
+ */
+const refusedStrayAt = new Map<string, number>();
+
+/** Deterministic refusals only. `auth`, `rate_limited`, `transient`, `unknown` (which also
+ *  covers a connection record that vanished mid-call) and a non-API throw (a refused doc
+ *  write, say) stay retryable on the next sweep. */
+const REFUSED_STRAY_KINDS: ReadonlySet<CalendarErrorKind> = new Set<CalendarErrorKind>([
+  'forbidden',
+  'invalid',
+  'not_found',
+  'conflict',
+]);
+
+function isRefusedStrayError(e: unknown): boolean {
+  return e instanceof CalendarApiError && REFUSED_STRAY_KINDS.has(e.kind);
+}
+
+/** Whether a stray was refused within the last sweep interval (and so is left alone). */
+function strayRecentlyRefused(eventId: string): boolean {
+  const at = refusedStrayAt.get(eventId);
+  return at !== undefined && Date.now() - at < STRAY_SWEEP_INTERVAL_MS;
+}
+
 /**
  * The memoised value: what Google refused, in enough detail that fixing ANY of it
  * retries the push.
@@ -416,12 +472,28 @@ async function withConnectionLock(connectionId: string, fn: () => Promise<void>)
 }
 
 /**
- * The ONLY place beanies deletes a Google event.
+ * The ONLY place beanies deletes a Google event. Private on purpose: it is reached from
+ * exactly two guarded helpers, `deleteRemoteEventForLink` (an event a link says beanies
+ * created) and `deleteStrayEvent` (an out-of-date copy the stray sweep proved is one).
+ * Each re-checks its own guard right before calling here, so neither guard can be
+ * forgotten at a future call site. `calendarSyncStore.deleteSites.test.ts` pins this.
+ */
+async function deleteRemoteEventById(
+  client: CalendarClient,
+  connectionId: string,
+  calendarId: string,
+  eventId: string
+): Promise<void> {
+  await client.deleteEvent(connectionId, calendarId, eventId);
+}
+
+/**
+ * Delete the event behind a link, unless beanies did not create it.
  *
- * Refuses for a link beanies did not create (#94 import), so the guard cannot be
- * forgotten at a future call site. There were three before this existed, and two of
- * them (disconnect, and the since-removed destination switch) would have deleted a
- * school's event from a parent's real calendar the first time anyone imported.
+ * Refuses for a link beanies did not create (#94 import). There were three delete
+ * sites before this existed, and two of them (disconnect, and the since-removed
+ * destination switch) would have deleted a school's event from a parent's real
+ * calendar the first time anyone imported.
  *
  * Returns whether the remote delete actually happened. The CALLER decides what to do
  * with the link (`reconcileConnection` and `finishDisconnect` both drop it), so a
@@ -435,7 +507,30 @@ async function deleteRemoteEventForLink(
   link: CalendarEventLink
 ): Promise<boolean> {
   if (!beaniesMayDelete(link)) return false;
-  await client.deleteEvent(connectionId, calendarId, remoteEventIdOf(link));
+  await deleteRemoteEventById(client, connectionId, calendarId, remoteEventIdOf(link));
+  return true;
+}
+
+/**
+ * Delete an out-of-date copy of a beanies event (the stray sweep, plan 2026-12-13).
+ *
+ * Re-classifies the event here, at the delete, rather than trusting the caller's
+ * grouping: a type alone would be a convention, and every proof (footer names this
+ * family's activity, not linked under any connection, same title, a repeating split,
+ * organized by this account) must hold for the one event about to go. `ctx` must be
+ * rebuilt from the doc right before this call (the sweep's `freshProof`), never the
+ * list-time snapshot, or a link written since could not stop the delete. Returns whether
+ * the remote delete happened.
+ */
+async function deleteStrayEvent(
+  client: CalendarClient,
+  connectionId: string,
+  calendarId: string,
+  ev: SourceEvent,
+  ctx: StrayContext
+): Promise<boolean> {
+  if (classifyFooterEvent(ev, ctx).verdict !== 'stray') return false;
+  await deleteRemoteEventById(client, connectionId, calendarId, ev.id);
   return true;
 }
 
@@ -524,6 +619,32 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
         surface: 'calendar-sync',
         message: 'Occurrence links dropped: the event was re-created under a new id',
         context: { action: 'occurrence-links-rediscover', count: stale.length },
+      });
+    }
+  }
+
+  /**
+   * Mark every occurrence link of one master for re-application, KEEPING its handle.
+   * Clearing the hash makes the same pass re-patch (or re-cancel) each occurrence by its
+   * stored handle after the stray sweep restored the master's repeat rule. Not
+   * `dropOccurrenceLinksOf`: dropping would lose a moved occurrence for good (rediscovery
+   * searches only around its original date) and a pending restore of a deleted override.
+   * A handle Google no longer knows takes the existing `not_found` recovery.
+   */
+  async function reapplyOccurrenceLinksOf(connectionId: string, masterId: string): Promise<void> {
+    const links = await getCalendarEventLinksForConnection(connectionId);
+    const marked = links.filter((l) => l.exceptionOf === masterId);
+    for (const link of marked) await updateCalendarEventLink(link.id, { lastPushedHash: '' });
+    if (marked.length > 0) {
+      logEvent({
+        level: 'info',
+        surface: 'calendar-sync',
+        message: 'Occurrence links marked for re-application: the series was repaired',
+        context: {
+          action: 'occurrence-links-reapply',
+          count: marked.length,
+          activity_id: masterId,
+        },
       });
     }
   }
@@ -890,6 +1011,272 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
   }
 
   /**
+   * Remove out-of-date copies of this family's events from one connection's calendar
+   * (plan 2026-12-13 section 4). A "This and following events" edit in Google splits a
+   * series into a new one that keeps the beanies footer but has no link, so beanies would
+   * never update, skip or delete it. `strayEvents.ts` decides what counts as a stray.
+   *
+   * A stray is deleted only after its activity's own event was force re-pushed IN THIS
+   * SWEEP and an own link is confirmed afterwards; otherwise it stays, and the calendar
+   * keeps covering those dates. Its failures are logged here and never reach the pass's
+   * `record()` or `settleConnectionStatus`, which would park the connection and page on
+   * the third pass: the sweep is housekeeping, not the sync.
+   */
+  async function sweepStrayEvents(
+    client: CalendarClient,
+    connection: CalendarConnection,
+    opts: {
+      ctx: ActivityMapContext;
+      readPlan: () => Promise<ReconcilePlan>;
+      force: boolean;
+      ownEventIds: OwnEventIds;
+    }
+  ): Promise<void> {
+    const connectionId = connection.id;
+    // No allowlisted key exists for a connection id: a short tail rides `detail`.
+    const conn = `conn=${connectionId.slice(-6)}`;
+    const lastAttempt = straySweepAttemptAt.get(connectionId);
+    if (
+      !opts.force &&
+      lastAttempt !== undefined &&
+      Date.now() - lastAttempt < STRAY_SWEEP_INTERVAL_MS
+    ) {
+      return;
+    }
+
+    // 1. A family with no activities has no strays: no list call.
+    const activities = await getAllActivities();
+    if (activities.length === 0) return;
+    straySweepAttemptAt.set(connectionId, Date.now());
+
+    // 2. The push window's masters, tombstone-free (`allEventTypes`). A truncated read is
+    // still safe to act on: ownership comes from local data, never from what was not read.
+    const calendarId = destinationCalendarOf(connection);
+    const today = todayYmd();
+    let read: ImportEventsRead;
+    try {
+      read = await client.listEventsForImport(
+        connectionId,
+        calendarId,
+        `${addDaysYmd(today, -RECONCILE_PAST_DAYS)}T00:00:00Z`,
+        `${addDaysYmd(today, RECONCILE_FUTURE_DAYS + 1)}T00:00:00Z`,
+        { allEventTypes: true }
+      );
+    } catch (e) {
+      reportError({
+        surface: 'calendar-sync',
+        message: '[calendarSync] stray sweep could not list the calendar',
+        error: e,
+        severity: 'warning',
+        context: {
+          action: 'stray-sweep',
+          detail: `list ${conn}`,
+          error_code: classifyReconcileThrow(e),
+        },
+      });
+      return;
+    }
+
+    // 3. beanies' own events: every activity's derived id plus EVERY connection's links,
+    // because a sibling connection to the same calendar may hold an adopted event's link.
+    const invalid: Array<{ activityId: string; error: unknown }> = [];
+    const ownIds = beaniesEventIds(
+      activities.map((a) => a.id),
+      await getAllCalendarEventLinks(),
+      [opts.ownEventIds],
+      (activityId, error) => invalid.push({ activityId, error })
+    );
+    if (invalid.length > 0) {
+      reportError({
+        surface: 'calendar-sync',
+        message: '[calendarSync] stray sweep could not derive an event id for some activities',
+        error: invalid[0]!.error,
+        severity: 'warning',
+        context: {
+          action: 'stray-sweep',
+          detail: `badid ${conn}`,
+          count: invalid.length,
+          activity_id: invalid[0]!.activityId,
+        },
+      });
+    }
+    // A list-time snapshot: it groups and tallies, and never proves a delete (`freshProof`).
+    const strayCtx = buildStrayContext(activities, ownIds);
+    const { straysByActivity, tally } = planStraySweep(read.events, strayCtx);
+
+    // 4. Repair, then delete. All the counters are in stray EVENTS.
+    let removed = 0;
+    let norepair = 0;
+    let skipped = 0;
+    let memo = 0;
+    let failed = 0;
+    let firstError: unknown = null;
+    let authAborted = false;
+    let removedTitle = '';
+    if (straysByActivity.size > 0) {
+      const plan = await opts.readPlan();
+
+      // `disconnect()` parks the connection `disconnecting`, then `finishDisconnect` forgets
+      // adopted links WITHOUT this lock and without deleting their events. A sweep that kept
+      // going would see the family's own adopted event as unlinked and delete it, so the
+      // moment the connection is not `ok` the sweep writes and deletes nothing more.
+      let stopped = false;
+      const stillOk = async (): Promise<boolean> => {
+        if (!stopped && (await supportedConnectionById(connectionId))?.status !== 'ok') {
+          stopped = true;
+        }
+        return !stopped;
+      };
+      /**
+       * The delete proof, rebuilt from the doc right before each delete: a link written since
+       * the list (another flow adopting the event, a merge from another device) must stop it.
+       * `null` means the connection is no longer `ok`.
+       *
+       * ⚠️ Read the links, THEN the status. `disconnect()` writes `disconnecting` before any
+       * link is forgotten, so a status still `ok` read after the links proves those links
+       * predate any teardown. Swapping the two reads loses that proof.
+       */
+      const freshProof = async (): Promise<StrayContext | null> => {
+        if (stopped) return null;
+        const freshActivities = await getAllActivities();
+        const freshIds = beaniesEventIds(
+          freshActivities.map((a) => a.id),
+          await getAllCalendarEventLinks(),
+          [opts.ownEventIds]
+        );
+        const proof = buildStrayContext(freshActivities, freshIds);
+        return (await stillOk()) ? proof : null;
+      };
+
+      const repairThenDelete = async (activityId: string, listed: SourceEvent[]): Promise<void> => {
+        const strays = listed.filter((ev) => !strayRecentlyRefused(ev.id));
+        memo += listed.length - strays.length;
+        if (strays.length === 0) return;
+        let left = strays.length;
+        if (stopped) {
+          skipped += left;
+          return;
+        }
+        // The stray whose delete is in flight, so a failure is pinned on it alone.
+        let deleting: SourceEvent | null = null;
+        try {
+          const u = plan.upserts.find((x) => x.activity.id === activityId);
+          // Not pushable (inactive, out of window, blocked, someone else's event): its own
+          // event cannot be restored, so the strays keep covering those dates.
+          if (!u) {
+            norepair += left;
+            return;
+          }
+          // A connection mid-disconnect must not be given a new derived event and link.
+          if (!(await stillOk())) {
+            skipped += left;
+            return;
+          }
+          // Forced (hash cleared): restores the repeat rule the split truncated.
+          await applyUpsert(
+            client,
+            connectionId,
+            calendarId,
+            { ...u, existingHash: undefined },
+            opts.ctx,
+            false
+          );
+          // "Did not throw" is not proof: an adopted own event that is gone drops its link,
+          // creates nothing and resolves. The pass then creates the derived event, and a
+          // later sweep removes the stray.
+          if (!(await getCalendarEventLink(connectionId, activityId))) {
+            norepair += left;
+            return;
+          }
+          await reapplyOccurrenceLinksOf(connectionId, activityId);
+          for (const ev of strays) {
+            const proof = await freshProof();
+            if (!proof) {
+              skipped += left;
+              return;
+            }
+            deleting = ev;
+            if (await deleteStrayEvent(client, connectionId, calendarId, ev, proof)) {
+              removed += 1;
+              removedTitle = u.activity.title;
+            }
+            deleting = null;
+            left -= 1;
+          }
+        } catch (e) {
+          // `finishDisconnect`'s shape: count, keep the first, stop on a dead grant. What
+          // is left stays and is retried on the next sweep, unless the refusal is one no
+          // retry can fix: then the failed stray (or, for a failed repair, every stray of
+          // this activity) is left alone for one sweep interval.
+          failed += left;
+          firstError ??= e;
+          if (e instanceof CalendarApiError && e.kind === 'auth') authAborted = true;
+          if (isRefusedStrayError(e)) {
+            const now = Date.now();
+            for (const ev of deleting ? [deleting] : strays) refusedStrayAt.set(ev.id, now);
+          }
+        }
+      };
+      const tasks = [...straysByActivity].map(
+        ([activityId, strays]) =>
+          () =>
+            repairThenDelete(activityId, strays)
+      );
+      // Not aborted on `stopped`: a task dispatched after the stop returns at once, with no
+      // I/O, so its strays are still counted as `skipped`.
+      await runPooled(tasks, MAX_INFLIGHT, () => authAborted);
+    }
+
+    // 5. Report: the first failure, one aggregate (clean sweeps too, so the stray rate is
+    // measurable) and one calm notice when something was removed. Titles and event ids
+    // are never logged.
+    if (failed > 0) {
+      reportError({
+        surface: 'calendar-sync',
+        message: '[calendarSync] stray event could not be removed',
+        error: firstError,
+        severity: 'warning',
+        context: {
+          action: 'stray-sweep',
+          detail: conn,
+          count: failed,
+          error_code: classifyReconcileThrow(firstError),
+        },
+      });
+    }
+    const kind = tally.stray === 0 ? 'clean' : removed === tally.stray ? 'removed' : 'partial';
+    // `skipped`: left because the connection stopped being `ok` mid-sweep (a disconnect);
+    // `memo`: left because an earlier sweep this session hit a refusal no retry can fix.
+    const extras = {
+      norepair,
+      skipped,
+      memo,
+      badid: invalid.length,
+      failed,
+      trunc: read.truncated ? 1 : 0,
+    };
+    logEvent({
+      level: 'info',
+      surface: 'calendar-sync',
+      message: 'stray_sweep',
+      context: {
+        action: 'stray-sweep',
+        kind,
+        count: removed,
+        detail: `${conn} ${sweepDetail(tally, extras)}`,
+      },
+    });
+    if (removed > 0) {
+      const t = useTranslationStore().t;
+      const message =
+        removed === 1
+          ? fillTemplate(t('calendarSync.strayRemoved.message.one'), { title: removedTitle })
+          : fillTemplate(t('calendarSync.strayRemoved.message.other'), { count: removed });
+      showToast('info', t('calendarSync.strayRemoved.title'), message, { durationMs: 8000 });
+    }
+  }
+
+  /**
    * Reconcile one connection. `verifyExisting` toggles the remote-existence probe
    * for unchanged events. `force` bypasses the freshness skip (manual / connect).
    */
@@ -918,15 +1305,47 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
       const calendarId = destinationCalendarOf(connection);
       // ONE context for the bodies AND the hashes (same resolver, same home zone).
       const ctx = buildMapContext();
-      const activities = await getAllActivities();
-      const links = await getCalendarEventLinksForConnection(connectionId);
-      const plan = planReconcile(
-        activities,
-        links,
-        todayYmd(),
-        ctx,
-        providerFor(connection.provider).ownEventIds?.derive
-      );
+      const ownEventIds = providerFor(connection.provider).ownEventIds;
+      // The ONE definition of this pass's plan inputs. Re-reads the activities AND the
+      // links on every call: the stray sweep writes links, so a plan read before it would
+      // push a repaired master a second time and miss the occurrence hashes it cleared.
+      const readPlan = async (): Promise<ReconcilePlan> =>
+        planReconcile(
+          await getAllActivities(),
+          await getCalendarEventLinksForConnection(connectionId),
+          todayYmd(),
+          ctx,
+          ownEventIds?.derive
+        );
+
+      // The stray sweep (plan 2026-12-13): verify passes only (poll, wake, open, Sync now),
+      // never an edit pass, and only for a provider whose event ids beanies chooses. It runs
+      // BEFORE this pass plans, so the pass re-pushes the occurrences a repair marked.
+      if (opts.verifyExisting && connection.status === 'ok' && ownEventIds) {
+        try {
+          await sweepStrayEvents(client, connection, {
+            ctx,
+            readPlan,
+            force: opts.force === true,
+            ownEventIds,
+          });
+        } catch (e) {
+          // A throw the sweep did not classify itself (a doc read, a refused write). Logged,
+          // never `record()`ed: the pass still runs and the connection status is untouched.
+          reportError({
+            surface: 'calendar-sync',
+            message: '[calendarSync] stray sweep failed; the reconcile pass still runs',
+            error: e,
+            severity: 'warning',
+            context: {
+              action: 'stray-sweep',
+              detail: `threw conn=${connectionId.slice(-6)}`,
+              error_code: classifyReconcileThrow(e),
+            },
+          });
+        }
+      }
+      const plan = await readPlan();
 
       /**
        * How many activities the planner refused to push at all.
@@ -2277,6 +2696,8 @@ export const useCalendarSyncStore = defineStore('calendarSync', () => {
     rejectedPushHashes.clear();
     deferredExceptionLogged.clear();
     resolveLogged.clear();
+    straySweepAttemptAt.clear();
+    refusedStrayAt.clear();
     invalidStoredLogged = false;
   }
 

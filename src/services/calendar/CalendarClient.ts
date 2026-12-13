@@ -261,6 +261,10 @@ export interface ContentReadOptions {
    * also requests the event `uid` and does not ask for deleted items (that planner
    * discards them). The one-time import leaves this off (its review would fill with
    * synthetic rows). Defaults to false.
+   *
+   * The sync store's stray sweep (plan 2026-12-13) relies on it too: it needs masters
+   * with their description and no cancelled tombstones. Tightening this for the file
+   * import alone would silently change what the sweep sees; split the option instead.
    */
   allEventTypes?: boolean;
 }

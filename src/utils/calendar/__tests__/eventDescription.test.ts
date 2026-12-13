@@ -1,7 +1,8 @@
 /**
  * `activityIdFromSyncedDescription`, the inverse of the footer `buildEventDescription` writes
  * (plan 2026-12-09 section 5). Every positive case reads the BUILDER's own output, so the two
- * cannot drift apart unnoticed.
+ * cannot drift apart unnoticed. Also `syncedActivityIdIn`, the family-scoped form of it
+ * (plan 2026-12-13 section 1).
  */
 import { describe, expect, it } from 'vitest';
 import type { FamilyActivity } from '@/types/models';
@@ -10,6 +11,7 @@ import {
   activityIdFromSyncedDescription,
   buildEventDescription,
   SYNCED_MARKER,
+  syncedActivityIdIn,
 } from '../eventDescription';
 
 const ID = 'a1b2c3d4-e5f6-4789-a0b1-c2d3e4f5a6b7';
@@ -86,5 +88,27 @@ describe('activityIdFromSyncedDescription', () => {
     ['an empty id', `${SYNCED_MARKER}\nhttps://app.beanies.family/activities?activity=`],
   ])('is null for %s', (_label, text) => {
     expect(activityIdFromSyncedDescription(text)).toBeNull();
+  });
+});
+
+describe('syncedActivityIdIn', () => {
+  const FOOTER = describeFor(RICH, 'https://app.beanies.family');
+
+  it('is the footer id when the family holds that activity', () => {
+    expect(syncedActivityIdIn(FOOTER, new Set(['other', ID]))).toBe(ID);
+  });
+
+  it('is null when the footer names an activity this family does not hold (another pod)', () => {
+    expect(syncedActivityIdIn(FOOTER, new Set(['other']))).toBeNull();
+    expect(syncedActivityIdIn(FOOTER, new Set())).toBeNull();
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['null', null],
+    ['an empty text', ''],
+    ['the footer not last', `${FOOTER}\nAdded later`],
+  ])('is null for %s, even when the set holds the id', (_label, text) => {
+    expect(syncedActivityIdIn(text, new Set([ID]))).toBeNull();
   });
 });

@@ -17,6 +17,7 @@ const {
   listCalendarsForMock,
   createImportedActivitiesMock,
   getAllLinksMock,
+  getAllActivitiesMock,
   loadActivitiesMock,
   logEventMock,
   reportErrorMock,
@@ -28,6 +29,7 @@ const {
   listCalendarsForMock: vi.fn(),
   createImportedActivitiesMock: vi.fn(),
   getAllLinksMock: vi.fn(),
+  getAllActivitiesMock: vi.fn(),
   loadActivitiesMock: vi.fn(),
   logEventMock: vi.fn(),
   reportErrorMock: vi.fn(),
@@ -86,6 +88,9 @@ vi.mock('@/services/automerge/repositories/calendarRepository', async (importOri
     getAllCalendarEventLinks: getAllLinksMock,
   };
 });
+vi.mock('@/services/automerge/repositories/activityRepository', () => ({
+  getAllActivities: getAllActivitiesMock,
+}));
 vi.mock('@/stores/activityStore', () => ({
   useActivityStore: () => ({ loadActivities: loadActivitiesMock }),
 }));
@@ -115,6 +120,7 @@ vi.mock('@/stores/settingsStore', () => ({
 import { useCalendarImportStore, IMPORT_MAX_CANDIDATES } from '../calendarImportStore';
 import { ImportNotVisibleError } from '@/services/automerge/repositories/calendarRepository';
 import { computePushHash } from '@/utils/calendar/activityEventBody';
+import { buildEventDescription } from '@/utils/calendar/eventDescription';
 import { planReconcile } from '@/utils/calendar/reconcilePlan';
 import type { CalendarEventLink, FamilyActivity } from '@/types/models';
 
@@ -132,6 +138,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   clientCalls.length = 0;
   getAllLinksMock.mockResolvedValue([]);
+  getAllActivitiesMock.mockResolvedValue([]);
   listCalendarsForMock.mockResolvedValue([
     { id: 'dest', summary: 'Greg', primary: true, accessRole: 'owner' },
     { id: 'hols', summary: 'Holidays', primary: false, accessRole: 'reader' },
@@ -556,6 +563,33 @@ describe('telemetry', () => {
     expect(messages).toContain('import_scan');
     expect(messages).toContain('import_scan_ok');
     expect(messages).toContain('import_commit');
+  });
+
+  it('says WHY events were skipped, per reason, so a beanies-stray skip is visible', async () => {
+    const held = { id: 'act-held', title: 'Joey soccer' } as FamilyActivity;
+    getAllActivitiesMock.mockResolvedValue([held]);
+    const footer = buildEventDescription(held, {
+      memberName: () => undefined,
+      appOrigin: 'https://app.beanies.family',
+    });
+    listEventsForImportMock.mockResolvedValue([
+      timedEvent(),
+      timedEvent({ id: 'split-copy', description: footer }),
+      timedEvent({ id: 'gone', status: 'cancelled' }),
+      timedEvent({ id: 'inst', seriesId: 'g-1' }),
+    ]);
+    const store = useCalendarImportStore();
+    await store.open('c1');
+    await store.scan();
+
+    // The scan passed the family's activity ids, so the split-off copy is not offered.
+    expect(store.candidates.map((c) => c.googleEventId)).toEqual(['g-1']);
+    const call = logEventMock.mock.calls.find(([e]) => e.message === 'import_skipped_events');
+    expect(call?.[0].context).toEqual({
+      action: 'import_skipped_events',
+      count: 3,
+      detail: 'beanies-stray=1,cancelled=1,series-instance=1',
+    });
   });
 
   it('uses only allowlisted context keys', async () => {

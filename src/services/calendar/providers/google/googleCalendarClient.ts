@@ -841,6 +841,8 @@ export function createGoogleCalendarClient(tokenProvider: TokenProvider): Calend
       // from-Gmail events, and one the check cannot see would be pushed back as a copy. It
       // does NOT ask for deleted items: its planner discards canceled items, and tombstones
       // count toward the page cap. It asks for `iCalUID`, the event's UID it matches on.
+      // The sync store's stray sweep sends the same request (tombstone-free masters with
+      // their description), so a change here for the file import changes the sweep too.
       // The Google one-time import's request is exactly as before this option existed.
       const fileCheck = options.allEventTypes === true;
       const params = new URLSearchParams({

@@ -82,6 +82,14 @@ function buildStartEnd(
 }
 
 /**
+ * The title the push writes for an activity. One definition, so the stray sweep's title
+ * proof (`strayEvents.ts`) can never disagree with what the push actually sent. Pure.
+ */
+export function pushedSummary(activity: FamilyActivity): string {
+  return activity.title;
+}
+
+/**
  * Assemble the shared event body (summary/description/location) around a resolved
  * start/end + recurrence. The one place these fields are set, reused by
  * `activityToEventBody` (whole event) and `masterOccurrenceBody` (restore body). Pure.
@@ -98,7 +106,7 @@ function assembleEvent(
   ctx: ActivityMapContext
 ): CalendarEventBody {
   const body: CalendarEventBody = {
-    summary: activity.title,
+    summary: pushedSummary(activity),
     description: buildEventDescription(activity, ctx),
     start,
     end,
