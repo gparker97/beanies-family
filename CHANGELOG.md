@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2026-12-14
+
+### Changed
+
+- App 1.8.4 is submitted to the App Store and Google Play, and the Google Calendar cleanup now has a release note.
+
 ## 2026-12-13
 
 ### Fixed

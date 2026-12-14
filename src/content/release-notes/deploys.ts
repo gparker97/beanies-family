@@ -17,6 +17,16 @@ import type { ReleaseNote } from './index';
 
 export const DEPLOY_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.14',
+    date: '2026-12-14',
+    month: '14 december 2026',
+    summary: {
+      en: 'Repeating events that were split into a second copy in Google Calendar are now tidied up automatically.',
+      beanie:
+        'repeating events that were split into a second copy in google calendar are now tidied up automatically.',
+    },
+  },
+  {
     version: '2026.12.12',
     date: '2026-12-12',
     month: '12 december 2026',
