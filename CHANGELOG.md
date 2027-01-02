@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ---
 
+## 2027-01-02
+
+### Added
+
+- A new blog post, "the world's best family organization software in 2027", compares the family organizer apps on price, privacy and staying power. It is also listed in the family organization guide's further reading.
+
 ## 2026-12-14
 
 ### Changed

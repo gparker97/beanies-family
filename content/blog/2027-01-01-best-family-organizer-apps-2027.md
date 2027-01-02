@@ -10,7 +10,7 @@ excerpt: 'the best family organizer apps for 2027, compared on price, privacy an
 subtitle: 'a fair and honest ranking of the best family organization software available today for busy families in 2027'
 featured: false
 author: greg
-draft: true
+draft: false
 ---
 
 It’s time for a breakdown. (No, not a mental breakdown. I already had one of those last year.)
