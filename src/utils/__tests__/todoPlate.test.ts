@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import type { RecurrenceRule, TodoItem } from '@/types/models';
 import type { Cadence } from '@/types/recurrence';
 import type { UIStringKey } from '@/services/translation/uiStrings';
@@ -531,6 +531,15 @@ describe('fieldShowRule / showRuleField', () => {
 
 describe('showRuleLabel', () => {
   const DUE = '2026-12-04';
+  // The tag's date drops the year only when it is the current year, so pin the clock to
+  // the fixtures' year. Without this the 'from' case fails once the real date leaves 2026.
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 20, 12));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it.each<[string, TodoShowRule, string, string]>([
     ['from', { kind: 'from', date: '2026-11-24' }, DUE, 'Shows from Tue, 24 Nov'],
     ['due', { kind: 'due' }, DUE, 'Shows on the due date'],
